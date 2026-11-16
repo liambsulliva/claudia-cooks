@@ -316,6 +316,28 @@ struct MLXClient: Sendable {
         return patch
     }
 
+    func summarizeRecipePreferenceCache(_ cacheText: String) async throws -> String {
+        guard let modelName = await resolvedGenerationModel() else {
+            throw MLXClientError.modelNotFound(activeModel)
+        }
+
+        let container = try await modelCache.container(
+            modelName: modelName,
+            configuration: configuration,
+            progressHandler: nil
+        )
+
+        let response = try await streamChatResponse(
+            container: container,
+            instructions: recipePreferenceCacheSummarySystemPrompt,
+            userMessage: recipePreferenceCacheSummaryUserPrompt(cacheText),
+            maxTokens: 620
+        )
+
+        let trimmed = response.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "- No stable preferences inferred yet." : trimmed
+    }
+
     private func streamChatResponse(
         container: ModelContainer,
         instructions: String,
@@ -766,6 +788,17 @@ struct MLXClient: Sendable {
             sections.append(sanitizePromptText(ingredientLines))
         }
 
+        if let preferenceContext = RecipePreferenceCache.promptContext() {
+            sections.append(
+                """
+                User preference cache from past recipe edits:
+                \(sanitizePromptText(preferenceContext))
+
+                Treat this cache as soft guidance for pantry staples, ingredient variants, substitutions, and style choices. Apply preferences only when they fit the selected ingredients, framework, and user request.
+                """
+            )
+        }
+
         return (sections, ingredientLines, customPrompt)
     }
 
@@ -953,6 +986,27 @@ struct MLXClient: Sendable {
 
         Call the smallest set of recipe edit tools needed to satisfy the request. Do not include unchanged content.
         """
+    }
+
+    private var recipePreferenceCacheSummarySystemPrompt: String {
+        """
+        You summarize a private recipe edit cache into durable cooking preferences for future recipe generation.
+        Removed lines show what the user deleted. Added lines are nearby replacements or context.
+        Infer stable preferences only when the edit evidence is clear. Capture substitutions, preferred ingredients, avoided ingredients, preferred pantry staples, measurement/style tendencies, and recurring constraints.
+        Do not invent preferences. Do not preserve raw timestamps or recipe-by-recipe diffs.
+        Return concise markdown bullets only, no title, no code fences, no commentary.
+        If there is not enough evidence, return exactly: - No stable preferences inferred yet.
+        """
+    }
+
+    private func recipePreferenceCacheSummaryUserPrompt(_ cacheText: String) -> String {
+        sanitizePromptText(
+            """
+            Summarize this recipe preference cache into general user preferences under \(RecipePreferenceCache.maxCharacterCount) characters:
+
+            \(cacheText)
+            """
+        )
     }
 
     private func recipeEditToolCall(from toolCall: ToolCall) -> RecipeEditToolCall? {
