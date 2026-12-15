@@ -202,9 +202,8 @@ struct MiseEnPlaceDock: View {
     }
 
     static func fill(for colorScheme: ColorScheme) -> Color {
-        (colorScheme == .dark
-            ? Color.appRaised
-            : Color(red: 0.98, green: 0.972, blue: 0.955)).opacity(0.97)
+        let theme = ThemeStore.shared.selection.active
+        return Color(nsColor: (colorScheme == .dark ? theme.dark : theme.light).dock.nsColor)
     }
 
     private enum PrimaryAction {

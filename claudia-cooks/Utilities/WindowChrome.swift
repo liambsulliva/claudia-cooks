@@ -8,7 +8,17 @@ import SwiftUI
 
 extension View {
     func windowChrome(mode: AppWindowMode) -> some View {
-        background(WindowChromeConfigurator(mode: mode))
+        modifier(WindowChromeModifier(mode: mode))
+    }
+}
+
+private struct WindowChromeModifier: ViewModifier {
+    let mode: AppWindowMode
+
+    func body(content: Content) -> some View {
+        content.background(
+            WindowChromeConfigurator(mode: mode, themeID: ThemeStore.shared.selection.active.id)
+        )
     }
 }
 
@@ -40,6 +50,8 @@ private final class WindowSizeDelegate: NSObject, NSWindowDelegate {
 
 private struct WindowChromeConfigurator: NSViewRepresentable {
     let mode: AppWindowMode
+    // a new theme reruns updateNSView, which repaints the window colour
+    let themeID: String
 
     func makeCoordinator() -> Coordinator {
         Coordinator()

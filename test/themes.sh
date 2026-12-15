@@ -1,0 +1,181 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../claudia-cooks"
+{
+    cat Models/AppTheme.swift
+    cat <<'SWIFT'
+
+struct RGBA { var red, green, blue, alpha: Double }
+
+// the three system colours are white in the light appearance on macOS 27, and only the default light half uses them
+func resolved(_ color: ThemeColor) -> RGBA {
+    switch color {
+    case let .rgb(red, green, blue, alpha): RGBA(red: red, green: green, blue: blue, alpha: alpha)
+    case .system: RGBA(red: 1, green: 1, blue: 1, alpha: 1)
+    }
+}
+
+func over(_ top: RGBA, _ bottom: RGBA) -> RGBA {
+    RGBA(
+        red: top.red * top.alpha + bottom.red * (1 - top.alpha),
+        green: top.green * top.alpha + bottom.green * (1 - top.alpha),
+        blue: top.blue * top.alpha + bottom.blue * (1 - top.alpha),
+        alpha: 1
+    )
+}
+
+func luminance(_ color: RGBA) -> Double {
+    func linear(_ channel: Double) -> Double {
+        channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(color.red) + 0.7152 * linear(color.green) + 0.0722 * linear(color.blue)
+}
+
+func contrast(_ first: RGBA, _ second: RGBA) -> Double {
+    let lighter = max(luminance(first), luminance(second))
+    let darker = min(luminance(first), luminance(second))
+    return (lighter + 0.05) / (darker + 0.05)
+}
+
+// the system label colours the app draws its text in
+let primaryText = (light: RGBA(red: 0, green: 0, blue: 0, alpha: 0.85), dark: RGBA(red: 1, green: 1, blue: 1, alpha: 0.85))
+let secondaryText = (light: RGBA(red: 0, green: 0, blue: 0, alpha: 0.5), dark: RGBA(red: 1, green: 1, blue: 1, alpha: 0.55))
+
+//* every opaque colour text can sit on, the see-through fills laid over the window colour
+func surfaces(_ palette: ThemePalette) -> [(name: String, color: RGBA)] {
+    let background = resolved(palette.background)
+    return [
+        ("background", background),
+        ("surface", resolved(palette.surface)),
+        ("inset", resolved(palette.inset)),
+        ("raised", resolved(palette.raised)),
+        ("sidebar", over(resolved(palette.sidebarTint), background)),
+        ("dock", over(resolved(palette.dock), background)),
+    ]
+}
+
+func lowestContrast(_ text: RGBA, on palette: ThemePalette) -> (name: String, ratio: Double) {
+    surfaces(palette)
+        .map { ($0.name, contrast(over(text, $0.color), $0.color)) }
+        .min { $0.1 < $1.1 }!
+}
+
+let themes = ThemeCatalog.all
+precondition(themes.count >= 5, "the catalogue holds \(themes.count) themes")
+precondition(Set(themes.map(\.id)).count == themes.count && Set(themes.map(\.name)).count == themes.count)
+precondition(themes[0] == ThemeCatalog.standard && themes[0].id == "default")
+precondition(themes.contains { $0.name == "Midnight Blue" })
+
+// the default theme is the look the app had before themes
+precondition(
+    ThemeCatalog.standard.light == ThemePalette(
+        background: .system(.windowBackground), surface: .system(.controlBackground),
+        inset: .system(.textBackground), raised: .system(.windowBackground),
+        sidebarTint: .rgb(red: 0, green: 0, blue: 0, alpha: 0),
+        dock: .rgb(red: 0.98, green: 0.972, blue: 0.955, alpha: 0.97)
+    )
+)
+precondition(
+    ThemeCatalog.standard.dark == ThemePalette(
+        background: .hex(0x111111), surface: .hex(0x222222), inset: .hex(0x0C0C0C), raised: .hex(0x1C1C1C),
+        sidebarTint: .hex(0x111111, alpha: 0.7), dock: .hex(0x1C1C1C, alpha: 0.97)
+    )
+)
+
+let slots: [(name: String, path: KeyPath<ThemePalette, ThemeColor>, opaque: Bool)] = [
+    ("background", \.background, true), ("surface", \.surface, true), ("inset", \.inset, true),
+    ("raised", \.raised, true), ("sidebarTint", \.sidebarTint, false), ("dock", \.dock, false),
+]
+// black at half strength reaches 3.98 to 1 on white, so no light surface can give it 4.5, and a theme may lose 0.2 of that
+let white = RGBA(red: 1, green: 1, blue: 1, alpha: 1)
+let lightSecondaryFloor = contrast(over(secondaryText.light, white), white) - 0.2
+var lowestPrimary = Double.infinity
+var lowestDarkSecondary = Double.infinity
+var lowestLightSecondary = Double.infinity
+var colours = 0
+
+for theme in themes {
+    for (half, palette, isDark) in [("light", theme.light, false), ("dark", theme.dark, true)] {
+        let label = "\(theme.name) \(half)"
+
+        for slot in slots {
+            let color = palette[keyPath: slot.path]
+            let value = resolved(color)
+            precondition(
+                [value.red, value.green, value.blue, value.alpha].allSatisfy { (0...1).contains($0) },
+                "\(label) \(slot.name) is out of range"
+            )
+            precondition(!slot.opaque || value.alpha == 1, "\(label) \(slot.name) must be opaque")
+            if case .system = color {
+                precondition(theme == ThemeCatalog.standard && !isDark, "\(label) \(slot.name) leans on a system colour")
+            }
+            colours += 1
+        }
+        precondition(resolved(palette.dock).alpha >= 0.9, "\(label) dock is too see-through to read on")
+
+        let window = luminance(resolved(palette.background))
+        precondition(isDark ? window < 0.02 : window > 0.8, "\(label) window colour sits in the wrong half")
+
+        let primary = lowestContrast(isDark ? primaryText.dark : primaryText.light, on: palette)
+        precondition(primary.ratio >= 4.5, "\(label) text on \(primary.name) is \(primary.ratio) to 1")
+        lowestPrimary = min(lowestPrimary, primary.ratio)
+
+        let secondary = lowestContrast(isDark ? secondaryText.dark : secondaryText.light, on: palette)
+        if isDark {
+            precondition(secondary.ratio >= 4.5, "\(label) secondary text on \(secondary.name) is \(secondary.ratio) to 1")
+            lowestDarkSecondary = min(lowestDarkSecondary, secondary.ratio)
+        } else {
+            precondition(
+                secondary.ratio >= lightSecondaryFloor,
+                "\(label) secondary text on \(secondary.name) is \(secondary.ratio) to 1, under \(lightSecondaryFloor)"
+            )
+            lowestLightSecondary = min(lowestLightSecondary, secondary.ratio)
+        }
+    }
+}
+
+// no two themes share a window colour in either half
+for half in [\AppTheme.light, \AppTheme.dark] {
+    let windows = themes.map { theme -> String in
+        let color = resolved(theme[keyPath: half].background)
+        return "\(color.red) \(color.green) \(color.blue)"
+    }
+    precondition(Set(windows).count == themes.count, "two themes share a window colour")
+}
+
+// a missing or unknown stored id falls back to the default
+precondition(ThemeSelection(storedID: nil).active == ThemeCatalog.standard)
+precondition(ThemeSelection(storedID: "retired-theme").keptID == "default")
+precondition(ThemeSelection(storedID: "plum").active == ThemeCatalog.plum)
+
+// a preview shows without being kept, and cancelling puts the kept theme back
+var selection = ThemeSelection(storedID: "espresso")
+selection.preview("midnight-blue")
+precondition(selection.active == ThemeCatalog.midnightBlue && selection.keptID == "espresso")
+selection.cancelPreview()
+precondition(selection.active == ThemeCatalog.espresso && selection.previewedID == nil)
+selection.preview("no-such-theme")
+precondition(selection.active == ThemeCatalog.standard && selection.keptID == "espresso")
+selection.keep("sage")
+precondition(selection.active == ThemeCatalog.sage && selection.keptID == "sage" && selection.previewedID == nil)
+
+// the arrow keys start from the theme showing and stop at both ends
+selection = ThemeSelection(storedID: "default")
+selection.movePreview(by: -1)
+precondition(selection.active == themes[0] && selection.keptID == "default")
+for index in 1..<themes.count {
+    selection.movePreview(by: 1)
+    precondition(selection.active == themes[index])
+}
+selection.movePreview(by: 1)
+precondition(selection.active == themes[themes.count - 1] && selection.keptID == "default")
+selection.movePreview(by: -1)
+precondition(selection.active == themes[themes.count - 2])
+
+func rounded(_ ratio: Double) -> String { String(format: "%.2f", ratio) }
+print(
+    "Themes \(themes.count), colours \(colours), lowest text contrast \(rounded(lowestPrimary)),",
+    "secondary \(rounded(lowestDarkSecondary)) dark and \(rounded(lowestLightSecondary)) light"
+)
+SWIFT
+} | swift -

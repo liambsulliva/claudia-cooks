@@ -6,31 +6,59 @@
 import AppKit
 import SwiftUI
 
-extension NSColor {
-    //* dark mode surfaces step out from #111, and light mode keeps the system colours
-    static let appBackground = darkGray(0x11, light: .windowBackgroundColor)
-    static let appSurface = darkGray(0x22, light: .controlBackgroundColor)
-    static let appInset = darkGray(0x0C, light: .textBackgroundColor)
-    static let appRaised = darkGray(0x1C, light: .windowBackgroundColor)
-    //* laid over the sidebar's glass, so it darkens toward the window and stays translucent
-    static let appSidebarTint = darkGray(0x11, alpha: 0.7, light: .clear)
-
-    private static func darkGray(_ level: Int, alpha: CGFloat = 1, light: NSColor) -> NSColor {
-        NSColor(name: nil) { appearance in
-            guard appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua else {
-                return light
-            }
-
-            let white = CGFloat(level) / 255
-            return NSColor(srgbRed: white, green: white, blue: white, alpha: alpha)
+extension ThemeColor {
+    var nsColor: NSColor {
+        switch self {
+        case let .rgb(red, green, blue, alpha):
+            NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
+        case .system(.windowBackground):
+            .windowBackgroundColor
+        case .system(.controlBackground):
+            .controlBackgroundColor
+        case .system(.textBackground):
+            .textBackgroundColor
         }
     }
 }
 
+//* one theme's colours for AppKit and SwiftUI, each following the appearance it is drawn in
+struct ThemeColors {
+    let background: NSColor
+    let surface: NSColor
+    let inset: NSColor
+    let raised: NSColor
+    let sidebarTint: NSColor
+
+    init(theme: AppTheme) {
+        background = Self.color(\.background, in: theme)
+        surface = Self.color(\.surface, in: theme)
+        inset = Self.color(\.inset, in: theme)
+        raised = Self.color(\.raised, in: theme)
+        sidebarTint = Self.color(\.sidebarTint, in: theme)
+    }
+
+    private static func color(_ slot: KeyPath<ThemePalette, ThemeColor>, in theme: AppTheme) -> NSColor {
+        let light = theme.light[keyPath: slot].nsColor
+        let dark = theme.dark[keyPath: slot].nsColor
+        return NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+        }
+    }
+}
+
+// read through the theme store, so a view that draws one redraws when the theme changes
+extension NSColor {
+    static var appBackground: NSColor { ThemeStore.shared.colors.background }
+    static var appSurface: NSColor { ThemeStore.shared.colors.surface }
+    static var appInset: NSColor { ThemeStore.shared.colors.inset }
+    static var appRaised: NSColor { ThemeStore.shared.colors.raised }
+    static var appSidebarTint: NSColor { ThemeStore.shared.colors.sidebarTint }
+}
+
 extension Color {
-    static let appBackground = Color(nsColor: .appBackground)
-    static let appSurface = Color(nsColor: .appSurface)
-    static let appInset = Color(nsColor: .appInset)
-    static let appRaised = Color(nsColor: .appRaised)
-    static let appSidebarTint = Color(nsColor: .appSidebarTint)
+    static var appBackground: Color { Color(nsColor: .appBackground) }
+    static var appSurface: Color { Color(nsColor: .appSurface) }
+    static var appInset: Color { Color(nsColor: .appInset) }
+    static var appRaised: Color { Color(nsColor: .appRaised) }
+    static var appSidebarTint: Color { Color(nsColor: .appSidebarTint) }
 }
