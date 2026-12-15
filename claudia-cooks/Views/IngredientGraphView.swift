@@ -41,9 +41,7 @@ struct IngredientGraphView: View {
                 ZStack {
                     Color.appBackground
 
-                    if graph.nodes.isEmpty {
-                        emptyState
-                    } else {
+                    if !graph.nodes.isEmpty {
                         InteractiveIngredientGraphCanvas(
                             graph: graph,
                             highlightedNodeIDs: graph.highlightedNodeIDs(
@@ -60,6 +58,10 @@ struct IngredientGraphView: View {
                 }
                 .ignoresSafeArea()
                 .backgroundExtensionEffect()
+
+                if graph.nodes.isEmpty {
+                    emptyState
+                }
 
                 graphHUD
                     .zIndex(1)
