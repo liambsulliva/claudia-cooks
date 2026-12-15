@@ -16,12 +16,12 @@ struct ModelSettingsView: View {
                 Text("Choose the local model Claudia uses for on-device recipe generation.")
                     .foregroundStyle(.secondary)
 
-                Picker("Use model", selection: selectedModelBinding) {
-                    ForEach(viewModel.modelItems) { item in
-                        Text(item.displayName).tag(item.modelName)
-                    }
-                }
-                .pickerStyle(.menu)
+                SettingsMenuPicker(
+                    title: "Use model",
+                    items: viewModel.modelItems.map { PopupMenuItem(value: $0.modelName, title: $0.displayName) },
+                    selection: selectedModelBinding,
+                    fallbackTitle: viewModel.selectedModelName
+                )
                 .disabled(viewModel.isBusy || viewModel.modelItems.isEmpty)
 
                 if let selectedItem = viewModel.selectedItem {

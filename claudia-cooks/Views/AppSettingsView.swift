@@ -405,12 +405,11 @@ private struct GeneralSettingsView: View {
                 Text("Choose the language Claudia uses for titles, ingredients, steps, and tips.")
                     .foregroundStyle(.secondary)
 
-                Picker("Generation language", selection: $preferredGenerationLanguage) {
-                    ForEach(RecipeGenerationLanguage.allCases) { language in
-                        Text(language.settingsTitle).tag(language)
-                    }
-                }
-                .pickerStyle(.menu)
+                SettingsMenuPicker(
+                    title: "Generation language",
+                    items: RecipeGenerationLanguage.allCases.map { PopupMenuItem(value: $0, title: $0.settingsTitle) },
+                    selection: $preferredGenerationLanguage
+                )
                 .onChange(of: preferredGenerationLanguage) { _, newValue in
                     RecipeGenerationLanguagePreferenceStore.preferredLanguage = newValue
                 }
