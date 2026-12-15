@@ -1,0 +1,2199 @@
+{
+  "version": 1,
+  "ingredients": {
+    "chicken": {
+      "name": "Chicken",
+      "flavour": "Mild, clean poultry flavour that absorbs marinades, spices, and pan sauces.",
+      "storage": "Keep cold on the bottom shelf in its wrapper and use within two days.",
+      "prep": "Pat dry with paper towels, trim loose fat, and salt just before cooking.",
+      "per100g": {
+        "kcal": 120,
+        "protein": 22.5,
+        "carbs": 0,
+        "fat": 2.6
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 2,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171077",
+        "fridgeDays": "USDA FoodKeeper, Chicken (whole)"
+      }
+    },
+    "salmon": {
+      "name": "Salmon",
+      "flavour": "Rich, buttery fish with sweet flesh that pairs well with citrus and herbs.",
+      "storage": "Keep in the coldest part of the fridge and cook within two days.",
+      "prep": "Check for pin bones, blot the skin dry, and season right before searing.",
+      "per100g": {
+        "kcal": 208,
+        "protein": 20.4,
+        "carbs": 0,
+        "fat": 13.4
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 2,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 175167",
+        "fridgeDays": "USDA FoodKeeper, Fatty fish (bluefish, catfish, mackerel, mullet, salmon, tuna, etc.)"
+      }
+    },
+    "shrimp": {
+      "name": "Shrimp",
+      "flavour": "Sweet, briny shellfish with a firm snap when cooked just until opaque.",
+      "storage": "Refrigerate over a bowl of ice or on the coldest shelf for up to three days.",
+      "prep": "Peel, devein along the back, rinse briefly, and pat thoroughly dry.",
+      "per100g": {
+        "kcal": 85,
+        "protein": 20.1,
+        "carbs": 0,
+        "fat": 0.5
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 3,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 175179",
+        "fridgeDays": "USDA FoodKeeper, Shrimp, crayfish"
+      }
+    },
+    "beef": {
+      "name": "Beef",
+      "flavour": "Deep, savoury red meat that develops browned crust flavour under high heat.",
+      "storage": "Store wrapped on the bottom fridge shelf and cook steaks or roasts within five days.",
+      "prep": "Blot the surface dry, season generously with salt, and slice across the grain after resting.",
+      "per100g": {
+        "kcal": 128,
+        "protein": 21.8,
+        "carbs": 0.2,
+        "fat": 4.5
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 5,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171206",
+        "fridgeDays": "USDA FoodKeeper, Beef (round or rump roast)"
+      }
+    },
+    "pork": {
+      "name": "Pork",
+      "flavour": "Mild, slightly sweet meat that takes well to smoke, acid, and warm spices.",
+      "storage": "Keep cold on a rimmed plate on the lowest fridge shelf for up to five days.",
+      "prep": "Pat dry, trim thick silverskin, and rest briefly after cooking so juices stay in.",
+      "per100g": {
+        "kcal": 198,
+        "protein": 19.7,
+        "carbs": 0,
+        "fat": 12.6
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 5,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 167818",
+        "fridgeDays": "USDA FoodKeeper, Pork (loin roast, boneless)"
+      }
+    },
+    "turkey": {
+      "name": "Turkey",
+      "flavour": "Lean, lightly savoury poultry with a slightly earthier taste than chicken.",
+      "storage": "Refrigerate on the lowest shelf and cook fresh cuts within two days.",
+      "prep": "Dry the surface well and avoid overcooking lean breast meat past 165 F.",
+      "per100g": {
+        "kcal": 115,
+        "protein": 22.6,
+        "carbs": 0.1,
+        "fat": 1.9
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 2,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171480",
+        "fridgeDays": "USDA FoodKeeper, Turkey (whole)"
+      }
+    },
+    "lamb": {
+      "name": "Lamb",
+      "flavour": "Rich, grassy red meat that pairs cleanly with garlic, rosemary, cumin, and lemon.",
+      "storage": "Keep tightly wrapped on the bottom fridge shelf and cook within five days.",
+      "prep": "Trim excess waxy fat, pat dry, and salt ahead of browning.",
+      "per100g": {
+        "kcal": 282,
+        "protein": 16.6,
+        "carbs": 0,
+        "fat": 23.4
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 5,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 174370",
+        "fridgeDays": "USDA FoodKeeper, Lamb (leg; boneless, rolled)"
+      }
+    },
+    "duck": {
+      "name": "Duck",
+      "flavour": "Rich, dark poultry with deep flavour and crisp rendered fat beneath the skin.",
+      "storage": "Store chilled on the lowest shelf and cook within two days of purchase.",
+      "prep": "Score the skin in a crosshatch without cutting the meat and start in a cold pan.",
+      "per100g": {
+        "kcal": 404,
+        "protein": 11.5,
+        "carbs": 0,
+        "fat": 39.3
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 2,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172408",
+        "fridgeDays": "USDA FoodKeeper, Duckling (domestic or wild, whole)"
+      }
+    },
+    "egg": {
+      "name": "Eggs",
+      "flavour": "Mild, rich protein with creamy yolks that bind batters and thicken sauces.",
+      "storage": "Keep in their original carton on an interior fridge shelf for up to five weeks.",
+      "prep": "Crack into a separate bowl first and whisk only as much as the dish requires.",
+      "per100g": {
+        "kcal": 143,
+        "protein": 12.6,
+        "carbs": 0.7,
+        "fat": 9.5
+      },
+      "gramsPerCup": 243,
+      "fridgeDays": 35,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171287",
+        "fridgeDays": "USDA FoodKeeper, Eggs (in shell)"
+      }
+    },
+    "tofu": {
+      "name": "Tofu",
+      "flavour": "Neutral, slightly nutty soy curd that picks up sauces and crisp pan crusts.",
+      "storage": "Keep sealed in the fridge until opened, then submerge in fresh cold water changed daily.",
+      "prep": "Drain and press firm tofu under a weight for 15 minutes before cubing or searing.",
+      "per100g": {
+        "kcal": 144,
+        "protein": 17.3,
+        "carbs": 2.8,
+        "fat": 8.7
+      },
+      "gramsPerCup": 252,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172475",
+        "fridgeDays": "USDA FoodKeeper, Tofu"
+      }
+    },
+    "tempeh": {
+      "name": "Tempeh",
+      "flavour": "Firm, nutty fermented soybeans with a mild earthy bite.",
+      "storage": "Refrigerate in its sealed package and use within four days once opened.",
+      "prep": "Steam for 10 minutes to soften bitterness before slicing, marinating, and browning.",
+      "per100g": {
+        "kcal": 192,
+        "protein": 20.3,
+        "carbs": 7.6,
+        "fat": 10.8
+      },
+      "gramsPerCup": 166,
+      "fridgeDays": 4,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 174272",
+        "fridgeDays": "USDA FoodKeeper, Tempeh"
+      }
+    },
+    "bean": {
+      "name": "Beans",
+      "flavour": "Earthy, creamy legumes that add body to soups, stews, and grain bowls.",
+      "storage": "Keep dried beans in an airtight jar in a cool dark cupboard for up to a year.",
+      "prep": "Sort and rinse dried beans, soak overnight, and boil 10 minutes before simmering tender.",
+      "per100g": {
+        "kcal": 341,
+        "protein": 21.6,
+        "carbs": 62.4,
+        "fat": 1.4
+      },
+      "gramsPerCup": 194,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173734"
+      }
+    },
+    "lentil": {
+      "name": "Lentils",
+      "flavour": "Mild, earthy pulses that cook fast without soaking and thicken soups naturally.",
+      "storage": "Store dry lentils in a sealed container in a cool, dry pantry.",
+      "prep": "Pick through for stray stones, rinse under cold water, and simmer gently until tender.",
+      "per100g": {
+        "kcal": 352,
+        "protein": 24.6,
+        "carbs": 63.4,
+        "fat": 1.1
+      },
+      "gramsPerCup": 192,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172420"
+      }
+    },
+    "chickpea": {
+      "name": "Chickpeas",
+      "flavour": "Nutty, firm legumes with a smooth interior that holds shape in braises and roasts.",
+      "storage": "Store dry chickpeas in a sealed pantry jar and refrigerate cooked ones for up to four days.",
+      "prep": "Soak dried chickpeas overnight or rinse and dry canned chickpeas before roasting.",
+      "per100g": {
+        "kcal": 378,
+        "protein": 20.5,
+        "carbs": 63,
+        "fat": 6
+      },
+      "gramsPerCup": 200,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173756"
+      }
+    },
+    "seitan": {
+      "name": "Seitan",
+      "flavour": "Chewy, savoury wheat protein that browns well and absorbs bold glazes.",
+      "storage": "Keep refrigerated in its broth or airtight container and use within a week.",
+      "prep": "Blot dry before searing or slice thin so sauces cling to the edges.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "rice": {
+      "name": "Rice",
+      "flavour": "Clean, lightly sweet grain that anchors bowls, curries, and stir-fries.",
+      "storage": "Keep dry white rice sealed in a dry cupboard away from moisture and heat.",
+      "prep": "Rinse in cold water until mostly clear, simmer covered, and rest 10 minutes before fluffing.",
+      "per100g": {
+        "kcal": 365,
+        "protein": 7.1,
+        "carbs": 80,
+        "fat": 0.7
+      },
+      "gramsPerCup": 185,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169756"
+      }
+    },
+    "noodle": {
+      "name": "Noodles",
+      "flavour": "Neutral, tender strands that carry broths, peanut sauces, and sesame dressings.",
+      "storage": "Keep dry noodles sealed in the pantry and fresh noodles chilled until ready to boil.",
+      "prep": "Boil in plenty of water until just chewy, then rinse cold noodles to stop sticking.",
+      "per100g": {
+        "kcal": 384,
+        "protein": 14.2,
+        "carbs": 71.3,
+        "fat": 4.4
+      },
+      "gramsPerCup": 38,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169731"
+      }
+    },
+    "pasta": {
+      "name": "Pasta",
+      "flavour": "Mild, nutty wheat base that grips emulsified sauces and melted cheese.",
+      "storage": "Store dry pasta airtight in a cool cupboard away from steam.",
+      "prep": "Boil in well-salted water until al dente and save a cup of pasta water for the sauce.",
+      "per100g": {
+        "kcal": 371,
+        "protein": 13,
+        "carbs": 74.7,
+        "fat": 1.5
+      },
+      "gramsPerCup": 95,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169736"
+      }
+    },
+    "bread": {
+      "name": "Bread",
+      "flavour": "Toasty, lightly sweet wheat crumb with crisp golden crust when griddled.",
+      "storage": "Keep wrapped at room temperature for a few days or freeze extra slices.",
+      "prep": "Slice evenly and toast cut side down in butter or oil so fillings do not soak through.",
+      "per100g": {
+        "kcal": 266,
+        "protein": 8.9,
+        "carbs": 49.4,
+        "fat": 3.3
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 21,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 174924",
+        "fridgeDays": "USDA FoodKeeper, Commercial bread products (including pan breads, flat breads, rolls, and buns)"
+      }
+    },
+    "quinoa": {
+      "name": "Quinoa",
+      "flavour": "Light, nutty seeds with a gentle pop that works warm or chilled.",
+      "storage": "Store dry quinoa in a sealed container in a cool, dark pantry.",
+      "prep": "Rinse thoroughly in a fine sieve to remove bitter saponins before simmering.",
+      "per100g": {
+        "kcal": 368,
+        "protein": 14.1,
+        "carbs": 64.2,
+        "fat": 6.1
+      },
+      "gramsPerCup": 170,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 168874"
+      }
+    },
+    "farro": {
+      "name": "Farro",
+      "flavour": "Nutty, chewy ancient wheat berry that keeps its bite in salads and soups.",
+      "storage": "Keep dry farro sealed in a cool pantry away from light.",
+      "prep": "Rinse well and simmer in salted water like pasta, then drain when tender with slight chew.",
+      "per100g": {
+        "kcal": 367,
+        "protein": 12.6,
+        "carbs": 72.1,
+        "fat": 3.1
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central Foundation Foods, FDC ID 2710828"
+      }
+    },
+    "couscous": {
+      "name": "Couscous",
+      "flavour": "Delicate, mild semolina granules that soak up broth, olive oil, and citrus.",
+      "storage": "Store dry couscous in an airtight jar in a cool cupboard.",
+      "prep": "Pour hot salted water or broth over dry couscous, cover 5 minutes, and fluff with a fork.",
+      "per100g": {
+        "kcal": 376,
+        "protein": 12.8,
+        "carbs": 77.4,
+        "fat": 0.6
+      },
+      "gramsPerCup": 173,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169699"
+      }
+    },
+    "polenta": {
+      "name": "Polenta",
+      "flavour": "Sweet, earthy ground corn that cooks soft and creamy or slices firm when chilled.",
+      "storage": "Store dry cornmeal sealed in a cool cupboard or the fridge to keep oils fresh.",
+      "prep": "Whisk slowly into simmering salted liquid and stir often until smooth and thick.",
+      "per100g": {
+        "kcal": 370,
+        "protein": 7.1,
+        "carbs": 79.4,
+        "fat": 1.8
+      },
+      "gramsPerCup": 157,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 168867",
+        "fridgeDays": "USDA FoodKeeper, Polenta (shelf-stable)"
+      }
+    },
+    "tortilla": {
+      "name": "Tortilla",
+      "flavour": "Soft, lightly toasty flatbread that wraps fillings or crisps into quesadillas.",
+      "storage": "Keep sealed tightly in the bag after opening so edges do not dry out.",
+      "prep": "Warm briefly in a dry skillet or over a low flame until pliable before filling.",
+      "per100g": {
+        "kcal": 297,
+        "protein": 8,
+        "carbs": 49.3,
+        "fat": 7.6
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 90,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 167535",
+        "fridgeDays": "USDA FoodKeeper, Tortillas (flour)"
+      }
+    },
+    "potato": {
+      "name": "Potatoes",
+      "flavour": "Earthy, mild starch that roasts crisp outside and turns fluffy or creamy inside.",
+      "storage": "Store whole potatoes in a cool, dark, ventilated spot rather than next to onions.",
+      "prep": "Scrub skins clean, cut into even pieces, and start in cold salted water when boiling.",
+      "per100g": {
+        "kcal": 77,
+        "protein": 2.1,
+        "carbs": 17.5,
+        "fat": 0.1
+      },
+      "gramsPerCup": 150,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170026",
+        "fridgeDays": "USDA FoodKeeper, Potatoes"
+      }
+    },
+    "sweet potato": {
+      "name": "Sweet Potato",
+      "flavour": "Sweet, earthy tuber that caramelizes quickly in high oven heat.",
+      "storage": "Keep whole sweet potatoes in a cool, dark pantry rather than the fridge.",
+      "prep": "Scrub or peel, cut into uniform chunks, and toss with oil before roasting uncrowded.",
+      "per100g": {
+        "kcal": 86,
+        "protein": 1.6,
+        "carbs": 20.1,
+        "fat": 0.1
+      },
+      "gramsPerCup": 133,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 168482"
+      }
+    },
+    "plantain": {
+      "name": "Plantain",
+      "flavour": "Starchy and savoury when green, turning sweet and caramel-like as the peel blackens.",
+      "storage": "Ripen at room temperature on the counter, then refrigerate ripe fruit up to five days.",
+      "prep": "Trim both ends, slit the thick skin lengthwise, peel off in strips, and slice diagonally.",
+      "per100g": {
+        "kcal": 122,
+        "protein": 1.3,
+        "carbs": 31.9,
+        "fat": 0.4
+      },
+      "gramsPerCup": 148,
+      "fridgeDays": 5,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169130",
+        "fridgeDays": "USDA FoodKeeper, Plantains"
+      }
+    },
+    "cassava": {
+      "name": "Cassava",
+      "flavour": "Mild, nutty, dense root with a creamy texture once boiled or fried.",
+      "storage": "Store waxed roots in a cool dark spot for a few days or chill peeled pieces in water.",
+      "prep": "Peel off both the brown bark and pink inner layer, remove the woody core, and cook fully.",
+      "per100g": {
+        "kcal": 160,
+        "protein": 1.4,
+        "carbs": 38.1,
+        "fat": 0.3
+      },
+      "gramsPerCup": 206,
+      "fridgeDays": 3,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169985",
+        "fridgeDays": "USDA FoodKeeper, Yuca/cassava"
+      }
+    },
+    "parsnip": {
+      "name": "Parsnips",
+      "flavour": "Sweet, earthy root with a gentle spiced warmth that deepens when roasted.",
+      "storage": "Keep loose in a perforated bag in the crisper drawer for two to three weeks.",
+      "prep": "Peel thinly, trim both ends, and cut out the woody center core on very large roots.",
+      "per100g": {
+        "kcal": 75,
+        "protein": 1.2,
+        "carbs": 18,
+        "fat": 0.3
+      },
+      "gramsPerCup": 133,
+      "fridgeDays": 21,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170417",
+        "fridgeDays": "USDA FoodKeeper, Carrots, parsnips"
+      }
+    },
+    "spinach": {
+      "name": "Spinach",
+      "flavour": "Mild, slightly sweet green leaf that wilts down fast into soups and pastas.",
+      "storage": "Store dry in a container lined with a paper towel in the crisper drawer.",
+      "prep": "Swish thoroughly in cold water to drop grit, spin dry, and strip tough stems.",
+      "per100g": {
+        "kcal": 23,
+        "protein": 2.9,
+        "carbs": 3.6,
+        "fat": 0.4
+      },
+      "gramsPerCup": 30,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 168462",
+        "fridgeDays": "USDA FoodKeeper, Lettuce (leaf, spinach)"
+      }
+    },
+    "kale": {
+      "name": "Kale",
+      "flavour": "Hearty, earthy cabbage-family green that softens when braised or massaged.",
+      "storage": "Wrap unwashed leaves loosely in a damp towel inside a bag in the crisper.",
+      "prep": "Strip leaves off the thick center ribs, chop evenly, and massage raw kale with salt and oil.",
+      "per100g": {
+        "kcal": 35,
+        "protein": 2.9,
+        "carbs": 4.4,
+        "fat": 1.5
+      },
+      "gramsPerCup": 21,
+      "fridgeDays": 5,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 168421",
+        "fridgeDays": "USDA FoodKeeper, Kale"
+      }
+    },
+    "arugula": {
+      "name": "Arugula",
+      "flavour": "Peppery, bright salad green that cuts through rich cheese and roasted meats.",
+      "storage": "Keep dry in a breathable container lined with a paper towel in the fridge.",
+      "prep": "Rinse gently, spin completely dry, and dress right before serving so it stays crisp.",
+      "per100g": {
+        "kcal": 25,
+        "protein": 2.6,
+        "carbs": 3.7,
+        "fat": 0.7
+      },
+      "gramsPerCup": 20,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169387",
+        "fridgeDays": "USDA FoodKeeper, Arugula"
+      }
+    },
+    "cabbage": {
+      "name": "Cabbage",
+      "flavour": "Crisp, lightly peppery leaves raw that turn sweet and tender when sautéed or braised.",
+      "storage": "Keep whole heads unwrapped or loosely bagged in the crisper for up to two weeks.",
+      "prep": "Discard bruised outer leaves, quarter through the root, slice out the core, and shred thin.",
+      "per100g": {
+        "kcal": 25,
+        "protein": 1.3,
+        "carbs": 5.8,
+        "fat": 0.1
+      },
+      "gramsPerCup": 89,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169975",
+        "fridgeDays": "USDA FoodKeeper, Cabbage"
+      }
+    },
+    "lettuce": {
+      "name": "Lettuce",
+      "flavour": "Crisp, watery, mildly sweet leaves that bring fresh crunch to sandwiches and salads.",
+      "storage": "Store washed and spun dry in a paper-towel-lined bag in the crisper drawer.",
+      "prep": "Trim the stem end, rinse leaves in cold water, and dry completely so dressing clings.",
+      "per100g": {
+        "kcal": 17,
+        "protein": 1.2,
+        "carbs": 3.3,
+        "fat": 0.3
+      },
+      "gramsPerCup": 47,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169247",
+        "fridgeDays": "USDA FoodKeeper, Lettuce (iceberg, romaine)"
+      }
+    },
+    "chard": {
+      "name": "Chard",
+      "flavour": "Tender, mildly earthy greens paired with crisp, slightly sweet stalks.",
+      "storage": "Store unwashed in a loose bag in the crisper drawer for up to two weeks.",
+      "prep": "Separate stems from leaves, chop stems to cook first, and add chopped leaves at the end.",
+      "per100g": {
+        "kcal": 19,
+        "protein": 1.8,
+        "carbs": 3.7,
+        "fat": 0.2
+      },
+      "gramsPerCup": 36,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169991",
+        "fridgeDays": "USDA FoodKeeper, Swiss chard"
+      }
+    },
+    "broccoli": {
+      "name": "Broccoli",
+      "flavour": "Fresh, green cruciferous vegetable that turns nutty and sweet when charred.",
+      "storage": "Keep unwashed in a loose perforated bag in the crisper for up to five days.",
+      "prep": "Cut into even florets and peel the tough outer layer of the stalk so it cooks evenly too.",
+      "per100g": {
+        "kcal": 34,
+        "protein": 2.8,
+        "carbs": 6.6,
+        "fat": 0.4
+      },
+      "gramsPerCup": 91,
+      "fridgeDays": 5,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170379",
+        "fridgeDays": "USDA FoodKeeper, Broccoli and broccoli raab (rapini)"
+      }
+    },
+    "bell pepper": {
+      "name": "Bell Pepper",
+      "flavour": "Crisp, sweet, juicy flesh that softens and chars well in high heat.",
+      "storage": "Store whole and dry in the crisper drawer for up to two weeks.",
+      "prep": "Slice around the stem, discard seeds and pale ribs, and cut into even strips or dice.",
+      "per100g": {
+        "kcal": 26,
+        "protein": 1,
+        "carbs": 6,
+        "fat": 0.3
+      },
+      "gramsPerCup": 149,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170108",
+        "fridgeDays": "USDA FoodKeeper, Peppers"
+      }
+    },
+    "tomato": {
+      "name": "Tomatoes",
+      "flavour": "Juicy, sweet-tart fruit packed with savoury glutamates that concentrate when cooked.",
+      "storage": "Keep ripe whole tomatoes stem-side down at room temperature, and chill only after cutting.",
+      "prep": "Core out the stem scar and salt sliced raw tomatoes briefly to draw out excess water.",
+      "per100g": {
+        "kcal": 18,
+        "protein": 0.9,
+        "carbs": 3.9,
+        "fat": 0.2
+      },
+      "gramsPerCup": 180,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170457"
+      }
+    },
+    "zucchini": {
+      "name": "Zucchini",
+      "flavour": "Mild, delicate summer squash that browns cleanly when cut thick and kept dry.",
+      "storage": "Store unwashed and dry in a paper or perforated bag in the crisper.",
+      "prep": "Trim both ends, slice thick, and wait to salt until browned so the pan does not steam.",
+      "per100g": {
+        "kcal": 17,
+        "protein": 1.2,
+        "carbs": 3.1,
+        "fat": 0.3
+      },
+      "gramsPerCup": 124,
+      "fridgeDays": 5,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169291",
+        "fridgeDays": "USDA FoodKeeper, Squash (summer and zucchini)"
+      }
+    },
+    "eggplant": {
+      "name": "Eggplant",
+      "flavour": "Mild, slightly bitter sponge that turns silky and rich when roasted or braised.",
+      "storage": "Keep in the crisper drawer and cook within four to seven days before seeds darken.",
+      "prep": "Trim the cap, cut evenly, and salt slices briefly before blotting dry to limit oil uptake.",
+      "per100g": {
+        "kcal": 25,
+        "protein": 1,
+        "carbs": 5.9,
+        "fat": 0.2
+      },
+      "gramsPerCup": 82,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169228",
+        "fridgeDays": "USDA FoodKeeper, Eggplant"
+      }
+    },
+    "mushroom": {
+      "name": "Mushrooms",
+      "flavour": "Earthy, deeply savoury fungi that brown intensely once their moisture cooks off.",
+      "storage": "Keep in a paper bag in the fridge so condensation does not make them slimy.",
+      "prep": "Brush off dirt or rinse quickly and dry, then sear in an uncrowded pan before salting.",
+      "per100g": {
+        "kcal": 22,
+        "protein": 3.1,
+        "carbs": 3.3,
+        "fat": 0.3
+      },
+      "gramsPerCup": 70,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169251",
+        "fridgeDays": "USDA FoodKeeper, Mushrooms"
+      }
+    },
+    "cucumber": {
+      "name": "Cucumber",
+      "flavour": "Cool, crisp, watery crunch with a clean melon-like finish.",
+      "storage": "Store dry in the crisper drawer and use within four to six days.",
+      "prep": "Wash, peel waxed skins if thick, scoop watery seeds for salads, and slice thin.",
+      "per100g": {
+        "kcal": 15,
+        "protein": 0.7,
+        "carbs": 3.6,
+        "fat": 0.1
+      },
+      "gramsPerCup": 104,
+      "fridgeDays": 6,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 168409",
+        "fridgeDays": "USDA FoodKeeper, Cucumbers"
+      }
+    },
+    "carrot": {
+      "name": "Carrots",
+      "flavour": "Crisp, sweet root that builds aromatic soup bases and caramelizes in the oven.",
+      "storage": "Twist off leafy tops and store roots in a sealed bag in the crisper for up to three weeks.",
+      "prep": "Scrub or peel thinly, trim ends, and cut to uniform size so pieces cook at the same pace.",
+      "per100g": {
+        "kcal": 41,
+        "protein": 0.9,
+        "carbs": 9.6,
+        "fat": 0.2
+      },
+      "gramsPerCup": 128,
+      "fridgeDays": 21,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170393",
+        "fridgeDays": "USDA FoodKeeper, Carrots, parsnips"
+      }
+    },
+    "beet": {
+      "name": "Beets",
+      "flavour": "Sweet, earthy root with deep colour that balances sharp goat cheese and vinegar.",
+      "storage": "Trim greens leaving an inch of stem and keep roots in a bag in the crisper.",
+      "prep": "Scrub well, roast wrapped in foil until tender, then rub off the skins while warm.",
+      "per100g": {
+        "kcal": 43,
+        "protein": 1.6,
+        "carbs": 9.6,
+        "fat": 0.2
+      },
+      "gramsPerCup": 136,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169145",
+        "fridgeDays": "USDA FoodKeeper, Beets"
+      }
+    },
+    "celery root": {
+      "name": "Celery Root",
+      "flavour": "Nutty, savoury root with gentle celery aroma that purees smooth and creamy.",
+      "storage": "Keep wrapped in the crisper drawer for about a week.",
+      "prep": "Slice off the knobby peel with a chef knife and hold cut pieces in lemon water to prevent browning.",
+      "per100g": {
+        "kcal": 42,
+        "protein": 1.5,
+        "carbs": 9.2,
+        "fat": 0.3
+      },
+      "gramsPerCup": 156,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170400",
+        "fridgeDays": "USDA FoodKeeper, Celery root"
+      }
+    },
+    "turnip": {
+      "name": "Turnips",
+      "flavour": "Crisp and lightly peppery raw, turning mild and slightly sweet when braised or roasted.",
+      "storage": "Remove greens and store roots in a perforated bag in the crisper for two weeks.",
+      "prep": "Scrub small turnips or peel large ones thick, then cut into even wedges or cubes.",
+      "per100g": {
+        "kcal": 28,
+        "protein": 0.9,
+        "carbs": 6.4,
+        "fat": 0.1
+      },
+      "gramsPerCup": 130,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170465",
+        "fridgeDays": "USDA FoodKeeper, Turnips"
+      }
+    },
+    "radish": {
+      "name": "Radish",
+      "flavour": "Sharp, peppery crunch raw that mellows into mild sweetness when roasted in butter.",
+      "storage": "Remove tops and store roots in a sealed bag with a damp towel in the crisper.",
+      "prep": "Trim root tails and stems, wash well, and slice paper-thin for tacos and bowls.",
+      "per100g": {
+        "kcal": 16,
+        "protein": 0.7,
+        "carbs": 3.4,
+        "fat": 0.1
+      },
+      "gramsPerCup": 116,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169276",
+        "fridgeDays": "USDA FoodKeeper, Radishes"
+      }
+    },
+    "parmesan": {
+      "name": "Parmesan",
+      "flavour": "Salty, nutty aged cheese packed with savoury bite that finishes pasta and soups.",
+      "storage": "Wrap the wedge in parchment and loose foil in the fridge, and save the rind for soup.",
+      "prep": "Grate finely right before using and stir into sauces off the heat so it melts smoothly.",
+      "per100g": {
+        "kcal": 392,
+        "protein": 35.8,
+        "carbs": 3.2,
+        "fat": 25
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 28,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170848",
+        "fridgeDays": "USDA FoodKeeper, Cheese (hard such as cheddar, swiss, block parmesan)"
+      }
+    },
+    "cheddar": {
+      "name": "Cheddar",
+      "flavour": "Tangy, rich cow-milk cheese that grows sharper and crumblier as it ages.",
+      "storage": "Wrap tightly in wax paper or parchment inside a zip bag in the fridge.",
+      "prep": "Shred from a cold block rather than buying pre-shredded so sauces melt without grit.",
+      "per100g": {
+        "kcal": 403,
+        "protein": 22.9,
+        "carbs": 3.4,
+        "fat": 33.3
+      },
+      "gramsPerCup": 113,
+      "fridgeDays": 28,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173414",
+        "fridgeDays": "USDA FoodKeeper, Cheese (hard such as cheddar, swiss, block parmesan)"
+      }
+    },
+    "swiss": {
+      "name": "Swiss",
+      "flavour": "Mild, nutty, slightly sweet cheese that melts smoothly into melts and gratins.",
+      "storage": "Wrap tightly in parchment and a resealable bag in the fridge.",
+      "prep": "Slice thin for sandwiches or grate cold for even melting over casseroles.",
+      "per100g": {
+        "kcal": 393,
+        "protein": 27,
+        "carbs": 1.4,
+        "fat": 31
+      },
+      "gramsPerCup": 108,
+      "fridgeDays": 28,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171251",
+        "fridgeDays": "USDA FoodKeeper, Cheese (hard such as cheddar, swiss, block parmesan)"
+      }
+    },
+    "pecorino": {
+      "name": "Pecorino",
+      "flavour": "Sharp, salty sheep-milk cheese with a bold peppery finish.",
+      "storage": "Wrap tightly in parchment and loose plastic in the fridge so it does not dry out.",
+      "prep": "Grate very finely on a microplane and toss with starchy pasta water off the heat.",
+      "per100g": {
+        "kcal": 387,
+        "protein": 31.8,
+        "carbs": 3.6,
+        "fat": 26.9
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 28,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171249",
+        "fridgeDays": "USDA FoodKeeper, Cheese (hard such as cheddar, swiss, block parmesan)"
+      }
+    },
+    "manchego": {
+      "name": "Manchego",
+      "flavour": "Firm, buttery sheep-milk cheese with gentle nuttiness and clean tang.",
+      "storage": "Wrap in cheese paper or parchment inside a loose bag in the fridge.",
+      "prep": "Bring to cool room temperature for slicing or shave thin over warm salads.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": 28,
+      "sources": {
+        "fridgeDays": "USDA FoodKeeper, Cheese (hard such as cheddar, swiss, block parmesan)"
+      }
+    },
+    "feta": {
+      "name": "Feta",
+      "flavour": "Briny, tangy, crumbly cheese that stays distinct instead of melting flat.",
+      "storage": "Keep block feta submerged in its brine in a sealed container in the fridge.",
+      "prep": "Pat dry with a paper towel and crumble by hand right before topping bowls or bakes.",
+      "per100g": {
+        "kcal": 265,
+        "protein": 14.2,
+        "carbs": 3.9,
+        "fat": 21.5
+      },
+      "gramsPerCup": 150,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173420",
+        "fridgeDays": "USDA FoodKeeper, Cheese (soft such as brie, bel paese, goat)"
+      }
+    },
+    "goat cheese": {
+      "name": "Goat Cheese",
+      "flavour": "Bright, tangy, creamy cheese with a clean grassy finish.",
+      "storage": "Wrap tightly in plastic or seal in an airtight tub in the fridge for up to two weeks.",
+      "prep": "Crumble while cold with a fork or soften briefly on the counter for spreading.",
+      "per100g": {
+        "kcal": 264,
+        "protein": 18.5,
+        "carbs": 0,
+        "fat": 21.1
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173435",
+        "fridgeDays": "USDA FoodKeeper, Cheese (soft such as brie, bel paese, goat)"
+      }
+    },
+    "mozzarella": {
+      "name": "Mozzarella",
+      "flavour": "Mild, milky cheese with stretchy melt and delicate sweetness.",
+      "storage": "Store low-moisture blocks wrapped tight and fresh balls in their liquid in the fridge.",
+      "prep": "Tear or slice fresh mozzarella and blot on paper towels before baking so it does not pool.",
+      "per100g": {
+        "kcal": 299,
+        "protein": 22.2,
+        "carbs": 2.4,
+        "fat": 22.1
+      },
+      "gramsPerCup": 112,
+      "fridgeDays": 30,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170845",
+        "fridgeDays": "USDA FoodKeeper, Cheese (shredded; cheddar, mozzarella, etc.)"
+      }
+    },
+    "ricotta": {
+      "name": "Ricotta",
+      "flavour": "Light, sweet, milky whey cheese with a soft grainy texture.",
+      "storage": "Keep tightly lidded in the fridge and use within a week of opening.",
+      "prep": "Drain in a fine sieve over a bowl for 20 minutes if using in baked pasta or tarts.",
+      "per100g": {
+        "kcal": 150,
+        "protein": 7.5,
+        "carbs": 7.3,
+        "fat": 10.2
+      },
+      "gramsPerCup": 246,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170851",
+        "fridgeDays": "USDA FoodKeeper, Ricotta"
+      }
+    },
+    "cream cheese": {
+      "name": "Cream Cheese",
+      "flavour": "Rich, smooth, mildly tangy spread that thickens pureed soups and sauces easily.",
+      "storage": "Wrap tightly in its foil and a sealed container in the fridge for up to two weeks.",
+      "prep": "Cut into small cubes and let soften on the counter before whisking into warm dishes.",
+      "per100g": {
+        "kcal": 350,
+        "protein": 6.2,
+        "carbs": 5.5,
+        "fat": 34.4
+      },
+      "gramsPerCup": 232,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173418",
+        "fridgeDays": "USDA FoodKeeper, Cream cheese"
+      }
+    },
+    "blue cheese": {
+      "name": "Blue Cheese",
+      "flavour": "Sharp, salty, pungent cheese with creamy veins that stand up to beef and bitter greens.",
+      "storage": "Wrap snugly in foil or parchment inside a sealed container so its aroma stays contained.",
+      "prep": "Crumble cold straight from the fridge so the pieces hold their shape.",
+      "per100g": {
+        "kcal": 353,
+        "protein": 21.4,
+        "carbs": 2.3,
+        "fat": 28.7
+      },
+      "gramsPerCup": 135,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172175",
+        "fridgeDays": "USDA FoodKeeper, Cheese (soft such as brie, bel paese, goat)"
+      }
+    },
+    "olive oil": {
+      "name": "Olive Oil",
+      "flavour": "Fruity, grassy oil with a light peppery note suited to dressings and medium-high heat.",
+      "storage": "Keep tightly capped in a dark bottle away from the stove and direct light.",
+      "prep": "Warm gently until shimmering before adding aromatics, and drizzle extra-virgin oil raw to finish.",
+      "per100g": {
+        "kcal": 884,
+        "protein": 0,
+        "carbs": 0,
+        "fat": 100
+      },
+      "gramsPerCup": 216,
+      "fridgeDays": 120,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171413",
+        "fridgeDays": "USDA FoodKeeper, Oils (olive or vegetable)"
+      }
+    },
+    "sesame oil": {
+      "name": "Sesame Oil",
+      "flavour": "Intensely nutty and roasty when toasted, and mild and neutral when untoasted.",
+      "storage": "Keep tightly sealed in a cool cupboard or the fridge to preserve its aroma.",
+      "prep": "Use toasted sesame oil by the teaspoon off heat as a finish so it does not scorch.",
+      "per100g": {
+        "kcal": 884,
+        "protein": 0,
+        "carbs": 0,
+        "fat": 100
+      },
+      "gramsPerCup": 218,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171016"
+      }
+    },
+    "avocado oil": {
+      "name": "Avocado Oil",
+      "flavour": "Neutral, lightly buttery oil with a high smoke point for searing and roasting.",
+      "storage": "Store capped in a cool, dark cupboard away from stove heat.",
+      "prep": "Heat until just shimmering before laying dry proteins into a hot skillet.",
+      "per100g": {
+        "kcal": 884,
+        "protein": 0,
+        "carbs": 0,
+        "fat": 100
+      },
+      "gramsPerCup": 218,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173573"
+      }
+    },
+    "coconut oil": {
+      "name": "Coconut Oil",
+      "flavour": "Sweet and tropical when unrefined, neutral when refined, and solid at cool room temperature.",
+      "storage": "Keep sealed in a cupboard away from direct heat.",
+      "prep": "Scoop solid oil straight into a warm pan or melt briefly before tossing with vegetables.",
+      "per100g": {
+        "kcal": 892,
+        "protein": 0,
+        "carbs": 0,
+        "fat": 99.1
+      },
+      "gramsPerCup": 218,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171412"
+      }
+    },
+    "vegetable oil": {
+      "name": "Vegetable Oil",
+      "flavour": "Clean, neutral cooking oil that stays out of the way of aromatics and spices.",
+      "storage": "Keep tightly capped in a dark cupboard and use within a few months of opening.",
+      "prep": "Use for high-heat stir-frying, searing, and neutral dressings.",
+      "per100g": {
+        "kcal": 884,
+        "protein": 0,
+        "carbs": 0,
+        "fat": 100
+      },
+      "gramsPerCup": 218,
+      "fridgeDays": 120,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171411",
+        "fridgeDays": "USDA FoodKeeper, Oils (olive or vegetable)"
+      }
+    },
+    "grapeseed oil": {
+      "name": "Grapeseed Oil",
+      "flavour": "Very light, clean neutral oil that handles high heat without adding flavour.",
+      "storage": "Keep tightly sealed in a dark cupboard or the fridge to prevent rancidity.",
+      "prep": "Coat pans lightly for high-heat sears or whisk into sharp vinaigrettes.",
+      "per100g": {
+        "kcal": 884,
+        "protein": 0,
+        "carbs": 0,
+        "fat": 100
+      },
+      "gramsPerCup": 218,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171028"
+      }
+    },
+    "butter": {
+      "name": "Butter",
+      "flavour": "Sweet, creamy dairy fat that browns into nutty richness and gives sauces gloss.",
+      "storage": "Keep wrapped in the fridge for one to two months or freeze extra sticks.",
+      "prep": "Add late to hot skillets so milk solids do not burn, or whisk in cold cubes off heat.",
+      "per100g": {
+        "kcal": 717,
+        "protein": 0.9,
+        "carbs": 0.1,
+        "fat": 81.1
+      },
+      "gramsPerCup": 227,
+      "fridgeDays": 60,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173410",
+        "fridgeDays": "USDA FoodKeeper, Butter"
+      }
+    },
+    "ghee": {
+      "name": "Ghee",
+      "flavour": "Toasty, nutty clarified butter with milk solids removed for high-heat cooking.",
+      "storage": "Keep tightly sealed in a cool cupboard or the fridge using a clean, dry spoon.",
+      "prep": "Use in place of oil for searing spices and proteins without scorching.",
+      "per100g": {
+        "kcal": 876,
+        "protein": 0.3,
+        "carbs": 0,
+        "fat": 99.5
+      },
+      "gramsPerCup": 205,
+      "fridgeDays": 730,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173412",
+        "fridgeDays": "USDA FoodKeeper, Ghee"
+      }
+    },
+    "bacon fat": {
+      "name": "Bacon Fat",
+      "flavour": "Smoky, salty rendered pork fat that seasons greens, beans, and skillet potatoes.",
+      "storage": "Strain through fine mesh into a clean jar and refrigerate for up to six months.",
+      "prep": "Scoop cold fat into a pan over medium heat and melt before adding onions or vegetables.",
+      "per100g": {
+        "kcal": 897,
+        "protein": 0,
+        "carbs": 0,
+        "fat": 99.5
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 180,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172345",
+        "fridgeDays": "USDA FoodKeeper, Bacon grease"
+      }
+    },
+    "lard": {
+      "name": "Lard",
+      "flavour": "Clean, savoury rendered pork fat that makes flaky pastry and crisp tortillas.",
+      "storage": "Keep sealed in a cool dark cupboard or refrigerate for longer storage.",
+      "prep": "Keep cold for doughs or heat until shimmering for frying and refried beans.",
+      "per100g": {
+        "kcal": 902,
+        "protein": 0,
+        "carbs": 0,
+        "fat": 100
+      },
+      "gramsPerCup": 205,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171401"
+      }
+    },
+    "shortening": {
+      "name": "Shortening",
+      "flavour": "Neutral solid vegetable fat with a high melting point for tender crusts and frying.",
+      "storage": "Keep tightly lidded at room temperature away from heat.",
+      "prep": "Chill before cutting into pastry dough or scoop directly into a hot pan.",
+      "per100g": {
+        "kcal": 884,
+        "protein": 0,
+        "carbs": 0,
+        "fat": 100
+      },
+      "gramsPerCup": 205,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173584"
+      }
+    },
+    "duck fat": {
+      "name": "Duck Fat",
+      "flavour": "Silky, rich poultry fat that roasts potatoes deeply crisp and golden.",
+      "storage": "Strain clean and refrigerate in a sealed jar for up to 30 days, or freeze longer.",
+      "prep": "Melt a spoonful over medium heat or toss warm with parboiled potatoes before roasting.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": 30,
+      "sources": {
+        "fridgeDays": "USDA FoodKeeper, Duck fat"
+      }
+    },
+    "garlic": {
+      "name": "Garlic",
+      "flavour": "Sharp and pungent raw, turning sweet, nutty, and mellow when cooked gently.",
+      "storage": "Store whole heads in a dry, airy spot at room temperature away from sunlight.",
+      "prep": "Smash cloves with the flat of a knife to peel, and add minced garlic late so it does not burn.",
+      "per100g": {
+        "kcal": 149,
+        "protein": 6.4,
+        "carbs": 33.1,
+        "fat": 0.5
+      },
+      "gramsPerCup": 136,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169230",
+        "fridgeDays": "USDA FoodKeeper, Garlic"
+      }
+    },
+    "onion": {
+      "name": "Onion",
+      "flavour": "Crisp and sharp raw, turning deeply sweet and savoury when sweated or browned.",
+      "storage": "Keep whole onions dry in an airy dark spot, and refrigerate cut halves wrapped tight.",
+      "prep": "Trim stem end, halve through the root, peel, and slice or dice evenly.",
+      "per100g": {
+        "kcal": 40,
+        "protein": 1.1,
+        "carbs": 9.3,
+        "fat": 0.1
+      },
+      "gramsPerCup": 160,
+      "fridgeDays": 60,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170000",
+        "fridgeDays": "USDA FoodKeeper, Onions (yellow, white, red, etc.)"
+      }
+    },
+    "shallot": {
+      "name": "Shallot",
+      "flavour": "Delicate, sweet allium with mild garlic notes suited to vinaigrettes and pan sauces.",
+      "storage": "Store whole bulbs in a cool, dry, ventilated basket away from potatoes.",
+      "prep": "Peel off papery skin, slice thinly or mince fine, and soften gently over medium-low heat.",
+      "per100g": {
+        "kcal": 72,
+        "protein": 2.5,
+        "carbs": 16.8,
+        "fat": 0.1
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170499"
+      }
+    },
+    "scallion": {
+      "name": "Scallions",
+      "flavour": "Mild onion bite in the white bulbs with fresh, grassy crunch in the green tops.",
+      "storage": "Wrap loosely in a damp paper towel inside a bag in the crisper for up to a week.",
+      "prep": "Trim roots, cook the white parts early as aromatics, and scatter sliced greens to finish.",
+      "per100g": {
+        "kcal": 32,
+        "protein": 1.8,
+        "carbs": 7.3,
+        "fat": 0.2
+      },
+      "gramsPerCup": 100,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170005",
+        "fridgeDays": "USDA FoodKeeper, Onions (spring or green)"
+      }
+    },
+    "leek": {
+      "name": "Leeks",
+      "flavour": "Sweet, mild onion flavour that melts softly into soups, braises, and gratins.",
+      "storage": "Keep unwashed in a loose bag in the crisper drawer for one to two weeks.",
+      "prep": "Trim roots and tough dark tops, split lengthwise, slice, and swish well in water to drop grit.",
+      "per100g": {
+        "kcal": 61,
+        "protein": 1.5,
+        "carbs": 14.2,
+        "fat": 0.3
+      },
+      "gramsPerCup": 89,
+      "fridgeDays": 14,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169246",
+        "fridgeDays": "USDA FoodKeeper, Leeks"
+      }
+    },
+    "ginger": {
+      "name": "Ginger",
+      "flavour": "Bright, spicy, citrusy warmth that lifts stir-fries, broths, and braises.",
+      "storage": "Keep unpeeled root in a sealed bag in the crisper for up to three weeks or freeze whole.",
+      "prep": "Scrape off the thin skin with a spoon edge, then grate fine or slice into coins.",
+      "per100g": {
+        "kcal": 80,
+        "protein": 1.8,
+        "carbs": 17.8,
+        "fat": 0.8
+      },
+      "gramsPerCup": 96,
+      "fridgeDays": 21,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169231",
+        "fridgeDays": "USDA FoodKeeper, Ginger root"
+      }
+    },
+    "galangal": {
+      "name": "Galangal",
+      "flavour": "Sharp, piney, citrus-forward rhizome with firmer flesh and cleaner heat than ginger.",
+      "storage": "Wrap tightly in the crisper for a week or slice and freeze for later broths.",
+      "prep": "Slice thinly against the grain with a sharp knife to steep in broths and curry pastes.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "lemongrass": {
+      "name": "Lemongrass",
+      "flavour": "Clean, floral lemon aroma without sourness, suited to broths and marinades.",
+      "storage": "Wrap stalks tightly in plastic in the crisper for about a week or freeze whole.",
+      "prep": "Trim woody ends, peel outer tough layers, and bruise stalks or mince only the pale tender core.",
+      "per100g": {
+        "kcal": 99,
+        "protein": 1.8,
+        "carbs": 25.3,
+        "fat": 0.5
+      },
+      "gramsPerCup": 67,
+      "fridgeDays": 9,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 168573",
+        "fridgeDays": "USDA FoodKeeper, Lemongrass"
+      }
+    },
+    "turmeric root": {
+      "name": "Turmeric Root",
+      "flavour": "Earthy, peppery, lightly bitter fresh root with bright golden pigment.",
+      "storage": "Store wrapped in a paper towel inside a sealed bag in the crisper or freeze whole.",
+      "prep": "Scrape the thin skin with a spoon and grate fine, guarding boards and hands from stains.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "chile": {
+      "name": "Chiles",
+      "flavour": "Fruity to sharp heat that wakes up soups, stir-fries, and sauces.",
+      "storage": "Keep dry in a paper bag in the crisper drawer for up to a week.",
+      "prep": "Slice thinly with seeds for full heat or scrape out pale ribs and seeds for milder warmth.",
+      "per100g": {
+        "kcal": 40,
+        "protein": 1.9,
+        "carbs": 8.8,
+        "fat": 0.4
+      },
+      "gramsPerCup": 150,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170106",
+        "fridgeDays": "USDA FoodKeeper, Hot peppers"
+      }
+    },
+    "jalapeno": {
+      "name": "Jalapeño",
+      "flavour": "Crisp, grassy green pepper with bright, approachable medium heat.",
+      "storage": "Keep dry in a breathable bag in the crisper drawer for up to a week.",
+      "prep": "Halve lengthwise, scoop out ribs and seeds if you want less heat, and slice or mince.",
+      "per100g": {
+        "kcal": 29,
+        "protein": 0.9,
+        "carbs": 6.5,
+        "fat": 0.4
+      },
+      "gramsPerCup": 90,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 168576",
+        "fridgeDays": "USDA FoodKeeper, Hot peppers"
+      }
+    },
+    "fresno": {
+      "name": "Fresno",
+      "flavour": "Fruity, slightly smoky red chile with thin walls and medium heat similar to jalapeño.",
+      "storage": "Keep dry in a paper bag in the crisper for up to a week.",
+      "prep": "Slice into thin rings for raw toppings or mince into sauces and marinades.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": 7,
+      "sources": {
+        "fridgeDays": "USDA FoodKeeper, Hot peppers"
+      }
+    },
+    "habanero": {
+      "name": "Habanero",
+      "flavour": "Fruity, floral citrus aroma backed by intense, lingering heat.",
+      "storage": "Keep dry in a paper bag in the crisper for up to a week.",
+      "prep": "Wear gloves when seeding and mince finely, starting with a small pinch.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": 7,
+      "sources": {
+        "fridgeDays": "USDA FoodKeeper, Hot peppers"
+      }
+    },
+    "cumin": {
+      "name": "Cumin",
+      "flavour": "Warm, earthy, slightly smoky spice that anchors chili, tacos, and curries.",
+      "storage": "Keep tightly sealed in an opaque jar away from stove steam and light.",
+      "prep": "Toast whole seeds in a dry pan or bloom ground cumin in hot oil for 30 seconds.",
+      "per100g": {
+        "kcal": 375,
+        "protein": 17.8,
+        "carbs": 44.2,
+        "fat": 22.3
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170923"
+      }
+    },
+    "paprika": {
+      "name": "Paprika",
+      "flavour": "Sweet, peppery red spice that adds colour and gentle smoke or heat by variety.",
+      "storage": "Keep sealed in a cool, dark cupboard so colour and aroma do not fade.",
+      "prep": "Bloom briefly in warm fat over low heat so it releases flavour without turning bitter.",
+      "per100g": {
+        "kcal": 282,
+        "protein": 14.1,
+        "carbs": 54,
+        "fat": 12.9
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171329"
+      }
+    },
+    "turmeric": {
+      "name": "Turmeric",
+      "flavour": "Earthy, warm, mildly bitter ground root that turns broths and rice golden.",
+      "storage": "Store tightly closed in a dark cupboard away from moisture.",
+      "prep": "Stir into warm oil with aromatics for 30 seconds before adding liquid.",
+      "per100g": {
+        "kcal": 312,
+        "protein": 9.7,
+        "carbs": 67.1,
+        "fat": 3.3
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172231"
+      }
+    },
+    "cinnamon": {
+      "name": "Cinnamon",
+      "flavour": "Sweet, woody, warming bark that adds depth to braises as well as bakes.",
+      "storage": "Keep sticks or ground spice tightly capped in a cool, dark cupboard.",
+      "prep": "Simmer whole sticks in braises and pull them out before serving, or measure ground sparingly.",
+      "per100g": {
+        "kcal": 247,
+        "protein": 4,
+        "carbs": 80.6,
+        "fat": 1.2
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171320"
+      }
+    },
+    "coriander": {
+      "name": "Coriander",
+      "flavour": "Warm, floral, citrusy spice that brightens rich curries, rubs, and roasts.",
+      "storage": "Keep whole seeds sealed in a dark cupboard and grind small batches as needed.",
+      "prep": "Toast whole seeds lightly until fragrant before crushing or blooming in oil.",
+      "per100g": {
+        "kcal": 298,
+        "protein": 12.4,
+        "carbs": 55,
+        "fat": 17.8
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170922"
+      }
+    },
+    "black pepper": {
+      "name": "Black Pepper",
+      "flavour": "Sharp, woody, pungent heat that wakes up nearly every savoury dish.",
+      "storage": "Store whole peppercorns in a sealed jar away from heat and grind fresh.",
+      "prep": "Crack coarse for searing and cacio e pepe, or grind fine for soups and dressings.",
+      "per100g": {
+        "kcal": 251,
+        "protein": 10.4,
+        "carbs": 64,
+        "fat": 3.3
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170931"
+      }
+    },
+    "nutmeg": {
+      "name": "Nutmeg",
+      "flavour": "Sweet, warm, aromatic seed that rounds out cream sauces, gratins, and greens.",
+      "storage": "Keep whole nutmegs in a sealed jar where they stay fragrant for years.",
+      "prep": "Grate just a light dusting fresh on a fine grater so it does not overpower the dish.",
+      "per100g": {
+        "kcal": 525,
+        "protein": 5.8,
+        "carbs": 49.3,
+        "fat": 36.3
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171326"
+      }
+    },
+    "oregano": {
+      "name": "Oregano",
+      "flavour": "Earthy, slightly bitter herb with strong savoury aroma that holds up to long heat.",
+      "storage": "Keep dried leaves sealed in a cool dark cupboard and replace when aroma fades.",
+      "prep": "Rub dried leaves between your palms over the pot to wake up their oils.",
+      "per100g": {
+        "kcal": 265,
+        "protein": 9,
+        "carbs": 68.9,
+        "fat": 4.3
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171328"
+      }
+    },
+    "thyme": {
+      "name": "Thyme",
+      "flavour": "Woody, earthy, lightly lemony herb suited to roasts, soups, and braises.",
+      "storage": "Store dried thyme airtight in a cool, dark cupboard away from stove heat.",
+      "prep": "Add early to soups and braises so the dried leaves rehydrate and infuse the liquid.",
+      "per100g": {
+        "kcal": 276,
+        "protein": 9.1,
+        "carbs": 63.9,
+        "fat": 7.4
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170938"
+      }
+    },
+    "rosemary": {
+      "name": "Rosemary",
+      "flavour": "Piney, resinous herb with bold aroma that pairs well with lamb, pork, and potatoes.",
+      "storage": "Keep dried needles tightly capped in a dark cupboard.",
+      "prep": "Chop dried needles finely before adding so tough bits do not catch in the mouth.",
+      "per100g": {
+        "kcal": 331,
+        "protein": 4.9,
+        "carbs": 64.1,
+        "fat": 15.2
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171333"
+      }
+    },
+    "bay leaf": {
+      "name": "Bay Leaf",
+      "flavour": "Subtle herbal, lightly eucalyptus aroma that rounds out long-simmered stocks and stews.",
+      "storage": "Store whole dried leaves in a sealed jar in a dark cupboard or the freezer.",
+      "prep": "Drop one or two whole leaves into simmering liquid and fish them out before serving.",
+      "per100g": {
+        "kcal": 313,
+        "protein": 7.6,
+        "carbs": 75,
+        "fat": 8.4
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170917"
+      }
+    },
+    "red pepper flake": {
+      "name": "Red Pepper Flakes",
+      "flavour": "Direct, clean chili heat with mild fruity bitterness from crushed seeds and skins.",
+      "storage": "Keep tightly closed in a dark cupboard away from steam.",
+      "prep": "Bloom a pinch in warm oil with garlic or scatter at the table to finish.",
+      "per100g": {
+        "kcal": 318,
+        "protein": 12,
+        "carbs": 56.6,
+        "fat": 17.3
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170932"
+      }
+    },
+    "dried basil": {
+      "name": "Dried Basil",
+      "flavour": "Sweet, faintly anise-like dried herb milder and earthier than fresh basil.",
+      "storage": "Keep tightly sealed away from light and stove heat.",
+      "prep": "Crumble into tomato sauces and soups early so the leaves soften during simmering.",
+      "per100g": {
+        "kcal": 233,
+        "protein": 23,
+        "carbs": 47.8,
+        "fat": 4.1
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171317"
+      }
+    },
+    "rice vinegar": {
+      "name": "Rice Vinegar",
+      "flavour": "Gentle, clean, mildly sweet acidity that brightens stir-fries, slaws, and rice.",
+      "storage": "Keep capped in a cool cupboard where it stays stable for years.",
+      "prep": "Check whether the bottle is unseasoned before adding extra salt or sugar.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "apple cider vinegar": {
+      "name": "Apple Cider Vinegar",
+      "flavour": "Crisp, fruity tang with light apple notes suited to slaws, braises, and vinaigrettes.",
+      "storage": "Store tightly capped in a cool pantry out of direct sunlight.",
+      "prep": "Splash in near the end of cooking a teaspoon at a time to lift heavy flavours.",
+      "per100g": {
+        "kcal": 21,
+        "protein": 0,
+        "carbs": 0.9,
+        "fat": 0
+      },
+      "gramsPerCup": 239,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173469"
+      }
+    },
+    "balsamic": {
+      "name": "Balsamic",
+      "flavour": "Sweet, tangy, dark grape vinegar with syrupy depth when reduced.",
+      "storage": "Keep tightly capped in a cool dark cupboard, or refrigerate after opening.",
+      "prep": "Whisk into dressings, deglaze pans, or drizzle lightly over roasted vegetables.",
+      "per100g": {
+        "kcal": 88,
+        "protein": 0.5,
+        "carbs": 17,
+        "fat": 0
+      },
+      "gramsPerCup": 255,
+      "fridgeDays": 540,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172241",
+        "fridgeDays": "USDA FoodKeeper, Balsamic vinegar"
+      }
+    },
+    "white wine vinegar": {
+      "name": "White Wine Vinegar",
+      "flavour": "Crisp, bright, clean acidity without dark colour, ideal for pan sauces and salads.",
+      "storage": "Keep capped in a cool dark pantry.",
+      "prep": "Whisk with olive oil and mustard for a quick dressing or deglaze a skillet.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "sherry vinegar": {
+      "name": "Sherry Vinegar",
+      "flavour": "Nutty, oak-aged acidity with warm complexity and less sweetness than balsamic.",
+      "storage": "Store capped in a cool, dark cupboard away from heat.",
+      "prep": "Add a splash off heat to soups, braised greens, or roasted meats to brighten them.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "lemon": {
+      "name": "Lemon",
+      "flavour": "Sharp, bright citrus acidity paired with fragrant oils in the yellow peel.",
+      "storage": "Keep whole lemons in a sealed bag in the crisper for up to three weeks.",
+      "prep": "Wash and zest the yellow peel before halving and squeezing out the juice.",
+      "per100g": {
+        "kcal": 29,
+        "protein": 1.1,
+        "carbs": 9.3,
+        "fat": 0.3
+      },
+      "gramsPerCup": 212,
+      "fridgeDays": 21,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 167746",
+        "fridgeDays": "USDA FoodKeeper, Citrus fruit (lemon, lime, orange, grapefruit, tangerines, clementines)"
+      }
+    },
+    "lime": {
+      "name": "Lime",
+      "flavour": "Tart, floral, slightly bitter citrus brightness suited to tacos, curries, and bowls.",
+      "storage": "Keep whole limes in a sealed bag in the crisper drawer for up to three weeks.",
+      "prep": "Roll firmly on the counter before slicing, and squeeze over dishes right before serving.",
+      "per100g": {
+        "kcal": 30,
+        "protein": 0.7,
+        "carbs": 10.5,
+        "fat": 0.2
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 21,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 168155",
+        "fridgeDays": "USDA FoodKeeper, Citrus fruit (lemon, lime, orange, grapefruit, tangerines, clementines)"
+      }
+    },
+    "orange": {
+      "name": "Orange",
+      "flavour": "Sweet, fragrant citrus with gentler acidity than lemon and aromatic zest.",
+      "storage": "Store whole oranges in the crisper drawer for up to three weeks.",
+      "prep": "Zest only the bright orange outer peel and avoid the bitter white pith underneath.",
+      "per100g": {
+        "kcal": 47,
+        "protein": 0.9,
+        "carbs": 11.8,
+        "fat": 0.2
+      },
+      "gramsPerCup": 165,
+      "fridgeDays": 21,
+      "sources": {
+        "nutrition": "USDA FoodData Central Foundation Foods, FDC ID 746771",
+        "fridgeDays": "USDA FoodKeeper, Citrus fruit (lemon, lime, orange, grapefruit, tangerines, clementines)"
+      }
+    },
+    "yuzu": {
+      "name": "Yuzu",
+      "flavour": "Intensely aromatic, tart citrus blending notes of grapefruit, mandarin, and lemon.",
+      "storage": "Refrigerate fresh fruit for up to a week and keep bottled yuzu juice chilled after opening.",
+      "prep": "Use a few drops of juice or grated zest off heat so its delicate fragrance stays sharp.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": 7,
+      "sources": {
+        "fridgeDays": "USDA FoodKeeper, Yuzu (fruit, fresh)"
+      }
+    },
+    "grapefruit": {
+      "name": "Grapefruit",
+      "flavour": "Juicy, tart, lightly bitter citrus that balances rich avocado, seafood, and fennel.",
+      "storage": "Keep whole grapefruits in the crisper drawer for up to three weeks.",
+      "prep": "Slice off top and bottom, trim away peel and pith, and cut clean segments between membranes.",
+      "per100g": {
+        "kcal": 33,
+        "protein": 0.7,
+        "carbs": 8.4,
+        "fat": 0.1
+      },
+      "gramsPerCup": 230,
+      "fridgeDays": 21,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 174676",
+        "fridgeDays": "USDA FoodKeeper, Citrus fruit (lemon, lime, orange, grapefruit, tangerines, clementines)"
+      }
+    },
+    "chicken broth": {
+      "name": "Chicken Broth",
+      "flavour": "Light, savoury poultry liquid that builds soups, pan sauces, and braised grains.",
+      "storage": "Store unopened cartons in the pantry and refrigerate opened broth for up to four days.",
+      "prep": "Taste before seasoning the dish because commercial broths vary widely in salt.",
+      "per100g": {
+        "kcal": 6,
+        "protein": 0.6,
+        "carbs": 0.4,
+        "fat": 0.2
+      },
+      "gramsPerCup": 249,
+      "fridgeDays": 4,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 174536",
+        "fridgeDays": "USDA FoodKeeper, Chicken broth/stock/consommé (commercially produced)"
+      }
+    },
+    "vegetable broth": {
+      "name": "Vegetable Broth",
+      "flavour": "Mild, lightly sweet herb and root broth suited to vegetarian soups and grains.",
+      "storage": "Keep unopened cartons in the pantry and use opened broth from the fridge within four days.",
+      "prep": "Warm before adding to risottos or soups and adjust salt after the broth reduces.",
+      "per100g": {
+        "kcal": 5,
+        "protein": 0.2,
+        "carbs": 0.9,
+        "fat": 0.1
+      },
+      "gramsPerCup": 221,
+      "fridgeDays": 4,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171583",
+        "fridgeDays": "USDA FoodKeeper, Vegetable stock/broth (commercially produced)"
+      }
+    },
+    "beef broth": {
+      "name": "Beef Broth",
+      "flavour": "Dark, roasted, savoury base for beef stews, French onion soup, and rich braises.",
+      "storage": "Store unopened in the pantry and refrigerate leftover broth for up to four days.",
+      "prep": "Use low-sodium broth when reducing sauces or long braises so salt does not concentrate.",
+      "per100g": {
+        "kcal": 7,
+        "protein": 1.1,
+        "carbs": 0,
+        "fat": 0.2
+      },
+      "gramsPerCup": 240,
+      "fridgeDays": 4,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171538",
+        "fridgeDays": "USDA FoodKeeper, Beef broth/stock/consommé (commercially produced)"
+      }
+    },
+    "dashi": {
+      "name": "Dashi",
+      "flavour": "Clear, delicate Japanese stock rich in kelp and smoky bonito umami.",
+      "storage": "Keep dry kombu and bonito flakes sealed in the pantry and chill brewed dashi up to three days.",
+      "prep": "Steep kelp below a boil and remove before simmering so the stock never turns bitter.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "coconut milk": {
+      "name": "Coconut Milk",
+      "flavour": "Rich, creamy, mildly sweet liquid that softens chili heat in curries and soups.",
+      "storage": "Keep unopened cans in the pantry and transfer leftovers to a sealed jar in the fridge.",
+      "prep": "Shake or whisk the can before pouring and stir in below a hard boil so it stays smooth.",
+      "per100g": {
+        "kcal": 197,
+        "protein": 2,
+        "carbs": 2.8,
+        "fat": 21.3
+      },
+      "gramsPerCup": 226,
+      "fridgeDays": 4,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170173",
+        "fridgeDays": "USDA FoodKeeper, Coconut milk (canned)"
+      }
+    },
+    "white wine": {
+      "name": "White Wine",
+      "flavour": "Crisp, fruity acidity that lifts fond off the pan and brightens seafood and poultry.",
+      "storage": "Recork opened bottles tightly and refrigerate for up to three days for cooking.",
+      "prep": "Use a dry wine you would drink and simmer until raw alcohol smell cooks off.",
+      "per100g": {
+        "kcal": 82,
+        "protein": 0.1,
+        "carbs": 2.6,
+        "fat": 0
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 3,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 174837",
+        "fridgeDays": "USDA FoodKeeper, White wine"
+      }
+    },
+    "red wine": {
+      "name": "Red Wine",
+      "flavour": "Dry, tannic fruit depth that builds glossy dark sauces for beef, lamb, and mushrooms.",
+      "storage": "Recork opened bottles and keep chilled for up to three days before using in braises.",
+      "prep": "Deglaze browned bits and reduce by half before adding broth so the sauce tastes rounded.",
+      "per100g": {
+        "kcal": 85,
+        "protein": 0.1,
+        "carbs": 2.6,
+        "fat": 0
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 3,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173190",
+        "fridgeDays": "USDA FoodKeeper, Red wine"
+      }
+    },
+    "sherry": {
+      "name": "Sherry",
+      "flavour": "Nutty, savoury fortified wine that adds rich warmth to mushroom soups and braises.",
+      "storage": "Keep dry sherry tightly capped in the fridge after opening so it stays crisp.",
+      "prep": "Add a splash to deglaze mushrooms or stir a spoonful into soup just before serving.",
+      "per100g": {
+        "kcal": 152,
+        "protein": 0.2,
+        "carbs": 11.7,
+        "fat": 0
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 175112"
+      }
+    },
+    "mirin": {
+      "name": "Mirin",
+      "flavour": "Sweet, syrupy Japanese rice wine that adds gloss and rounded sweetness to glazes.",
+      "storage": "Keep tightly capped in a cool dark cupboard or refrigerate after opening.",
+      "prep": "Pair with soy sauce and simmer briefly to burn off alcohol and form a shiny glaze.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "sake": {
+      "name": "Sake",
+      "flavour": "Clean, lightly sweet fermented rice wine that softens fishiness and boosts umami.",
+      "storage": "Store capped in the fridge after opening and use within a few weeks for cooking.",
+      "prep": "Splash into hot pans to deglaze or simmer briefly in marinades and braising liquids.",
+      "per100g": {
+        "kcal": 134,
+        "protein": 0.5,
+        "carbs": 5,
+        "fat": 0
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 167723"
+      }
+    },
+    "water": {
+      "name": "Water",
+      "flavour": "Neutral liquid for boiling, steaming, diluting sauces, and controlling pan temperature.",
+      "storage": "Draw fresh cold tap or filtered water right before cooking.",
+      "prep": "Start root vegetables in cold water and pasta or greens in a full rolling boil.",
+      "per100g": {
+        "kcal": 0,
+        "protein": 0,
+        "carbs": 0,
+        "fat": 0
+      },
+      "gramsPerCup": 237,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 173647"
+      }
+    },
+    "stock concentrate": {
+      "name": "Stock Concentrate",
+      "flavour": "Salty, deeply savoury reduced stock paste that boosts broths and pan sauces fast.",
+      "storage": "Keep jars tightly lidded in the fridge after opening.",
+      "prep": "Dissolve in hot water according to the label and hold back extra salt until tasting.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "tomato juice": {
+      "name": "Tomato Juice",
+      "flavour": "Bright, savoury, lightly tart liquid that thins stews and braises with tomato depth.",
+      "storage": "Store unopened cans in the pantry and chill opened juice in a covered pitcher up to a week.",
+      "prep": "Shake well before pouring and check sodium before salting the pot.",
+      "per100g": {
+        "kcal": 17,
+        "protein": 0.9,
+        "carbs": 3.5,
+        "fat": 0.3
+      },
+      "gramsPerCup": 243,
+      "fridgeDays": 7,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170458",
+        "fridgeDays": "USDA FoodKeeper, Canned goods (high acid (such as juices, fruit, pickles, sauerkraut, tomato soup, and foods in vinegar-based sauce))"
+      }
+    },
+    "soy sauce": {
+      "name": "Soy Sauce",
+      "flavour": "Salty, roasted fermented soy condiment rich in savoury umami.",
+      "storage": "Keep tightly capped in the fridge after opening to preserve its aroma.",
+      "prep": "Add to marinades, stir-fries, or braises and cut back added table salt accordingly.",
+      "per100g": {
+        "kcal": 53,
+        "protein": 8.1,
+        "carbs": 4.9,
+        "fat": 0.6
+      },
+      "gramsPerCup": 255,
+      "fridgeDays": 30,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 174277",
+        "fridgeDays": "USDA FoodKeeper, Soy sauce or teriyaki sauce"
+      }
+    },
+    "mustard": {
+      "name": "Mustard",
+      "flavour": "Tangy, pungent seed paste that sharpens sandwiches, pan sauces, and vinaigrettes.",
+      "storage": "Keep tightly capped in the fridge where it holds flavour for up to a year.",
+      "prep": "Whisk a teaspoon into dressings to help oil and vinegar emulsify smoothly.",
+      "per100g": {
+        "kcal": 60,
+        "protein": 3.7,
+        "carbs": 5.8,
+        "fat": 3.3
+      },
+      "gramsPerCup": 249,
+      "fridgeDays": 365,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172234",
+        "fridgeDays": "USDA FoodKeeper, Mustard"
+      }
+    },
+    "hot sauce": {
+      "name": "Hot Sauce",
+      "flavour": "Sharp vinegar tang and direct chili heat for finishing eggs, tacos, and bowls.",
+      "storage": "Keep tightly capped in a cool cupboard or the fridge to maintain bright colour.",
+      "prep": "Shake well before using and dash over finished plates or swirl into butter sauces.",
+      "per100g": {
+        "kcal": 11,
+        "protein": 0.5,
+        "carbs": 1.8,
+        "fat": 0.4
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 174527"
+      }
+    },
+    "tahini": {
+      "name": "Tahini",
+      "flavour": "Rich, creamy roasted sesame paste with warm nuttiness and slight pleasant bitterness.",
+      "storage": "Keep tightly lidded in the fridge after opening so the oil stays fresh.",
+      "prep": "Stir separated oil back in well and whisk with lemon juice and warm water until smooth.",
+      "per100g": {
+        "kcal": 595,
+        "protein": 17,
+        "carbs": 21.2,
+        "fat": 53.8
+      },
+      "gramsPerCup": null,
+      "fridgeDays": 21,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170189",
+        "fridgeDays": "USDA FoodKeeper, Tahini"
+      }
+    },
+    "peanut butter": {
+      "name": "Peanut Butter",
+      "flavour": "Rich, roasted nutty paste that makes thick, savoury noodle sauces and dressings.",
+      "storage": "Keep natural peanut butter refrigerated after opening so oil stays blended and fresh.",
+      "prep": "Loosen with warm water, soy sauce, and lime juice a splash at a time until pourable.",
+      "per100g": {
+        "kcal": 598,
+        "protein": 22.2,
+        "carbs": 22.3,
+        "fat": 51.4
+      },
+      "gramsPerCup": 258,
+      "fridgeDays": 120,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172470",
+        "fridgeDays": "USDA FoodKeeper, Peanut butter (natural)"
+      }
+    },
+    "tomato paste": {
+      "name": "Tomato Paste",
+      "flavour": "Dense, sweet-tart concentrated tomato that brings deep savoury body to stews and braises.",
+      "storage": "Chill leftover paste in a small sealed container for up to five days or freeze by the tablespoon.",
+      "prep": "Cook in hot oil for a minute until brick-red and fragrant before adding liquid.",
+      "per100g": {
+        "kcal": 82,
+        "protein": 4.3,
+        "carbs": 18.9,
+        "fat": 0.5
+      },
+      "gramsPerCup": 262,
+      "fridgeDays": 5,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170459",
+        "fridgeDays": "USDA FoodKeeper, Tomato paste"
+      }
+    },
+    "fish sauce": {
+      "name": "Fish Sauce",
+      "flavour": "Pungent, intensely salty fermented fish condiment that melts into clean savoury depth.",
+      "storage": "Keep tightly capped in a cool dark cupboard or the fridge after opening.",
+      "prep": "Measure by the teaspoon into broths, dressings, or stir-fries rather than pouring straight.",
+      "per100g": {
+        "kcal": 35,
+        "protein": 5.1,
+        "carbs": 3.6,
+        "fat": 0
+      },
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 174531"
+      }
+    },
+    "miso": {
+      "name": "Miso",
+      "flavour": "Salty, funky, deeply savoury fermented soybean paste ranging from sweet white to bold red.",
+      "storage": "Press parchment against the surface, seal tightly, and refrigerate for up to a year.",
+      "prep": "Dissolve in a ladle of warm liquid first and stir into soups off a rolling boil.",
+      "per100g": {
+        "kcal": 198,
+        "protein": 12.8,
+        "carbs": 25.4,
+        "fat": 6
+      },
+      "gramsPerCup": 275,
+      "fridgeDays": 365,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172442",
+        "fridgeDays": "USDA FoodKeeper, Miso"
+      }
+    },
+    "worcestershire": {
+      "name": "Worcestershire",
+      "flavour": "Tangy, salty, faintly sweet fermented condiment with tamarind, vinegar, and anchovy depth.",
+      "storage": "Keep tightly capped in a cool cupboard or the fridge.",
+      "prep": "Shake the bottle well and add by the teaspoon to stews, burgers, and pan sauces.",
+      "per100g": {
+        "kcal": 77,
+        "protein": 0,
+        "carbs": 19.2,
+        "fat": 0
+      },
+      "gramsPerCup": 275,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171610"
+      }
+    },
+    "anchovy paste": {
+      "name": "Anchovy Paste",
+      "flavour": "Intensely salty, savoury cured fish paste that dissolves cleanly without tasting fishy.",
+      "storage": "Keep the cap tight and refrigerate the tube after opening.",
+      "prep": "Squeeze a short ribbon into warm oil with garlic so it melts into sauces and dressings.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "nutritional yeast": {
+      "name": "Nutritional Yeast",
+      "flavour": "Nutty, savoury, mildly cheesy yellow flakes that season vegetables, pasta, and soups.",
+      "storage": "Keep tightly sealed in a cool, dark cupboard away from light and moisture.",
+      "prep": "Sprinkle directly over finished bowls or stir into sauces right before serving.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    },
+    "mushroom powder": {
+      "name": "Mushroom Powder",
+      "flavour": "Earthy, concentrated savoury dust that deepens soups, rubs, and pan sauces fast.",
+      "storage": "Keep tightly sealed in a dry jar so moisture does not clump the powder.",
+      "prep": "Dust onto meats before searing or whisk a teaspoon straight into simmering stocks.",
+      "per100g": null,
+      "gramsPerCup": null,
+      "fridgeDays": null,
+      "sources": {}
+    }
+  }
+}
