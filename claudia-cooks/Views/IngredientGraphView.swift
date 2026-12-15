@@ -10,8 +10,10 @@ struct IngredientGraphView: View {
     let recipes: [SavedRecipe]
     var contentRefreshKey: String = ""
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var graph = IngredientGraphData.empty
     @State private var highlightedCategory: IngredientCategory?
+    @State private var hoveredCategory: IngredientCategory?
 
     private var graphRefreshKey: String {
         recipes
@@ -94,9 +96,10 @@ struct IngredientGraphView: View {
 
     private func categoryLegendBadge(_ category: IngredientCategory) -> some View {
         let isSelected = highlightedCategory == category
+        let isHovered = hoveredCategory == category
 
         return Button {
-            withAnimation(.easeInOut(duration: 0.2)) {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
                 highlightedCategory = isSelected ? nil : category
             }
         } label: {
@@ -108,27 +111,38 @@ struct IngredientGraphView: View {
                     .frame(width: 8, height: 8)
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(isSelected ? category.accentColor : .secondary)
+            .foregroundStyle(isSelected ? category.accentColor : (isHovered ? .primary : .secondary))
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .background {
                 Capsule()
                     .fill(
                         isSelected
-                            ? category.accentColor.opacity(0.22)
-                            : Color.primary.opacity(0.06)
+                            ? category.accentColor.opacity(isHovered ? 0.32 : 0.22)
+                            : Color.primary.opacity(isHovered ? 0.13 : 0.06)
                     )
             }
             .overlay {
                 Capsule()
                     .strokeBorder(
-                        category.accentColor.opacity(isSelected ? 0.55 : 0),
-                        lineWidth: 1
+                        isSelected
+                            ? category.accentColor.opacity(isHovered ? 0.78 : 0.55)
+                            : Color.primary.opacity(isHovered ? 0.18 : 0),
+                        lineWidth: isSelected ? 1 : 0.5
                     )
             }
+            .brightness(isHovered ? 0.05 : 0)
         }
         .buttonStyle(.plain)
         .contentShape(Capsule())
+        .onHover { hovering in
+            if hovering {
+                hoveredCategory = category
+            } else if hoveredCategory == category {
+                hoveredCategory = nil
+            }
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
@@ -707,11 +721,12 @@ private struct IngredientGraphNodeBubble: View {
     var highlight: IngredientGraphNodeHighlight = .normal
 
     private var isDimmed: Bool { highlight == .dimmed }
+    private var isFocused: Bool { highlight == .focused }
     private var isConnected: Bool { highlight == .connected }
     private var nodeColor: Color { isConnected ? Color(nsColor: .lightGray) : node.category.accentColor }
     private var labelColor: Color { isConnected ? Color(nsColor: .lightGray) : .primary }
-    private var fillTopOpacity: Double { isDimmed ? 0.08 : (isConnected ? 0.20 : 0.24) }
-    private var fillBottomOpacity: Double { isDimmed ? 0.04 : (isConnected ? 0.10 : 0.10) }
+    private var fillTopOpacity: Double { isDimmed ? 0.08 : (isFocused ? 0.34 : (isConnected ? 0.20 : 0.24)) }
+    private var fillBottomOpacity: Double { isDimmed ? 0.04 : (isFocused ? 0.16 : (isConnected ? 0.10 : 0.10)) }
     private var strokeOpacity: Double { isDimmed ? 0.22 : (isConnected ? 0.9 : 1) }
     private var countOpacity: Double { isDimmed ? 0.35 : (isConnected ? 0.9 : 1) }
     private var shadowOpacity: Double { isDimmed ? 0.06 : (isDragging ? 0.35 : (isConnected ? 0.14 : 0.18)) }
@@ -763,6 +778,7 @@ private struct IngredientGraphNodeBubble: View {
                 .opacity(isDimmed ? 0.3 : 1)
         }
         .opacity(isDimmed ? 0.55 : 1)
+        .brightness(isFocused ? 0.06 : 0)
         .saturation(isDimmed ? 0.25 : 1)
         .animation(.easeInOut(duration: 0.2), value: highlight)
         .animation(.spring(response: 0.28, dampingFraction: 0.72), value: isDragging)

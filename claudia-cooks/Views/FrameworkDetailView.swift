@@ -21,6 +21,7 @@ struct FrameworkDetailView: View {
     @State private var previewPanelWidth = FrameworkBuildScreenLayout.defaultPreviewPanelWidth
     @State private var dockHeight: CGFloat = 108
     @State private var screenMode: FrameworkDetailScreenMode = .editor
+    @State private var hoveredScreenMode: FrameworkDetailScreenMode?
     @State private var openVariantMenu: (category: IngredientCategory, option: String)?
     @State private var didConfigureSession = false
     @State private var markdownSaveTask: Task<Void, Never>?
@@ -289,11 +290,10 @@ struct FrameworkDetailView: View {
     }
 
     private var screenModePicker: some View {
-        let accent = activeFramework.accentColor
-
-        return HStack(spacing: 2) {
+        HStack(spacing: 4) {
             ForEach(FrameworkDetailScreenMode.allCases) { mode in
                 let isSelected = screenMode == mode
+                let isHovered = hoveredScreenMode == mode
 
                 Button {
                     withAnimation(reduceMotion ? nil : .spring(duration: 0.2, bounce: 0.08)) {
@@ -301,27 +301,39 @@ struct FrameworkDetailView: View {
                     }
                 } label: {
                     SolarIcon(mode.solarIcon, size: 16)
-                        .foregroundStyle(isSelected ? accent : accent.opacity(0.48))
-                        .frame(width: 30, height: 24)
+                        .foregroundStyle(
+                            Color.primary.opacity(isSelected ? 1.0 : (isHovered ? 0.92 : 0.58))
+                        )
+                        .frame(width: 44, height: 26)
                         .background {
                             if isSelected {
                                 Capsule()
-                                    .fill(accent.opacity(0.18))
+                                    .fill(Color.primary.opacity(isHovered ? 0.24 : 0.16))
                                     .matchedGeometryEffect(id: "modeSelection", in: modeSwitcherNamespace)
+                            } else if isHovered {
+                                Capsule()
+                                    .fill(Color.primary.opacity(0.09))
                             }
                         }
+                        .brightness(isHovered ? 0.06 : 0)
                 }
                 .buttonStyle(.plain)
                 .contentShape(Capsule())
+                .onHover { hovering in
+                    if hovering {
+                        hoveredScreenMode = mode
+                    } else if hoveredScreenMode == mode {
+                        hoveredScreenMode = nil
+                    }
+                }
                 .help(mode.title)
                 .accessibilityLabel(mode.title)
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .padding(3)
-        .glassEffect(.regular, in: Capsule())
+        .padding(2)
         .fixedSize()
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: accent)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoveredScreenMode)
     }
 
     private func updateMarkdown(_ markdown: String, for recipeID: UUID) {
