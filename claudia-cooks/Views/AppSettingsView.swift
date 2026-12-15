@@ -106,6 +106,7 @@ private struct IngredientCatalogSettingsView: View {
             Button("Reset Category") {
                 ingredientCatalog.resetCategory(activeCategory)
             }
+            .clickablePointer()
         }
     }
 
@@ -137,6 +138,7 @@ private struct IngredientCatalogSettingsView: View {
                 } label: {
                     Label("Delete Group", systemImage: "trash")
                 }
+                .clickablePointer()
                 .labelStyle(.iconOnly)
             }
 
@@ -196,6 +198,7 @@ private struct IngredientCatalogSettingsView: View {
                 } label: {
                     Label("Delete Food", systemImage: "trash")
                 }
+                .clickablePointer()
                 .labelStyle(.iconOnly)
             }
         }
@@ -235,6 +238,7 @@ private struct IngredientCatalogSettingsView: View {
                         } label: {
                             Label("Delete Variant", systemImage: "minus.circle")
                         }
+                        .clickablePointer()
                         .labelStyle(.iconOnly)
                     }
                 }
@@ -251,6 +255,7 @@ private struct IngredientCatalogSettingsView: View {
                 .onSubmit(addGroup)
 
             Button("Add Group", action: addGroup)
+                .clickablePointer()
                 .disabled(newGroupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(16)
@@ -277,6 +282,7 @@ private struct IngredientCatalogSettingsView: View {
             } label: {
                 Label("Add Food", systemImage: "plus.circle.fill")
             }
+            .clickablePointer()
             .disabled(newOptionDrafts[key, default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
@@ -299,6 +305,7 @@ private struct IngredientCatalogSettingsView: View {
             } label: {
                 Label("Add Variant", systemImage: "plus.circle.fill")
             }
+            .clickablePointer()
             .disabled(newVariantDrafts[option, default: ""].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
     }
@@ -359,6 +366,7 @@ private struct GeneralSettingsView: View {
                                     .labelStyle(.iconOnly)
                             }
                             .buttonStyle(.borderless)
+                            .clickablePointer()
                             .foregroundStyle(.secondary)
                             .help("Remove this preference note")
                         }
@@ -374,6 +382,7 @@ private struct GeneralSettingsView: View {
                         Button("Clear Preferences", role: .destructive) {
                             showClearPreferencesConfirm = true
                         }
+                        .clickablePointer()
                         .controlSize(.small)
                     }
                 }
@@ -437,6 +446,7 @@ private struct GeneralSettingsView: View {
                 Button("Reset Entire Catalog", role: .destructive) {
                     ingredientCatalog.resetCatalog()
                 }
+                .clickablePointer()
             }
         }
         .formStyle(.grouped)

@@ -86,6 +86,7 @@ struct FrameworkBuilderPanel: View {
 
                 if viewModel.mlxSetup.modelAvailability != nil, !viewModel.mlxSetup.showModelSetupSheet {
                     Button("Choose Model…", action: viewModel.mlxSetup.presentModelSetup)
+                        .clickablePointer()
                         .controlSize(.small)
                 }
             }

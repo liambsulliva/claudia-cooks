@@ -290,6 +290,7 @@ private struct DiffChangeReviewGroup: View {
                 .frame(width: 22, height: 16)
         }
         .buttonStyle(.plain)
+        .clickablePointer()
     }
 }
 

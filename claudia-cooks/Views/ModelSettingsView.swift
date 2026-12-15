@@ -52,6 +52,7 @@ struct ModelSettingsView: View {
                         .onSubmit(viewModel.addCustomModel)
 
                     Button("Add Model", action: viewModel.addCustomModel)
+                        .clickablePointer()
                         .disabled(
                             viewModel.customModelDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || viewModel.isBusy
@@ -169,15 +170,18 @@ struct ModelSettingsView: View {
                 Button("Pause") {
                     viewModel.cancelDownload()
                 }
+                .clickablePointer()
             } else if item.isDownloaded {
                 Button("Remove", role: .destructive) {
                     viewModel.removeDownloadedModel(named: item.modelName)
                 }
+                .clickablePointer()
                 .disabled(!viewModel.canRemoveDownloadedModel(named: item.modelName) || viewModel.isBusy)
             } else {
                 Button(item.hasResumableDownload ? "Resume" : "Download") {
                     viewModel.downloadModel(named: item.modelName)
                 }
+                .clickablePointer()
                 .disabled(viewModel.isBusy)
             }
 
@@ -185,6 +189,7 @@ struct ModelSettingsView: View {
                 Button("Forget") {
                     viewModel.forgetCustomModel(named: item.modelName)
                 }
+                .clickablePointer()
                 .disabled(viewModel.isBusy)
             }
         }

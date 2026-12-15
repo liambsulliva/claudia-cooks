@@ -15,6 +15,7 @@ struct ClaudiasCookingApp: App {
             ContentView()
                 .environment(libraryStore)
                 .environment(ingredientCatalog)
+                .onAppear(perform: ClickAwayFocus.install)
         }
         .defaultSize(
             width: AppWindowMetrics.pickerSize.width,

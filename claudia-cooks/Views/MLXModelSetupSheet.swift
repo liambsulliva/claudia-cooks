@@ -37,9 +37,11 @@ struct MLXModelSetupSheet: View {
             HStack {
                 Spacer()
                 Button(isDownloading ? "Pause & Close" : "Cancel", action: onCancel)
+                    .clickablePointer()
                     .keyboardShortcut(.cancelAction)
 
                 Button(downloadButtonTitle, action: onDownload)
+                    .clickablePointer()
                     .keyboardShortcut(.defaultAction)
                     .disabled(isDownloading)
             }

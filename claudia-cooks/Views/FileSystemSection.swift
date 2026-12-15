@@ -196,11 +196,15 @@ struct FileSystemSection: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
+                .clickablePointer()
                 .accessibilityLabel("Clear search")
             }
         }
         .padding(.horizontal, 8)
         .frame(height: 28)
+        .contentShape(shape)
+        .simultaneousGesture(TapGesture().onEnded { isSearchFocused = true })
+        .keepsTextFocus()
         .background(Color.primary.opacity(isSearchFocused ? 0.09 : 0.055), in: shape)
         .overlay {
             shape.strokeBorder(
@@ -313,6 +317,7 @@ struct FileSystemSection: View {
             }
         }
         .onDisappear { clearHover(for: recipe) }
+        .pointerStyle(.link)
         .onTapGesture {
             NSApp.keyWindow?.makeFirstResponder(nil)
             onSelectRecipe(recipe)

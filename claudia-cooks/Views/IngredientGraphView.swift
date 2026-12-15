@@ -143,6 +143,7 @@ struct IngredientGraphView: View {
             .brightness(isHovered ? 0.05 : 0)
         }
         .buttonStyle(.plain)
+        .clickablePointer()
         .contentShape(Capsule())
         .onHover { hovering in
             if hovering {

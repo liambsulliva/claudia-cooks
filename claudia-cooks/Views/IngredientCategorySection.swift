@@ -193,6 +193,7 @@ struct IngredientCategorySection: View {
                     .frame(width: 16, height: 16)
             }
             .buttonStyle(.plain)
+            .clickablePointer()
             .accessibilityLabel("Remove \(item)")
         }
         .padding(.leading, 9)
@@ -225,6 +226,7 @@ struct IngredientCategorySection: View {
                 }
         }
         .buttonStyle(.plain)
+        .clickablePointer()
         .contentShape(shape)
         .help("Add a custom \(category.title.lowercased()) ingredient (up to \(RecipeSelections.maxCustomItemLength) characters).")
     }
@@ -244,6 +246,9 @@ struct IngredientCategorySection: View {
             }
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, minHeight: 30)
+            .contentShape(shape)
+            .simultaneousGesture(TapGesture().onEnded { isCustomFieldFocused = true })
+            .keepsTextFocus()
             .background(Color(nsColor: .textBackgroundColor).opacity(0.75), in: shape)
             .overlay {
                 shape.strokeBorder(category.accentColor, lineWidth: 1.5)

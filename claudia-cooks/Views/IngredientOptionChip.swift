@@ -91,6 +91,7 @@ struct IngredientOptionChip: View {
                 }
         }
         .buttonStyle(ChipPressButtonStyle(reduceMotion: reduceMotion))
+        .pointerStyle(isDisabledByCap ? .default : .link)
         .contentShape(shape)
         .opacity(isDisabledByCap ? 0.42 : 1.0)
         .onHover { hovering in

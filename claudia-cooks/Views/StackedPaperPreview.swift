@@ -233,6 +233,7 @@ struct StackedPaperPreview: View {
                 .font(.caption.weight(.semibold))
         }
         .buttonStyle(.glassProminent)
+        .clickablePointer()
         .buttonBorderShape(.capsule)
         .controlSize(.small)
     }

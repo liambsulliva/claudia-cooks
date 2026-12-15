@@ -112,6 +112,7 @@ struct ScreenModePicker: View {
                 .brightness(isHovered ? 0.06 : 0)
         }
         .buttonStyle(.plain)
+        .clickablePointer()
         .onHover { hovering in
             if hovering {
                 hoveredMode = mode

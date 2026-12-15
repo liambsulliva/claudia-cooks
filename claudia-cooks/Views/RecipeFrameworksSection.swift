@@ -48,6 +48,7 @@ struct RecipeFrameworksSection: View {
                         .frame(width: 34, height: 34)
                 }
                 .buttonStyle(.glass)
+                .clickablePointer()
                 .buttonBorderShape(.circle)
                 .keyboardShortcut(.cancelAction)
                 .help("Close (Esc)")
@@ -71,6 +72,7 @@ struct RecipeFrameworksSection: View {
                                 FrameworkCardButton(framework: framework, compact: compact)
                             }
                             .buttonStyle(.plain)
+                            .clickablePointer()
                         }
                     }
                 }

@@ -161,6 +161,7 @@ struct IngredientVariantMenuHost: ViewModifier {
                         }
                     }
                     .buttonStyle(.plain)
+                    .clickablePointer()
                     .accessibilityAddTraits(selection.isVariantSelected(variant) ? [.isButton, .isSelected] : .isButton)
                 }
             }

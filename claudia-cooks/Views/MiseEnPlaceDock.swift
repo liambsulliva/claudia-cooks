@@ -16,6 +16,7 @@ struct MiseEnPlaceDock: View {
     @State private var draftPrompt = ""
     @State private var draftEditPrompt = ""
     @State private var isModelMenuHovered = false
+    @FocusState private var isPromptFocused: Bool
 
     var body: some View {
         let shouldReduceMotion = reduceMotion
@@ -40,6 +41,8 @@ struct MiseEnPlaceDock: View {
                 .padding(.horizontal, 7)
                 .padding(.top, ingredients.isEmpty ? 6 : 0)
                 .contentShape(Rectangle())
+                .focused($isPromptFocused)
+                .simultaneousGesture(TapGesture().onEnded { isPromptFocused = true })
                 .pointerStyle(viewModel.isGenerating ? .default : .horizontalText)
                 .disabled(viewModel.isGenerating)
                 .onKeyPress(.return, phases: .down) { _ in
@@ -71,6 +74,7 @@ struct MiseEnPlaceDock: View {
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
+                .clickablePointer()
                 .menuIndicator(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(Color.primary.opacity(showsModelMenuHover ? 0.08 : 0), in: modelMenuShape)
@@ -92,6 +96,7 @@ struct MiseEnPlaceDock: View {
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
+                    .clickablePointer()
                     .keyboardShortcut(".", modifiers: .command)
                     .accessibilityLabel("Stop")
                     .help("Stop (⌘.)")
@@ -105,6 +110,7 @@ struct MiseEnPlaceDock: View {
                             .opacity(canSubmitPrompt ? 1 : 0.45)
                     }
                     .buttonStyle(.plain)
+                    .clickablePointer()
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!canSubmitPrompt)
                     .accessibilityLabel(promptButtonTitle)
@@ -117,7 +123,9 @@ struct MiseEnPlaceDock: View {
             dockShape.fill((colorScheme == .dark
                 ? Color(red: 0.16, green: 0.155, blue: 0.15)
                 : Color(red: 0.99, green: 0.97, blue: 0.92)).opacity(0.97))
+                .onTapGesture { isPromptFocused = true }
         }
+        .keepsTextFocus()
         .task { await models.refreshAvailability() }
         .onReceive(NotificationCenter.default.publisher(for: .activeModelSelectionDidChange)) { notification in
             if let name = notification.object as? String {
@@ -193,6 +201,7 @@ struct MiseEnPlaceDock: View {
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.plain)
+            .clickablePointer()
             .accessibilityLabel("Remove \(item.label)")
         }
         .help(item.label)
