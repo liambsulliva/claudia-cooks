@@ -56,7 +56,7 @@ enum IngredientCategory: String, CaseIterable, Identifiable, Hashable, Codable, 
         case .produce: "carrot.fill"
         case .dairy: "square.fill"
         case .fats: "drop.fill"
-        case .aromatics: "sparkles"
+        case .aromatics: "wind"
         case .spices: "leaf.fill"
         case .acids: "drop.triangle.fill"
         case .liquids: "mug.fill"

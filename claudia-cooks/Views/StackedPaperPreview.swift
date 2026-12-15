@@ -86,14 +86,6 @@ struct StackedPaperPreview: View {
                         )
                 }
 
-                if isGenerating {
-                    generatingBadge
-                        .padding(.trailing, 22)
-                        .padding(.bottom, min(layout.height - 48, 28))
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                        .zIndex(Double(orderedSheets.count) + 1)
-                }
-
                 if showsResetSelections || measurementSystem != nil {
                     HStack(spacing: 8) {
                         if showsResetSelections {
@@ -206,19 +198,6 @@ struct StackedPaperPreview: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .allowsHitTesting(isActive)
-    }
-
-    private var generatingBadge: some View {
-        Label("Updating recipe", systemImage: "sparkles")
-            .font(.caption.weight(.semibold))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .glassEffect(.regular, in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
-                    .allowsHitTesting(false)
-            }
     }
 
     private var resetSelectionsButton: some View {
