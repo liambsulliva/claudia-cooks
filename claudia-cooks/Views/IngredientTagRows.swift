@@ -2,7 +2,7 @@ import Foundation
 
 struct IngredientTagRows {
     static let spacing: CGFloat = 6
-    static let baseWidth: CGFloat = 430
+    static let baseWidth: CGFloat = 440
 
     let rows: [Range<Int>]
     let widths: [CGFloat]

@@ -30,8 +30,6 @@ struct MiseEnPlaceDock: View {
         PromptDockLayout(hasTags: !ingredients.isEmpty) {
             if !ingredients.isEmpty {
                 ingredientTags(ingredients)
-                    .padding(.horizontal, 5)
-                    .padding(.top, 4)
                     .transition(.offset(y: 6).combined(with: .opacity))
             }
 
@@ -41,7 +39,7 @@ struct MiseEnPlaceDock: View {
                 .lineLimit(1...(compact ? 2 : 4))
                 .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
                 .padding(.horizontal, 7)
-                .padding(.top, 6)
+                .padding(.top, ingredients.isEmpty ? 6 : 0)
                 .contentShape(Rectangle())
                 .pointerStyle(viewModel.isGenerating ? .default : .horizontalText)
                 .disabled(viewModel.isGenerating)
@@ -274,7 +272,7 @@ private struct PromptDockLayout: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let tagWidth = hasTags ? subviews.first?.sizeThatFits(.unspecified).width ?? 0 : 0
-        let width = min(proposal.width ?? .infinity, max(IngredientTagRows.baseWidth + 10, tagWidth))
+        let width = min(proposal.width ?? .infinity, max(IngredientTagRows.baseWidth, tagWidth))
         let height = arrange(subviews, width: width)
         return CGSize(width: width, height: height)
     }
