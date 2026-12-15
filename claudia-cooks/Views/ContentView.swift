@@ -59,17 +59,14 @@ struct ContentView: View {
     }
 
     private var frameworkPickerRoot: some View {
-        ScrollView {
-            RecipeFrameworksSection { framework in
-                activateBuilder(for: framework)
-            }
-            .padding(32)
-            .frame(maxWidth: AppWindowMetrics.pickerSize.width - 64)
+        RecipeFrameworksSection { framework in
+            activateBuilder(for: framework)
         }
-        .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+        .padding(32)
         .frame(
             width: AppWindowMetrics.pickerSize.width,
-            height: AppWindowMetrics.pickerSize.height
+            height: AppWindowMetrics.pickerSize.height,
+            alignment: .top
         )
         .fixedSize()
         .background(Color(nsColor: .windowBackgroundColor))

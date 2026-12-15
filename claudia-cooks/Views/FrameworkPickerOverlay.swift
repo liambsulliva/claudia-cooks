@@ -10,60 +10,38 @@ struct FrameworkPickerOverlay: View {
     let onClose: () -> Void
 
     var body: some View {
-        GeometryReader { geometry in
+        ZStack {
             ZStack {
-                ZStack {
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .opacity(0.55)
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .opacity(0.55)
 
-                    Rectangle()
-                        .fill(.black.opacity(0.22))
-                }
-                .ignoresSafeArea()
-                .onTapGesture(perform: onClose)
-
-                pickerPane(maxHeight: geometry.size.height - 72)
+                Rectangle()
+                    .fill(.black.opacity(0.22))
             }
+            .ignoresSafeArea()
+            .onTapGesture(perform: onClose)
+
+            pickerPane
+                .padding(24)
         }
         .onExitCommand(perform: onClose)
     }
 
-    private func pickerPane(maxHeight: CGFloat) -> some View {
-        VStack(alignment: .trailing, spacing: 12) {
-            Button {
-                onClose()
-            } label: {
-                Label("Close", systemImage: "xmark")
-                    .labelStyle(.iconOnly)
-                    .font(.headline)
-                    .frame(width: 34, height: 34)
+    private var pickerPane: some View {
+        RecipeFrameworksSection(onClose: onClose, onSelect: onSelect)
+            .padding(28)
+            .frame(maxWidth: 900)
+            .background {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor))
             }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .keyboardShortcut(.cancelAction)
-            .help("Close (Esc)")
-
-            ScrollView {
-                RecipeFrameworksSection(onSelect: onSelect)
+            .overlay {
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
             }
-            .scrollBounceBehavior(.basedOnSize, axes: .vertical)
-            .scrollIndicators(.hidden)
-        }
-        .padding(32)
-        .frame(maxWidth: 900)
-        .frame(maxHeight: maxHeight)
-        .fixedSize(horizontal: false, vertical: true)
-        .background {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(nsColor: .windowBackgroundColor))
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
-        }
-        .accessibilityAddTraits(.isModal)
-        .transition(.scale(scale: 0.98).combined(with: .opacity))
+            .accessibilityAddTraits(.isModal)
+            .transition(.scale(scale: 0.98).combined(with: .opacity))
     }
 }
 
