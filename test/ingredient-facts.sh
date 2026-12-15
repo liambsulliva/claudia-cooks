@@ -190,3 +190,207 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
     Services/IngredientGraphBuilder.swift "$out/main.swift" -o "$out/test"
 "$out/test" "$out/facts.json"
+
+# the modal itself, with a fake model, opened offscreen and clicked through accessibility
+mkdir "$out/modal"
+cat > "$out/modal/main.swift" <<'SWIFT'
+import AppKit
+import SwiftUI
+
+extension Notification.Name {
+    static let activeModelSelectionDidChange = Notification.Name("activeModelSelectionDidChange")
+}
+
+enum MLXModelCatalog {
+    struct Option { let displayName: String }
+    static func option(for name: String) -> Option { Option(displayName: name) }
+}
+
+final class MLXSetupViewModel {
+    var modelAvailability: String?
+    var onModelReady: (() -> Void)?
+    init(generationService: RecipeGenerationService) {}
+    func refreshAvailability() async {}
+}
+
+final class RecipeGenerationService {
+    var usesExplicitGenerateTrigger = true
+    var activeModelName = "fake"
+    var lastAvailability: Bool? = true
+    func prewarmIfNeeded(for framework: RecipeFramework) {}
+    func generateRecipe(
+        framework: RecipeFramework, selections: RecipeSelections,
+        onPartialResponse: (@Sendable (GeneratedRecipe) -> Void)?
+    ) async throws -> GeneratedRecipe { throw CancellationError() }
+    func editRecipe(
+        _ recipe: GeneratedRecipe, framework: RecipeFramework, editPrompt: String
+    ) async throws -> RecipeEditPatchResult { throw CancellationError() }
+}
+
+var writtenPrompts: [String] = []
+let folder = URL(fileURLWithPath: CommandLine.arguments[1])
+
+extension IngredientContextStore {
+    static let shared = IngredientContextStore(
+        archive: IngredientContextArchive(directory: folder.appendingPathComponent("context")),
+        backend: IngredientContextBackend(isReady: { true }, write: { request, _ in
+            writtenPrompts.append(request.userPrompt)
+            return "Flavour: Bright.\nStorage: Keep it cold.\nPrep: Chop it."
+        })
+    )
+}
+
+extension TypedIngredientFactsStore {
+    static let shared: TypedIngredientFactsStore = {
+        let store = TypedIngredientFactsStore(
+            archive: TypedIngredientFactsArchive(fileURL: folder.appendingPathComponent("typed.json")),
+            queue: .shared, library: .shared
+        )
+        IngredientFactsLibrary.shared.addSource(store)
+        return store
+    }()
+}
+
+func until(_ what: String, _ condition: () -> Bool) async {
+    for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+    precondition(condition(), what)
+}
+func settle() async { try? await Task.sleep(for: .milliseconds(250)) }
+
+func recipe(_ title: String, _ names: [String]) -> SavedRecipe {
+    SavedRecipe(
+        id: UUID(), title: title, framework: .bowls, createdAt: .now, updatedAt: .now, fileName: "\(title).md",
+        ingredientEntries: names.map { GeneratedIngredient(quantity: "1 cup", name: $0) }
+    )
+}
+let recipes = [
+    recipe("Garlic Chicken", ["chicken", "garlic"]), recipe("Roast Chicken", ["chicken", "garlic", "lemon"]),
+    recipe("Garlic Beef", ["beef", "garlic"]),
+]
+
+let viewModel = RecipeBuilderViewModel(framework: .bowls, generationService: RecipeGenerationService())
+viewModel.toggleVariant("Thigh", for: "Chicken", in: .protein)
+let openRecipe = UUID()
+IngredientContextStore.shared.recipeDidSettle(IngredientContextSubject(
+    recipeID: openRecipe, fingerprint: "test", recipeText: "T: Garlic Chicken",
+    ingredientNames: ["chicken", "garlic", "rice"],
+    selection: [("Chicken", "protein"), ("Garlic", "aromatics"), ("Rice", "carbs")]
+        .map { IngredientContextSubject.Pick(name: $0.0, category: $0.1) }
+))
+
+var modalInspector: IngredientInspector!
+struct Screen: View {
+    @Environment(IngredientInspector.self) private var environmentInspector
+    var body: some View {
+        Color.clear.onAppear { modalInspector = environmentInspector }
+    }
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let hosting = NSHostingView(
+    rootView: Screen()
+        .ingredientModalHost(viewModel: viewModel, recipes: recipes, onOpenRecipe: { _ in }, onShowInGraph: {})
+        .environment(IngredientCatalogStore.shared)
+        .environment(\.ingredientContextRecipeID, openRecipe)
+)
+let window = NSWindow(
+    contentRect: CGRect(x: -3000, y: 0, width: 520, height: 300), styleMask: [.borderless], backing: .buffered, defer: false
+)
+window.contentView = hosting
+window.orderFrontRegardless()
+await until("the screen appears") { modalInspector != nil }
+
+//! SwiftUI fills in its accessibility tree only for an assistive app, and its nodes don't declare NSAccessibilityProtocol
+app.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+
+struct Element {
+    let node: NSObject
+
+    private func read(_ name: String) -> Any? {
+        let selector = NSSelectorFromString(name)
+        return node.responds(to: selector) ? node.perform(selector)?.takeUnretainedValue() : nil
+    }
+    var label: String? { read("accessibilityLabel") as? String }
+    var value: String? { read("accessibilityValue") as? String }
+    var help: String? { read("accessibilityHelp") as? String }
+    var isButton: Bool { read("accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
+    var all: [Element] {
+        [self] + (read("accessibilityChildren") as? [NSObject] ?? []).flatMap { Element(node: $0).all }
+    }
+
+    func press() {
+        typealias Press = @convention(c) (NSObject, Selector) -> Bool
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        let didPress = unsafeBitCast(node.method(for: selector), to: Press.self)(node, selector)
+        precondition(didPress, "\(label ?? "a button") did not take the press")
+    }
+}
+func button(_ label: String) -> Element? {
+    Element(node: hosting).all.first { $0.isButton && $0.label == label }
+}
+func shows(_ text: String) -> Bool {
+    Element(node: hosting).all.contains { $0.label == text || $0.value == text }
+}
+func scrollView(in view: NSView) -> NSScrollView? {
+    view as? NSScrollView ?? view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+}
+func openMenus() -> Int { app.windows.filter { $0 !== window && $0.isVisible }.count }
+func wrote(_ ingredient: String) -> Bool { writtenPrompts.contains("Ingredient: \(ingredient)") }
+func contextIsDone(_ ingredient: String) -> Bool {
+    if case .done = IngredientContextStore.shared.state(of: ingredient, in: openRecipe) { return true }
+    return false
+}
+
+// a partner chip reads as a button, says what it does and keeps the shared recipe count
+modalInspector.inspect("Chicken · Thigh", category: .protein)
+await until("the Chicken modal opens") { button("Garlic") != nil }
+let chip = button("Garlic")!
+precondition(
+    chip.help == "Together in 2 of your recipes. Opens this ingredient.",
+    "the chip's hint is \(chip.help ?? "missing")"
+)
+precondition(button("Lemon") != nil && shows("Roast Chicken") && !shows("Garlic Beef"))
+await until("Chicken's facts and recipe text") { wrote("Chicken") && contextIsDone("Chicken") }
+precondition(!wrote("Garlic") && !contextIsDone("Garlic"), "Garlic was written before it was opened")
+
+// pressing one with the type menu open and the details scrolled down starts the partner's modal afresh
+await settle()
+let chickenScroll = scrollView(in: hosting)!
+chickenScroll.contentView.scroll(to: CGPoint(x: 0, y: 80))
+chickenScroll.reflectScrolledClipView(chickenScroll.contentView)
+precondition(chickenScroll.contentView.bounds.minY == 80, "the details did not scroll")
+button("Type")!.press()
+await until("the type menu opens") { openMenus() > 0 }
+button("Garlic")!.press()
+precondition(modalInspector.inspected == InspectedIngredient(name: "Garlic", category: .aromatics), "\(String(describing: modalInspector.inspected))")
+await until("the Garlic modal shows its own recipes") { shows("Garlic Beef") && button("Garlic") == nil }
+await until("the type menu closes") { openMenus() == 0 }
+await settle()
+precondition(scrollView(in: hosting)!.contentView.bounds.minY == 0, "the details kept their scroll position")
+await until("Garlic's facts and recipe text") { wrote("Garlic") && contextIsDone("Garlic") }
+precondition(!contextIsDone("Rice"), "an ingredient nobody opened was written")
+
+// the way back through a chip does not bring the old menu with it
+button("Chicken")!.press()
+await until("the Chicken modal returns") { button("Garlic") != nil }
+await settle()
+precondition(modalInspector.inspected == InspectedIngredient(name: "Chicken", category: .protein))
+precondition(button("Type") != nil && openMenus() == 0, "the type menu came back")
+button("Close")!.press()
+precondition(modalInspector.inspected == nil)
+
+print("The modal opens partners from their chips, starts each one afresh and writes its facts and recipe text")
+SWIFT
+swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
+    $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
+    Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/IngredientGraphPhysics.swift \
+    Utilities/AppPalette.swift Utilities/ThemeStore.swift \
+    Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/IngredientGraphBuilder.swift \
+    Services/IngredientContextArchive.swift Services/IngredientContextStore.swift Services/TypedIngredientFactsStore.swift \
+    Services/RecipeGenerationLanguagePreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift \
+    Views/IngredientModal.swift Views/IngredientIconView.swift Views/IngredientContextSection.swift \
+    Views/IngredientCategory+Style.swift Views/RecipeFramework+Style.swift \
+    Views/GhostButtonStyle.swift Views/ClickablePointer.swift Views/PopupMenu*.swift \
+    "$out/modal/main.swift" -o "$out/modal/test"
+"$out/modal/test" "$out/modal"

@@ -110,6 +110,11 @@ private struct IngredientModal: View {
         .onChange(of: usageSource, initial: true) { _, source in
             usage = IngredientLibraryUsage(source: source)
         }
+        .onChange(of: inspected) {
+            isVariantMenuOpen = false
+            // the chip that had focus goes away with the old ingredient, and Escape needs focus in the modal
+            isFocused = true
+        }
         .task(id: inspected.name) {
             let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
             typedFacts.ensureFacts(
@@ -143,6 +148,8 @@ private struct IngredientModal: View {
                     details(usage, accent: accent)
                 }
             }
+            // a new identity puts the next ingredient's details back at the top
+            .id(identity.name)
 
             Divider()
                 .opacity(0.6)
@@ -180,7 +187,9 @@ private struct IngredientModal: View {
                 section("Goes well with") {
                     IngredientFlowLayout(spacing: 6) {
                         ForEach(usage.partners, id: \.option) { partner in
-                            partnerPill(partner)
+                            PartnerPill(partner: partner) {
+                                inspector.inspect(partner.option, category: partner.category)
+                            }
                         }
                     }
                 }
@@ -267,27 +276,6 @@ private struct IngredientModal: View {
                 }
             }
         }
-    }
-
-    private func partnerPill(_ partner: IngredientPartner) -> some View {
-        HStack(spacing: 4) {
-            IngredientIconView(ingredient: partner.option)
-
-            Text(partner.option)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-        }
-        .padding(.leading, 7)
-        .padding(.trailing, 9)
-        .padding(.vertical, 5)
-        .background(partner.category.accentColor.opacity(0.14), in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(partner.category.accentColor.opacity(0.4), lineWidth: 0.5)
-        }
-        .help(partner.sharedRecipes > 0 ? "Together in \(partner.sharedRecipes) of your recipes." : "")
-        .accessibilityElement(children: .combine)
     }
 
     private func recipeRow(_ recipe: SavedRecipe) -> some View {
@@ -481,6 +469,53 @@ private struct IngredientUsageSource: Equatable {
     let inspected: InspectedIngredient
     let recipes: [SavedRecipe]
     let shelves: [Shelf]
+}
+
+private struct PartnerPill: View {
+    let partner: IngredientPartner
+    let action: () -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isHovered = false
+
+    private var sharedRecipesText: String {
+        partner.sharedRecipes > 0 ? "Together in \(partner.sharedRecipes) of your recipes." : ""
+    }
+
+    var body: some View {
+        let accent = partner.category.accentColor
+
+        Button(action: action) {
+            HStack(spacing: 4) {
+                IngredientIconView(ingredient: partner.option)
+
+                Text(partner.option)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            }
+            .padding(.leading, 7)
+            .padding(.trailing, 9)
+            .padding(.vertical, 5)
+            .background(accent.opacity(isHovered ? 0.24 : 0.14), in: Capsule())
+            .overlay {
+                Capsule()
+                    .strokeBorder(accent.opacity(isHovered ? 0.65 : 0.4), lineWidth: 0.5)
+            }
+            .brightness(isHovered ? 0.05 : 0)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .clickablePointer()
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isHovered)
+        .help(sharedRecipesText)
+        .accessibilityLabel(partner.option)
+        .accessibilityHint(sharedRecipesText.isEmpty ? "Opens this ingredient." : "\(sharedRecipesText) Opens this ingredient.")
+        .accessibilityAddTraits(.isButton)
+    }
 }
 
 private struct IngredientFactsBlock: View {
