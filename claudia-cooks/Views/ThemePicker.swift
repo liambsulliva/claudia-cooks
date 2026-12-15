@@ -20,6 +20,7 @@ struct ThemeSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .padding(24)
     }
 }

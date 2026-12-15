@@ -24,6 +24,8 @@ struct AppSettingsView: View {
                 }
         }
         .frame(width: 780, height: 620)
+        .background(Color.appBackground)
+        .themedWindowBackground()
     }
 }
 
@@ -139,6 +141,7 @@ private struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .padding(24)
         .onAppear {
             savedPreferences = RecipePreferenceCache.cachedPreferenceBullets()

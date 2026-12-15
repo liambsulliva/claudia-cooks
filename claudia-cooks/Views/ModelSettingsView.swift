@@ -68,6 +68,7 @@ struct ModelSettingsView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
         .padding(24)
         .task {
             await viewModel.refreshAvailability()

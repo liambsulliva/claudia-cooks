@@ -10,6 +10,36 @@ extension View {
     func windowChrome(mode: AppWindowMode) -> some View {
         modifier(WindowChromeModifier(mode: mode))
     }
+
+    //* paints the window this view sits in with the theme's window colour, for a window with no chrome of its own
+    func themedWindowBackground() -> some View {
+        modifier(ThemedWindowBackgroundModifier())
+    }
+}
+
+private struct ThemedWindowBackgroundModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content.background(
+            ThemedWindowBackground(themeID: ThemeStore.shared.selection.active.id)
+        )
+    }
+}
+
+private struct ThemedWindowBackground: NSViewRepresentable {
+    // a new theme reruns updateNSView, which repaints the window colour
+    let themeID: String
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        view.isHidden = true
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            nsView.window?.backgroundColor = .appBackground
+        }
+    }
 }
 
 private struct WindowChromeModifier: ViewModifier {
