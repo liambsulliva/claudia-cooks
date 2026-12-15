@@ -11,6 +11,7 @@ struct MiseEnPlaceDock: View {
     @Bindable var viewModel: RecipeBuilderViewModel
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let models = MLXModelSettingsViewModel.shared
     @State private var draftPrompt = ""
     @State private var draftEditPrompt = ""
@@ -18,7 +19,21 @@ struct MiseEnPlaceDock: View {
     var body: some View {
         let dockShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
+        let ingredients = viewModel.selections.activeIngredients(for: framework.applicableCategories)
+
         VStack(spacing: 12) {
+            if !ingredients.isEmpty {
+                IngredientTagLayout {
+                    ForEach(ingredients) { item in
+                        activeIngredientPill(item)
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
+                }
+                .padding(.horizontal, 5)
+                .padding(.top, 4)
+                .transition(.offset(y: 6).combined(with: .opacity))
+            }
+
             TextField(promptPlaceholder, text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
@@ -94,6 +109,7 @@ struct MiseEnPlaceDock: View {
                 .strokeBorder(Color.primary.opacity(0.17), lineWidth: 1)
                 .allowsHitTesting(false)
         }
+        .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.16), value: ingredients)
         .shadow(color: .black.opacity(0.22), radius: 20, x: 0, y: 8)
         .onAppear {
             draftPrompt = String(viewModel.selections.customPrompt.prefix(RecipeSelections.maxGenerationPromptLength))
@@ -110,6 +126,33 @@ struct MiseEnPlaceDock: View {
             if newValue.count > RecipeSelections.maxEditPromptLength {
                 draftEditPrompt = String(newValue.prefix(RecipeSelections.maxEditPromptLength))
             }
+        }
+    }
+
+    private func activeIngredientPill(_ item: ActiveIngredientItem) -> some View {
+        HStack(spacing: 4) {
+            Text(item.label)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+
+            Button {
+                viewModel.removeActiveIngredient(item)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(item.label)")
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .padding(.vertical, 4)
+        .background(item.category.accentColor.opacity(0.16), in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(item.category.accentColor.opacity(0.45), lineWidth: 0.5)
         }
     }
 
@@ -165,5 +208,39 @@ struct MiseEnPlaceDock: View {
         }
 
         viewModel.submitRecipePrompt(draftPrompt)
+    }
+}
+
+private struct IngredientTagLayout: Layout {
+    private let spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(subviews, width: proposal.width ?? .infinity)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        _ = arrange(subviews, width: bounds.width, origin: bounds.origin)
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat, origin: CGPoint? = nil) -> CGSize {
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var size = CGSize.zero
+        for tag in subviews {
+            let ideal = tag.sizeThatFits(.unspecified)
+            let proposal = ProposedViewSize(width: min(width, ideal.width), height: nil)
+            let tagSize = tag.sizeThatFits(proposal)
+            if x > 0, x + tagSize.width > width {
+                x = 0
+                y = size.height + spacing
+            }
+            if let origin {
+                tag.place(at: CGPoint(x: origin.x + x, y: origin.y + y), anchor: .topLeading, proposal: proposal)
+            }
+            size.width = max(size.width, x + tagSize.width)
+            size.height = max(size.height, y + tagSize.height)
+            x += tagSize.width + spacing
+        }
+        return CGSize(width: width.isFinite ? width : size.width, height: size.height)
     }
 }
