@@ -416,6 +416,70 @@ enum IngredientGraphPhysics {
     }
 }
 
+//* zoom and pan of the graph inside the canvas area nothing floats over
+struct IngredientGraphViewport: Equatable {
+    static let scaleRange: ClosedRange<CGFloat> = 0.45...3.2
+
+    //* the canvas area the sidebar and toolbar leave clear, also the size of the space nodes move in
+    let visible: CGRect
+    private(set) var scale: CGFloat
+    private(set) var offset = CGSize.zero
+
+    init(visible: CGRect, scale: CGFloat = 1, offset: CGSize = .zero) {
+        self.visible = visible
+        self.scale = min(max(scale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound)
+        pan(to: offset)
+    }
+
+    func graphPoint(for canvasPoint: CGPoint) -> CGPoint {
+        CGPoint(
+            x: (canvasPoint.x - visible.minX - offset.width) / scale,
+            y: (canvasPoint.y - visible.minY - offset.height) / scale
+        )
+    }
+
+    func canvasPoint(for graphPoint: CGPoint) -> CGPoint {
+        CGPoint(
+            x: visible.minX + offset.width + graphPoint.x * scale,
+            y: visible.minY + offset.height + graphPoint.y * scale
+        )
+    }
+
+    //* zoomed out, the node space stays inside the visible area, and zoomed in it keeps covering it
+    mutating func pan(to offset: CGSize) {
+        let slack = CGSize(width: visible.width * (1 - scale), height: visible.height * (1 - scale))
+        self.offset = CGSize(
+            width: min(max(offset.width, min(0, slack.width)), max(0, slack.width)),
+            height: min(max(offset.height, min(0, slack.height)), max(0, slack.height))
+        )
+    }
+
+    mutating func zoom(by factor: CGFloat, at canvasPoint: CGPoint) {
+        let anchor = graphPoint(for: canvasPoint)
+        let zoomed = scale * min(max(factor, 0.2), 5)
+        scale = min(max(zoomed, Self.scaleRange.lowerBound), Self.scaleRange.upperBound)
+        pan(to: CGSize(
+            width: canvasPoint.x - visible.minX - anchor.x * scale,
+            height: canvasPoint.y - visible.minY - anchor.y * scale
+        ))
+    }
+
+    //* where a node dragged to a canvas point may sit, inside both the visible area and the node space
+    func dragPoint(for canvasPoint: CGPoint, radius: CGFloat) -> CGPoint {
+        let reach = radius * scale
+        let inView = CGPoint(
+            x: min(max(canvasPoint.x, visible.minX + reach), max(visible.minX + reach, visible.maxX - reach)),
+            y: min(max(canvasPoint.y, visible.minY + reach), max(visible.minY + reach, visible.maxY - reach))
+        )
+        return IngredientGraphPhysics.clamp(graphPoint(for: inView), radius: radius, in: visible.size)
+    }
+
+    //* how far node positions move to stay put on the canvas after the visible area moved
+    func positionShift(from previous: CGRect) -> CGVector {
+        CGVector(dx: (previous.minX - visible.minX) / scale, dy: (previous.minY - visible.minY) / scale)
+    }
+}
+
 private extension CGPoint {
     func distance(to point: CGPoint) -> CGFloat {
         hypot(x - point.x, y - point.y)
