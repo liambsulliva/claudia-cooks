@@ -293,6 +293,34 @@ precondition(viewModel.pendingRecipeEdit?.proposedRecipe.title == "Spicy Tofu Bo
 precondition(viewModel.canReviewPendingRecipeEdit)
 edit3.finish.resume(throwing: CancellationError())
 
+// writeIdleText cancels and clears any in-flight prewarm, and cancelled generations cannot commit warmedPrefixKey
+let backend = TurboFieldfareBackend(serverController: TurboFieldfareServerController())
+backend.prewarmGenerationPrefix(for: .bowls, selections: selections)
+precondition(backend.hasPendingPrewarm)
+let gen1 = backend.currentPrewarmGeneration
+precondition(backend.shouldCommitPrewarm(generation: gen1, isCancelled: false))
+precondition(!backend.shouldCommitPrewarm(generation: gen1, isCancelled: true))
+
+let idleRequest = IdleModelRequest(
+    systemPrompt: "Summarize ingredient notes.",
+    userPrompt: "chicken",
+    maxCompletionTokens: 32,
+    temperature: 0.2
+)
+_ = try? await backend.writeIdleText(idleRequest, onPartialText: nil)
+precondition(!backend.hasPendingPrewarm)
+precondition(!backend.hasWarmedPrefix)
+precondition(backend.currentPrewarmGeneration > gen1)
+precondition(!backend.shouldCommitPrewarm(generation: gen1, isCancelled: false))
+
+backend.restoreWarmPrefix()
+precondition(backend.hasPendingPrewarm)
+let gen2 = backend.currentPrewarmGeneration
+precondition(gen2 > gen1)
+backend.cancelPendingPrewarm()
+precondition(!backend.hasPendingPrewarm)
+precondition(!backend.shouldCommitPrewarm(generation: gen2, isCancelled: false))
+
 print("App latency fix checks passed")
 SWIFT
 

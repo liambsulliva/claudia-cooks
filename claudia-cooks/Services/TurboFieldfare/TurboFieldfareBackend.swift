@@ -39,8 +39,24 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     private var lastPromptExceededBudget = false
     private var warmedPrefixKey: PrefixCacheKey?
     private var prewarmTask: Task<Void, Never>?
+    private var prewarmGeneration = 0
+    private var activeIdleWrites = 0
     private var lastPrewarmedFramework: RecipeFramework?
     private var lastPrewarmedSelections: RecipeSelections?
+
+    var hasPendingPrewarm: Bool { prewarmTask != nil }
+    var hasWarmedPrefix: Bool { warmedPrefixKey != nil }
+    var currentPrewarmGeneration: Int { prewarmGeneration }
+
+    func cancelPendingPrewarm() {
+        prewarmGeneration &+= 1
+        prewarmTask?.cancel()
+        prewarmTask = nil
+    }
+
+    func shouldCommitPrewarm(generation: Int, isCancelled: Bool = Task.isCancelled) -> Bool {
+        !isCancelled && prewarmGeneration == generation && activeIdleWrites == 0
+    }
 
     private static let maxContinuationEditTurns = 4
     private static let maxPromptTokenBudget = 768
@@ -103,15 +119,22 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         }
 
         let debounceDelay: Duration = ingredientPrefix == nil ? .milliseconds(250) : .milliseconds(500)
-        prewarmTask?.cancel()
+        cancelPendingPrewarm()
+        let generation = prewarmGeneration
         prewarmTask = Task { [weak self] in
+            defer {
+                if let self, self.prewarmGeneration == generation {
+                    self.prewarmTask = nil
+                }
+            }
+
             do {
                 try await Task.sleep(for: debounceDelay)
             } catch {
                 return
             }
 
-            guard let self, !Task.isCancelled else {
+            guard let self, self.shouldCommitPrewarm(generation: generation) else {
                 return
             }
             guard await !InferenceActivityTracker.shared.isBusy else {
@@ -120,7 +143,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
             do {
                 let baseURL = try await self.serverController.ensureRunning()
-                guard !Task.isCancelled, await !InferenceActivityTracker.shared.isBusy else {
+                guard self.shouldCommitPrewarm(generation: generation),
+                      await !InferenceActivityTracker.shared.isBusy else {
                     return
                 }
 
@@ -142,6 +166,10 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                     temperature: 0.0,
                     onAccumulatedText: nil
                 )
+                guard self.shouldCommitPrewarm(generation: generation),
+                      await !InferenceActivityTracker.shared.isBusy else {
+                    return
+                }
                 self.warmedPrefixKey = key
                 await self.serverController.markHealthy()
             } catch {
@@ -155,8 +183,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         selections: RecipeSelections,
         onPartialResponse: (@Sendable (GeneratedRecipe) -> Void)?
     ) async throws -> GeneratedRecipe {
-        prewarmTask?.cancel()
-        prewarmTask = nil
+        cancelPendingPrewarm()
 
         await InferenceActivityTracker.shared.begin()
         defer {
@@ -270,8 +297,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         onPartialPatch: (@Sendable (RecipeEditPatchResult) -> Void)?
     ) async throws -> RecipeEditPatchResult {
         //* a warm-up that follows background writing must not hold an edit up
-        prewarmTask?.cancel()
-        prewarmTask = nil
+        cancelPendingPrewarm()
 
         await InferenceActivityTracker.shared.begin()
         defer {
@@ -381,11 +407,16 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         _ request: IdleModelRequest,
         onPartialText: (@Sendable (String) -> Void)?
     ) async throws -> String {
-        let baseURL = try await serverController.ensureRunning()
+        //! cancel any in-flight warm-up so a modal or background write never races the helper
+        cancelPendingPrewarm()
+        activeIdleWrites += 1
+        defer { activeIdleWrites -= 1 }
 
         //! the server keeps one cached prefix and this prompt takes it, so the next edit starts from a fresh prompt
         continuationState = nil
         warmedPrefixKey = nil
+
+        let baseURL = try await serverController.ensureRunning()
 
         let completion = try await streamChatCompletion(
             baseURL: baseURL,
@@ -413,6 +444,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     }
 
     func summarizePreferenceCache(_ cacheText: String) async throws -> String {
+        cancelPendingPrewarm()
         let baseURL = try await serverController.ensureRunning()
         let messages = [
             ChatMessage(
