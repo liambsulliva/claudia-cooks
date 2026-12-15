@@ -27,7 +27,7 @@ struct IngredientGraphView: View {
         recipes
             .map { recipe in
                 let entryNames = recipe.ingredientEntries.map(\.name).joined(separator: ",")
-                return "\(recipe.id.uuidString):\(entryNames)"
+                return "\(recipe.id.uuidString):\(recipe.updatedAt.timeIntervalSince1970):\(entryNames)"
             }
             .joined(separator: "|")
             + "|"
@@ -500,7 +500,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             } else if let focusNodeID = focusNodeID(), let focusedNode = nodeByID[focusNodeID] {
                 let isIncidentToFocusedNode = edge.sourceID == focusNodeID || edge.targetID == focusNodeID
                 if isIncidentToFocusedNode {
-                    strokeColor = focusedNode.category.accentColor
+                    strokeColor = focusedNode.category?.accentColor ?? .gray
                     opacity = min(opacity * 1.45, 0.9)
                 } else {
                     opacity *= 0.12
@@ -880,7 +880,7 @@ private struct IngredientGraphNodeBubble: View {
     private var isDimmed: Bool { highlight == .dimmed }
     private var isFocused: Bool { highlight == .focused }
     private var isConnected: Bool { highlight == .connected }
-    private var nodeColor: Color { isConnected ? Color(nsColor: .lightGray) : node.category.accentColor }
+    private var nodeColor: Color { isConnected ? Color(nsColor: .lightGray) : node.category?.accentColor ?? .gray }
     private var labelColor: Color { isConnected ? Color(nsColor: .lightGray) : .primary }
     private var fillTopOpacity: Double { isDimmed ? 0.08 : (isFocused ? 0.34 : (isConnected ? 0.20 : 0.24)) }
     private var fillBottomOpacity: Double { isDimmed ? 0.04 : (isFocused ? 0.16 : (isConnected ? 0.10 : 0.10)) }

@@ -38,6 +38,11 @@ struct IngredientGraphData: Equatable {
         }
     }
 
+    // ingredients without a category sit together after the known ones
+    private var clusters: [IngredientCategory?] {
+        visibleCategories + (nodes.contains { $0.category == nil } ? [nil] : [])
+    }
+
     //* returns nil when nothing should be dimmed, and puts a hover ahead of the pin
     func highlightedNodeIDs(
         hoveredRecipeID: UUID?,
@@ -72,6 +77,12 @@ struct IngredientGraphData: Equatable {
         }
         if let sameKey = nodes.first(where: { IngredientNameKey.key($0.name) == key }) {
             return sameKey
+        }
+
+        let index = IngredientCatalogIndex.current
+        let mergedKey = index.key(for: base)
+        if let merged = nodes.first(where: { index.key(for: $0.name) == mergedKey }) {
+            return merged
         }
 
         let baseWords = Set(IngredientNameKey.words(base))
@@ -140,7 +151,7 @@ struct IngredientGraphData: Equatable {
         let drawableSide = max(min(size.width, size.height) - 110, 1)
         let spacingScale = spacingMultiplier(in: size)
         let mainRadius = max(drawableSide * 0.34 * spacingScale, nodes.count == 1 ? 0 : 72 * spacingScale)
-        let categories = visibleCategories
+        let categories = clusters
 
         return categories.enumerated().reduce(into: [:]) { result, categoryEntry in
             let categoryNodes = nodes
@@ -204,6 +215,60 @@ struct IngredientGraphData: Equatable {
     }
 }
 
+//* reads the ingredient names on each recipe's saved page, and reads a page again only after it changes on disk
+enum IngredientGraphMarkdown {
+    private struct Page {
+        let modified: Date
+        let size: Int
+        let names: [String]
+    }
+
+    //! has to match RecipePreferenceCache.defaultLibraryURL
+    static var libraryURL = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        ?? FileManager.default.temporaryDirectory)
+        .appendingPathComponent("RecipeLibrary", isDirectory: true)
+
+    private static var pages: [UUID: Page] = [:]
+
+    @MainActor
+    static func names(for recipes: [SavedRecipe]) -> [UUID: [String]] {
+        pages = recipes.reduce(into: [:]) { result, recipe in
+            result[recipe.id] = page(for: recipe)
+        }
+        return pages.mapValues(\.names).filter { !$0.value.isEmpty }
+    }
+
+    @MainActor
+    private static func page(for recipe: SavedRecipe) -> Page? {
+        guard !recipe.isBlank, !recipe.fileName.isEmpty else {
+            return nil
+        }
+
+        let path = libraryURL.appendingPathComponent(recipe.fileName, isDirectory: false).path
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let modified = attributes[.modificationDate] as? Date,
+              let size = attributes[.size] as? Int else {
+            return nil
+        }
+        if let known = pages[recipe.id], known.modified == modified, known.size == size {
+            return known
+        }
+
+        guard let markdown = try? String(contentsOfFile: path, encoding: .utf8) else {
+            return nil
+        }
+        let (metadata, body) = RecipeMarkdownFrontmatter.split(markdown)
+        // a renamed recipe can leave its old file name to another one
+        guard metadata == nil || metadata?.id == recipe.id else {
+            return nil
+        }
+
+        let names = RecipeMarkdownIngredientsParser.ingredients(from: body)
+            .flatMap(RecipeMarkdownIngredientsParser.ingredientNames(inLine:))
+        return Page(modified: modified, size: size, names: names)
+    }
+}
+
 enum IngredientGraphBuilder {
     private(set) static var buildCount = 0
     private static var lastBuild: (source: IngredientGraphSource, graph: IngredientGraphData)?
@@ -211,26 +276,28 @@ enum IngredientGraphBuilder {
     //* keeps the last graph, so the graph screen and the chip suggestions share one build per library change
     @MainActor
     static func build(recipes: [SavedRecipe]) -> IngredientGraphData {
+        let liveNames = IngredientGraphMarkdown.names(for: recipes)
         let source = IngredientGraphSource(
             recipes: recipes,
+            liveNames: liveNames,
             catalogue: IngredientCategory.allCases.map(IngredientCatalog.options)
         )
         if let lastBuild, lastBuild.source == source {
             return lastBuild.graph
         }
 
-        let graph = uncachedGraph(for: recipes)
+        let graph = uncachedGraph(for: recipes, liveNames: liveNames)
         buildCount += 1
         lastBuild = (source, graph)
         return graph
     }
 
     @MainActor
-    private static func uncachedGraph(for recipes: [SavedRecipe]) -> IngredientGraphData {
+    private static func uncachedGraph(for recipes: [SavedRecipe], liveNames: [UUID: [String]]) -> IngredientGraphData {
         var pendingEntries: [IngredientGraphEntry] = []
 
         for recipe in recipes where !recipe.isBlank {
-            pendingEntries.append(contentsOf: entries(for: recipe))
+            pendingEntries.append(contentsOf: entries(for: recipe, liveNames: liveNames[recipe.id] ?? []))
         }
 
         pendingEntries.removeAll { entry in
@@ -249,21 +316,21 @@ enum IngredientGraphBuilder {
         var edgeCounts: [IngredientEdgeKey: Int] = [:]
         var nodeIDsByRecipe: [UUID: Set<String>] = [:]
 
-        for entry in entries {
-            let category = entry.catalogCategory ?? .aromatics
-
-            var accumulator = nodeAccumulators[entry.nodeID] ?? IngredientNodeAccumulator(
-                name: entry.name,
-                category: category
+        let nodeIDsByKey = Dictionary(grouping: entries, by: \.key).mapValues { group in
+            let name = displayName(for: group)
+            let id = IngredientLineParser.normalizedName(for: name)
+            nodeAccumulators[id] = IngredientNodeAccumulator(
+                name: name,
+                category: group.lazy.compactMap(\.catalogCategory).first,
+                occurrenceCount: Set(group.map(\.recipeID)).count
             )
-            accumulator.occurrenceCount += 1
-            nodeAccumulators[entry.nodeID] = accumulator
+            return id
         }
 
         let entriesByRecipe = Dictionary(grouping: entries, by: \.recipeID)
 
         for (recipeID, recipeEntries) in entriesByRecipe {
-            let uniqueInRecipe = Set(recipeEntries.map(\.nodeID))
+            let uniqueInRecipe = Set(recipeEntries.compactMap { nodeIDsByKey[$0.key] })
             guard !uniqueInRecipe.isEmpty else {
                 continue
             }
@@ -294,7 +361,7 @@ enum IngredientGraphBuilder {
             }
 
             if lhs.category != rhs.category {
-                return lhs.category.rawValue < rhs.category.rawValue
+                return (lhs.category?.rawValue ?? "~") < (rhs.category?.rawValue ?? "~")
             }
 
             return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
@@ -326,25 +393,36 @@ enum IngredientGraphBuilder {
         )
     }
 
-    private static func entries(for recipe: SavedRecipe) -> [IngredientGraphEntry] {
-        let jsonEntries = recipe.ingredientEntries.compactMap { entry(from: $0, recipeID: recipe.id) }
-        if !jsonEntries.isEmpty {
-            return jsonEntries
+    //* keeps the only spelling of an ingredient, and names merged ones after their catalogue item or else the shortest
+    private static func displayName(for group: [IngredientGraphEntry]) -> String {
+        let spellings = Dictionary(grouping: group) { IngredientLineParser.normalizedName(for: $0.name) }
+        guard spellings.count > 1 else {
+            return group[0].name
         }
 
-        return selectionEntries(for: recipe)
+        return IngredientCatalogIndex.current.catalogueName(forKey: group[0].key)
+            ?? group.map(\.name).min { ($0.count, $0) < ($1.count, $1) }
+            ?? group[0].name
     }
 
-    private static func entry(from ingredient: GeneratedIngredient, recipeID: UUID) -> IngredientGraphEntry? {
-        let name = ingredient.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else {
-            return nil
-        }
+    private static func entries(for recipe: SavedRecipe, liveNames: [String]) -> [IngredientGraphEntry] {
+        let names = liveNames.isEmpty
+            ? recipe.ingredientEntries.flatMap { RecipeMarkdownIngredientsParser.ingredientNames(inLine: $0.name) }
+            : liveNames
+        let entries = names.map { entry(named: $0, recipeID: recipe.id) }
+        return entries.isEmpty ? selectionEntries(for: recipe) : entries
+    }
 
-        return IngredientGraphEntry(
+    private static func entry(
+        named name: String,
+        recipeID: UUID,
+        pickedCategory: IngredientCategory? = nil
+    ) -> IngredientGraphEntry {
+        IngredientGraphEntry(
             recipeID: recipeID,
             name: name,
-            catalogCategory: RecipeMarkdownIngredientsParser.catalogCategory(for: name)
+            key: IngredientCatalogIndex.current.key(for: name),
+            catalogCategory: RecipeMarkdownIngredientsParser.catalogCategory(for: name) ?? pickedCategory
         )
     }
 
@@ -360,11 +438,7 @@ enum IngredientGraphBuilder {
                 }
 
                 entries.append(
-                    IngredientGraphEntry(
-                        recipeID: recipe.id,
-                        name: base,
-                        catalogCategory: category
-                    )
+                    entry(named: base, recipeID: recipe.id, pickedCategory: category)
                 )
             }
 
@@ -374,11 +448,7 @@ enum IngredientGraphBuilder {
                 }
 
                 entries.append(
-                    IngredientGraphEntry(
-                        recipeID: recipe.id,
-                        name: otherIngredient,
-                        catalogCategory: RecipeMarkdownIngredientsParser.catalogCategory(for: otherIngredient) ?? category
-                    )
+                    entry(named: otherIngredient, recipeID: recipe.id, pickedCategory: category)
                 )
             }
         }
@@ -398,7 +468,8 @@ struct IngredientGraphNode: Identifiable, Equatable {
     let id: String
     let name: String
     let amount: String?
-    let category: IngredientCategory
+    // nil when the catalogue doesn't know the ingredient
+    let category: IngredientCategory?
     let occurrenceCount: Int
 }
 
@@ -409,26 +480,24 @@ struct IngredientGraphEdge: Identifiable, Equatable {
     let recipeCount: Int
 }
 
-// a build reads the recipes and, for each node's category, the catalogue
+// a build reads the recipes, their saved pages and, for each node's category, the catalogue
 private struct IngredientGraphSource: Equatable {
     let recipes: [SavedRecipe]
+    let liveNames: [UUID: [String]]
     let catalogue: [[String]]
 }
 
 private struct IngredientGraphEntry: Equatable {
     let recipeID: UUID
     let name: String
+    let key: String
     let catalogCategory: IngredientCategory?
-
-    var nodeID: String {
-        IngredientLineParser.normalizedName(for: name)
-    }
 }
 
 private struct IngredientNodeAccumulator: Equatable {
-    var name: String
-    var category: IngredientCategory
-    var occurrenceCount = 0
+    let name: String
+    let category: IngredientCategory?
+    let occurrenceCount: Int
 }
 
 private struct IngredientEdgeKey: Hashable {

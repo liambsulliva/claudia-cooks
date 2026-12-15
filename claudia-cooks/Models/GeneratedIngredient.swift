@@ -67,134 +67,31 @@ struct GeneratedIngredient: Codable, Equatable, Hashable, Sendable {
             return trimmedName
         }
 
-        let variantLower = trimmedVariant.lowercased()
-
-        if let catalogBase = Self.matchingCatalogBase(in: trimmedName) {
-            let baseLower = catalogBase.lowercased()
-
-            if Self.prefersVariantBeforeBase(variantLower) {
-                return Self.prefixedVariantPhrase(variant: variantLower, base: baseLower, name: trimmedName)
-            }
-
-            if let matchingToken = Self.matchingVariantToken(in: trimmedName, variant: variantLower) {
-                return "\(baseLower) \(matchingToken.lowercased())"
-            }
-
-            return "\(baseLower) \(Self.naturalVariantSuffix(variantLower))"
-        }
-
-        if let matchingToken = Self.matchingVariantToken(in: trimmedName, variant: variantLower) {
-            return Self.nameKeepingVariantContext(trimmedName, variant: variantLower, matchingToken: matchingToken)
-        }
-
-        return "\(variantLower) \(trimmedName)"
-    }
-
-    private static func matchingCatalogBase(in name: String) -> String? {
-        let normalizedName = name.lowercased()
-        var bestMatch: (option: String, length: Int)?
-
-        for category in IngredientCategory.allCases {
-            for option in IngredientCatalog.options(for: category) {
-                let normalizedOption = option.lowercased()
-                guard normalizedName.contains(normalizedOption) else {
-                    continue
-                }
-
-                if bestMatch == nil || normalizedOption.count > bestMatch!.length {
-                    bestMatch = (option, normalizedOption.count)
-                }
-            }
-        }
-
-        return bestMatch?.option
-    }
-
-    private static func prefersVariantBeforeBase(_ variantLower: String) -> Bool {
-        if variantLower.contains(" ") {
-            return true
-        }
-
-        return prefixVariants.contains(variantLower)
-    }
-
-    private static func prefixedVariantPhrase(variant: String, base: String, name: String) -> String {
-        let normalizedName = name.lowercased()
-        let candidate = "\(variant) \(base)"
-        if normalizedName.contains(candidate) {
-            return candidate
-        }
-
-        if normalizedName.hasPrefix(variant),
-           normalizedName.dropFirst(variant.count).trimmingCharacters(in: .whitespaces).hasPrefix(base) {
-            return candidate
-        }
-
-        return candidate
-    }
-
-    private static func matchingVariantToken(in name: String, variant: String) -> String? {
-        name
+        let nameWords = IngredientNameKey.words(trimmedName)
+        let match = IngredientCatalogIndex.current.match(in: nameWords)
+        let base = match == nil ? trimmedName : trimmedName.lowercased()
+        let addition = trimmedVariant.lowercased()
+            .replacingOccurrences(of: #"\s*\(.*\)"#, with: "", options: .regularExpression)
             .split(separator: " ")
-            .map(String.init)
-            .first { tokensShareStem($0.lowercased(), variant) }
+            .filter { !Set(IngredientNameKey.words(String($0))).isSubset(of: nameWords) }
+            .joined(separator: " ")
+
+        guard !addition.isEmpty else {
+            return base
+        }
+
+        if let match, match.endsName, match.category == .protein || match.key == "garlic",
+           let cut = Self.cutNames[IngredientNameKey.key(addition)] {
+            return "\(base) \(cut)"
+        }
+        return "\(addition) \(base)"
     }
 
-    private static func nameKeepingVariantContext(
-        _ name: String,
-        variant: String,
-        matchingToken: String
-    ) -> String {
-        let tokens = name.split(separator: " ").map(String.init)
-        guard let matchIndex = tokens.firstIndex(where: { tokensShareStem($0.lowercased(), variant) }) else {
-            return name
-        }
-
-        if let catalogBase = matchingCatalogBase(in: name) {
-            return "\(catalogBase.lowercased()) \(matchingToken.lowercased())"
-        }
-
-        var kept: [String] = []
-        if matchIndex > 0 {
-            kept.append(tokens[matchIndex - 1])
-        }
-        kept.append(matchingToken)
-        return kept.joined(separator: " ").lowercased()
-    }
-
-    private static func naturalVariantSuffix(_ variantLower: String) -> String {
-        if variantLower.hasSuffix("s") {
-            return variantLower
-        }
-
-        return "\(variantLower)s"
-    }
-
-    private static func tokensShareStem(_ lhs: String, _ rhs: String) -> Bool {
-        if lhs == rhs {
-            return true
-        }
-
-        if lhs.hasPrefix(rhs) || rhs.hasPrefix(lhs) {
-            return true
-        }
-
-        if lhs.hasSuffix("s"), lhs.dropLast() == rhs {
-            return true
-        }
-
-        if rhs.hasSuffix("s"), rhs.dropLast() == lhs {
-            return true
-        }
-
-        return false
-    }
-
-    private static let prefixVariants: Set<String> = [
-        "aged", "black", "brown", "canned", "clarified", "cooking", "cremini", "dry", "dried",
-        "extra", "firm", "fresh", "frozen", "full-bodied", "green", "ground", "large",
-        "light", "low-moisture", "mild", "orange", "peeled", "purple", "red", "regular",
-        "roasted", "salted", "sharp", "shell-on", "shredded", "smoked", "soft", "silken",
-        "sweet", "tri-color", "unsalted", "white", "whole", "wild"
+    // the variants that follow their ingredient, as in chicken thighs
+    private static let cutNames = [
+        "breast": "breasts", "thigh": "thighs", "wing": "wings", "leg": "legs", "drumstick": "drumsticks",
+        "chop": "chops", "steak": "steaks", "fillet": "fillets", "clove": "cloves",
+        "loin": "loin", "tenderloin": "tenderloin", "shoulder": "shoulder", "belly": "belly", "brisket": "brisket",
+        "chuck": "chuck", "side": "side", "stew meat": "stew meat"
     ]
 }
