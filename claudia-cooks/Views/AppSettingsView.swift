@@ -30,7 +30,6 @@ struct AppSettingsView: View {
 }
 
 private struct GeneralSettingsView: View {
-    @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var preferredMeasurementSystem: CookingMeasurementSystem?
     @State private var preferredGenerationLanguage = RecipeGenerationLanguagePreferenceStore.preferredLanguage
@@ -137,16 +136,6 @@ private struct GeneralSettingsView: View {
                         .foregroundStyle(Color.appSecondaryText)
                 }
             }
-
-            Section("Ingredient Catalog") {
-                Text("Catalog edits are saved locally and update the builder, variant menus, recipe prompts, and ingredient graph matching.")
-                    .foregroundStyle(Color.appSecondaryText)
-
-                Button("Reset Entire Catalog", role: .destructive) {
-                    ingredientCatalog.resetCatalog()
-                }
-                .clickablePointer()
-            }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
@@ -191,5 +180,4 @@ private struct GeneralSettingsView: View {
 
 #Preview {
     AppSettingsView()
-        .environment(IngredientCatalogStore())
 }
