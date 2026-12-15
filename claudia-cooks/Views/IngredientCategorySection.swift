@@ -18,6 +18,7 @@ struct IngredientCategorySection: View {
     let isAtTotalCap: Bool
     let customItems: [String]
     let canAddCustomItem: Bool
+    var suggestedOptions: Set<String> = []
     let onToggle: (String) -> Void
     let onToggleVariant: (String, String) -> Void
     let onAddCustomItem: (String) -> Bool
@@ -64,6 +65,7 @@ struct IngredientCategorySection: View {
                                     selectionState: selectionState(option),
                                     isDimmedAtCap: isDimmedAtCap,
                                     capHelpText: capHelpText,
+                                    isSuggested: suggestedOptions.contains(option),
                                     isMenuPresented: Binding(
                                         get: {
                                             openVariantMenu?.category == category

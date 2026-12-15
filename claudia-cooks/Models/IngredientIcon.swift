@@ -10,7 +10,9 @@ enum IngredientIcon {
 
     //* returns the FoodIcons asset for a catalogue item, a selected variant or a typed custom item
     static func name(for ingredient: String) -> String {
-        iconsByKey[key(ingredient)] ?? iconsByKey[key(baseName(of: ingredient))] ?? placeholder
+        iconsByKey[IngredientNameKey.key(ingredient)]
+            ?? iconsByKey[IngredientNameKey.key(baseName(of: ingredient))]
+            ?? placeholder
     }
 
     // Game Icons names, each asset is the name with a food- prefix
@@ -92,16 +94,19 @@ enum IngredientIcon {
         var icons: [String: String] = [:]
         for (icon, items) in itemsByIcon {
             for item in items {
-                icons[key(item)] = "food-\(icon)"
+                icons[IngredientNameKey.key(item)] = "food-\(icon)"
             }
         }
 
         // a typed "Chicken Wings" or "Ground Beef" names a known variant, so it takes its base item's icon
         for (base, variants) in IngredientVariantCatalog.defaultVariantsByBase {
-            guard let icon = icons[key(base)] else { continue }
+            guard let icon = icons[IngredientNameKey.key(base)] else { continue }
             for variant in variants {
-                for name in ["\(base) \(variant)", "\(variant) \(base)"] where icons[key(name)] == nil {
-                    icons[key(name)] = icon
+                for name in ["\(base) \(variant)", "\(variant) \(base)"] {
+                    let key = IngredientNameKey.key(name)
+                    if icons[key] == nil {
+                        icons[key] = icon
+                    }
                 }
             }
         }
@@ -115,30 +120,5 @@ enum IngredientIcon {
             return base
         }
         return String(base[..<open])
-    }
-
-    //* lowercases, drops accents and punctuation, and makes each word singular, so "Jalapeños" and "jalapeno" share a key
-    private static func key(_ name: String) -> String {
-        name.lowercased()
-            .folding(options: .diacriticInsensitive, locale: nil)
-            .split { !$0.isLetter && !$0.isNumber }
-            .map { singular(String($0)) }
-            .joined(separator: " ")
-    }
-
-    private static func singular(_ word: String) -> String {
-        if word == "leaves" {
-            return "leaf"
-        }
-        if word.hasSuffix("ies"), word.count > 4 {
-            return word.dropLast(3) + "y"
-        }
-        if ["oes", "ches", "shes", "sses", "xes"].contains(where: word.hasSuffix) {
-            return String(word.dropLast(2))
-        }
-        if word.hasSuffix("s"), !word.hasSuffix("ss"), !word.hasSuffix("us"), word.count > 3 {
-            return String(word.dropLast())
-        }
-        return word
     }
 }

@@ -5,7 +5,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 {
     cat Models/IngredientCategory.swift Models/IngredientCatalog.swift
-    cat Models/IngredientVariantCatalog.swift Models/IngredientIcon.swift
+    cat Models/IngredientVariantCatalog.swift Models/IngredientNameKey.swift Models/IngredientIcon.swift
     cat <<'SWIFT'
 
 final class IngredientCatalogStore {
