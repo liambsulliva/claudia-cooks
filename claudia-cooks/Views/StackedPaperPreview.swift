@@ -16,7 +16,6 @@ struct StackedPaperPreview: View {
     let sheets: [PaperSheet]
     let selectedSheetID: UUID
     let isGenerating: Bool
-    var hasStaleSelections: Bool = false
     var promptError: RecipePromptError? = nil
     var pendingDiff: RecipeEditPendingDiff? = nil
     var onMarkdownChange: ((UUID, String) -> Void)?
@@ -25,10 +24,14 @@ struct StackedPaperPreview: View {
     var isReviewEnabled: Bool = true
     var recipeEditUndoManager: UndoManager?
     var recipeEditReviewUndoRevision: Int = 0
-    var onResetStaleSelections: (() -> Void)?
     var measurementSystem: CookingMeasurementSystem? = nil
     var canSwitchUnits: Bool = true
     var onSwitchUnits: ((CookingMeasurementSystem) -> Void)?
+    //* nil hides the picker, for a blank page or a recipe that doesn't say how many it serves
+    var servings: Int? = nil
+    var originalServings: Int? = nil
+    var canScaleServings: Bool = true
+    var onScaleServings: ((Int) -> Void)?
     //* true while a new recipe streams onto the active sheet, which keeps its scene out of sight
     var isStreamingRecipe: Bool = false
     var sceneIntroRevision: Int = 0
@@ -46,12 +49,8 @@ struct StackedPaperPreview: View {
     private static let drawsScenes = false
     private let maxStackDepth = 7
 
-    private var showsResetSelections: Bool {
-        hasStaleSelections && !isGenerating
-    }
-
     private var showsActions: Bool {
-        showsResetSelections || measurementSystem != nil
+        servings != nil || measurementSystem != nil
     }
 
     private var showsFormattingBar: Bool {
@@ -108,11 +107,17 @@ struct StackedPaperPreview: View {
 
                 if showsActions {
                     HStack(spacing: 8) {
-                        if showsResetSelections {
-                            resetSelectionsButton
-                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                        }
                         Spacer(minLength: 0)
+                        if let servings {
+                            ServingsPicker(
+                                servings: servings,
+                                original: originalServings,
+                                tint: orderedSheets.last?.framework.accentColor ?? .accentColor
+                            ) { servings in
+                                onScaleServings?(servings)
+                            }
+                            .disabled(!canScaleServings)
+                        }
                         if let measurementSystem {
                             MeasurementUnitToggle(system: measurementSystem) { system in
                                 onSwitchUnits?(system)
@@ -148,7 +153,6 @@ struct StackedPaperPreview: View {
             .animation(nil, value: layout.height)
             .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08), value: stackAnimationKey)
             .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08), value: hasRaisedStack)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hasStaleSelections)
             .onAppear {
                 if reduceMotion {
                     hasRaisedStack = true
@@ -239,20 +243,6 @@ struct StackedPaperPreview: View {
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .allowsHitTesting(isActive)
-    }
-
-    private var resetSelectionsButton: some View {
-        Button {
-            onResetStaleSelections?()
-        } label: {
-            Image(systemName: "arrow.counterclockwise")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Color.appSecondaryText)
-                .frame(width: 28, height: 28)
-        }
-        .buttonStyle(GhostButtonStyle())
-        .help("Reset selections")
-        .accessibilityLabel("Reset selections")
     }
 
     private var stackAnimationKey: String {

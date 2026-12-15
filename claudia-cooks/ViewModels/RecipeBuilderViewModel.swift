@@ -35,7 +35,7 @@ final class RecipeBuilderViewModel {
     var recipeMarkdown: String
     var currentRecipe: GeneratedRecipe?
     var pendingRecipeEdit: RecipeEditPendingDiff?
-    /// Bumped when undo, redo or a unit switch replaces the recipe, so the preview reloads in place.
+    /// Bumped when undo, redo, a unit switch or a servings change replaces the recipe, so the preview reloads in place.
     private(set) var recipeEditReviewUndoRevision = 0
     //* bumped when a generation finishes, which is the one time the paper's scene plays its intro
     private(set) var recipeIntroRevision = 0
@@ -81,12 +81,22 @@ final class RecipeBuilderViewModel {
         !isGenerating && !isEditSessionActive
     }
 
+    var canScaleRecipeServings: Bool {
+        canSwitchRecipeUnits && promptError == nil
+    }
+
     //* the units the paper's amounts are in, or nil when it has none to tell by
     var recipeMeasurementSystem: CookingMeasurementSystem? {
-        if let unitSwitch, isOnPaper(unitSwitch.markdown) {
-            return unitSwitch.system
-        }
-        return currentRecipe.flatMap { RecipeUnitConverter.system(of: $0) }
+        adjustmentOnPaper?.system ?? currentRecipe.flatMap { RecipeUnitConverter.system(of: $0) }
+    }
+
+    var recipeServings: Int? {
+        currentRecipe?.macros?.servings.flatMap { $0 > 0 ? $0 : nil }
+    }
+
+    //* the servings the recipe was written for, before any scaling
+    var originalRecipeServings: Int? {
+        adjustmentOnPaper?.origin.recipe.macros?.servings ?? recipeServings
     }
 
     var hasStaleSelections: Bool {
@@ -121,7 +131,7 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private var editRestorePendingDiff: RecipeEditPendingDiff?
     @ObservationIgnored private var hasEditRestorePendingDiff = false
     @ObservationIgnored private var noChangesNoticeTask: Task<Void, Never>?
-    private var unitSwitch: UnitSwitch?
+    private var adjustment: RecipeAdjustment?
     //* false while another recipe is on screen, when only the model work already asked for goes on
     @ObservationIgnored private var isOpen = true
     @ObservationIgnored private var shownAvailabilityMessage: String?
@@ -533,35 +543,69 @@ final class RecipeBuilderViewModel {
 
     //* converts the paper, or puts back the text from before the last switch while its result is still shown
     func switchRecipeUnits(to system: CookingMeasurementSystem) {
-        guard canSwitchRecipeUnits, promptError == nil, let recipe = recipeOnPaper else {
+        guard canSwitchRecipeUnits, promptError == nil, let recipe = recipeOnPaper,
+              var next = adjustmentOnPaper ?? newAdjustment(of: recipe), next.system != system else {
             return
         }
 
-        if let unitSwitch, isOnPaper(unitSwitch.markdown) {
-            guard unitSwitch.system != system else {
+        if next.system == nil {
+            guard RecipeUnitConverter.convert(recipe, to: system) != recipe else {
                 return
             }
-            if let origin = unitSwitch.origin {
-                registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
-                restoreRecipeEditSnapshot(origin)
-                if let restored = origin.currentRecipe {
-                    onRecipeGenerated?(restored, origin.recipeMarkdown)
-                }
-                self.unitSwitch = UnitSwitch(markdown: origin.recipeMarkdown, system: system, origin: nil)
-                return
-            }
+            // a recipe can mix units, so its own text counts as the system it was switched away from
+            next.origin.system = system == .metric ? .usCustomary : .metric
         }
+        next.system = system
+        apply(next)
+    }
 
-        let converted = RecipeUnitConverter.convert(recipe, to: system)
-        guard converted != recipe else {
+    //* scales the paper's ingredients, always from the recipe as written, so no rounding builds up between changes
+    func scaleRecipeServings(to servings: Int) {
+        guard canScaleRecipeServings, servings > 0, let recipe = recipeOnPaper,
+              let current = recipe.macros?.servings, current > 0, current != servings,
+              var next = adjustmentOnPaper ?? newAdjustment(of: recipe) else {
             return
         }
 
-        let snapshot = captureRecipeEditSnapshot()
-        registerRecipeEditUndo(restoring: snapshot)
-        commitRecipeEdit(converted)
-        recipeEditReviewUndoRevision += 1
-        unitSwitch = UnitSwitch(markdown: recipeMarkdown, system: system, origin: snapshot)
+        next.servings = servings
+        apply(next)
+    }
+
+    private var adjustmentOnPaper: RecipeAdjustment? {
+        adjustment.flatMap { isOnPaper($0.markdown) ? $0 : nil }
+    }
+
+    private func newAdjustment(of recipe: GeneratedRecipe) -> RecipeAdjustment? {
+        currentRecipe.map {
+            RecipeAdjustment(
+                markdown: recipeMarkdown,
+                origin: RecipeAdjustment.Origin(markdown: recipeMarkdown, currentRecipe: $0, recipe: recipe),
+                servings: recipe.macros?.servings
+            )
+        }
+    }
+
+    private func apply(_ next: RecipeAdjustment) {
+        let origin = next.origin
+        registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
+        if next.system == origin.system, next.servings == origin.recipe.macros?.servings {
+            restoreRecipeEditSnapshot(RecipeEditUndoSnapshot(
+                pendingRecipeEdit: nil, recipeMarkdown: origin.markdown, currentRecipe: origin.currentRecipe
+            ))
+            onRecipeGenerated?(origin.currentRecipe, origin.markdown)
+        } else {
+            var recipe = origin.recipe
+            if let servings = next.servings {
+                recipe = RecipeServingsScaler.scale(recipe, to: servings)
+            }
+            if let system = next.system, system != origin.system {
+                recipe = RecipeUnitConverter.convert(recipe, to: system)
+            }
+            commitRecipeEdit(recipe)
+            recipeEditReviewUndoRevision += 1
+        }
+        adjustment = next
+        adjustment?.markdown = recipeMarkdown
     }
 
     //* the current recipe, with the paper's own ingredient lines when typing has moved them off the stored entries
@@ -584,10 +628,10 @@ final class RecipeBuilderViewModel {
             == recipeMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    //* undo steps and the kept unit copy belong to one recipe text, so both go when it's replaced
+    //* undo steps and the kept original belong to one recipe text, so both go when it's replaced
     private func dropRecipeHistory() {
         recipeEditUndoManager.removeAllActions()
-        unitSwitch = nil
+        adjustment = nil
     }
 
     private func acceptsEditPrompt(_ prompt: String) -> Bool {
@@ -625,20 +669,31 @@ final class RecipeBuilderViewModel {
         var pendingRecipeEdit: RecipeEditPendingDiff?
         var recipeMarkdown: String
         var currentRecipe: GeneratedRecipe?
+        var adjustment: RecipeAdjustment?
     }
 
-    //* the text a unit switch left on the paper, with the recipe from before it for an exact way back
-    private struct UnitSwitch {
+    //* the text a unit switch or servings change left on the paper, with the recipe from before any of them
+    private struct RecipeAdjustment {
+        struct Origin {
+            var markdown: String
+            var currentRecipe: GeneratedRecipe
+            //* the same recipe, with ingredient lines typed on the paper
+            var recipe: GeneratedRecipe
+            var system: CookingMeasurementSystem?
+        }
+
         var markdown: String
-        var system: CookingMeasurementSystem
-        var origin: RecipeEditUndoSnapshot?
+        var origin: Origin
+        var system: CookingMeasurementSystem?
+        var servings: Int?
     }
 
     private func captureRecipeEditSnapshot() -> RecipeEditUndoSnapshot {
         RecipeEditUndoSnapshot(
             pendingRecipeEdit: pendingRecipeEdit,
             recipeMarkdown: recipeMarkdown,
-            currentRecipe: currentRecipe
+            currentRecipe: currentRecipe,
+            adjustment: adjustment
         )
     }
 
@@ -646,6 +701,7 @@ final class RecipeBuilderViewModel {
         pendingRecipeEdit = snapshot.pendingRecipeEdit
         recipeMarkdown = snapshot.recipeMarkdown
         currentRecipe = snapshot.currentRecipe
+        adjustment = snapshot.adjustment
         generationRestorePoint = nil
         recipeEditReviewUndoRevision += 1
         onRecipeMarkdownChanged?(recipeMarkdown)
@@ -673,7 +729,8 @@ final class RecipeBuilderViewModel {
         }
 
         if selections.ingredientMakeup.isEmpty {
-            if selections.normalizedCustomPrompt.isEmpty {
+            // a recipe on the paper stays, so its selections can still be reset
+            if selections.normalizedCustomPrompt.isEmpty, currentRecipe?.hasMinimumRecipeContent != true {
                 resetPreviewAndClearDocument()
             }
             return

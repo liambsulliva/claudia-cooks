@@ -15,6 +15,7 @@ struct FrameworkDetailView: View {
     @State private var isProgrammaticallyUpdatingSidebar = false
     @State private var lastSplitWidth: CGFloat?
     @State private var dockHeight: CGFloat = 108
+    @State private var dockWidth: CGFloat = IngredientTagRows.baseWidth + 20
     @State private var showFrameworkPicker = false
     //* the sidebar's recipes in the order it shows them, nil until the sidebar first reports
     @State private var visibleRecipeIDs: [UUID]?
@@ -159,8 +160,12 @@ struct FrameworkDetailView: View {
         //! the extension effect's backdrop layer covers its content, so web views stay outside it
         .overlay {
             GeometryReader { editor in
+                let layout = FrameworkBuildScreenLayout(size: editor.size, dockHeight: dockHeight)
+
                 EditorPanelsLayout {
-                    previewPanel
+                    previewPanel(
+                        formattingBarLeadingClearance: max(0, (editor.size.width + dockWidth) / 2 + 8 - layout.preview.minX)
+                    )
 
                     MiseEnPlaceDock(
                         framework: activeFramework,
@@ -169,7 +174,10 @@ struct FrameworkDetailView: View {
                         heightLimit: FrameworkBuildScreenLayout.dockHeightLimit(editorHeight: editor.size.height)
                     )
                     .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                        dockHeight = size.height
+                        dockWidth = size.width
+                    }
                     .zIndex(2)
                 }
             }
@@ -191,13 +199,11 @@ struct FrameworkDetailView: View {
         }
     }
 
-    private var previewPanel: some View {
+    private func previewPanel(formattingBarLeadingClearance: CGFloat) -> some View {
         StackedPaperPreview(
             sheets: session.paperSheets,
             selectedSheetID: session.activeRecipeID,
             isGenerating: viewModel.isGenerating,
-            hasStaleSelections: viewModel.promptError == nil && viewModel.hasStaleSelections
-                && !viewModel.isEditSessionActive,
             promptError: viewModel.promptError,
             pendingDiff: viewModel.promptError == nil ? viewModel.pendingRecipeEdit : nil,
             onMarkdownChange: { recipeID, markdown in
@@ -212,20 +218,22 @@ struct FrameworkDetailView: View {
             isReviewEnabled: viewModel.canReviewPendingRecipeEdit,
             recipeEditUndoManager: viewModel.recipeEditUndoManagerForPreview,
             recipeEditReviewUndoRevision: session.reviewUndoRevision,
-            onResetStaleSelections: {
-                viewModel.resetSelectionsToGeneratedRecipe()
-            },
             measurementSystem: shownMeasurementSystem,
             canSwitchUnits: viewModel.canSwitchRecipeUnits,
             onSwitchUnits: { system in
                 preferredMeasurementSystem = system
                 convertShownRecipe(to: system)
             },
+            servings: viewModel.recipeServings,
+            originalServings: viewModel.originalRecipeServings,
+            canScaleServings: viewModel.canScaleRecipeServings,
+            onScaleServings: scaleShownRecipe,
             isStreamingRecipe: viewModel.isGenerating && viewModel.activeEditPrompt == nil,
             sceneIntroRevision: viewModel.recipeIntroRevision,
             onConsumeSceneIntro: {
                 viewModel.consumeRecipeIntro()
-            }
+            },
+            formattingBarLeadingClearance: formattingBarLeadingClearance
         )
         .background(Color.appBackground)
     }
@@ -245,6 +253,15 @@ struct FrameworkDetailView: View {
         // typed text still waiting on its save goes first, so it can't land on top of the converted recipe
         libraryStore.flushPendingMarkdownSave()
         viewModel.switchRecipeUnits(to: system)
+    }
+
+    private func scaleShownRecipe(to servings: Int) {
+        guard viewModel.canScaleRecipeServings else {
+            return
+        }
+
+        libraryStore.flushPendingMarkdownSave()
+        viewModel.scaleRecipeServings(to: servings)
     }
 
     private var fileSystemSection: some View {

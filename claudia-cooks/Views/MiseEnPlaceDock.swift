@@ -41,24 +41,39 @@ struct MiseEnPlaceDock: View {
         PromptDockLayout(hasTags: !ingredients.isEmpty) {
             if !ingredients.isEmpty {
                 ingredientTags(ingredients)
+                    .padding(.trailing, showsResetSelections ? 34 : 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .topTrailing) {
+                        if showsResetSelections {
+                            resetSelectionsButton
+                                // centers the taller button on the first row of tags
+                                .offset(y: -3)
+                        }
+                    }
                     .transition(.offset(y: 6).combined(with: .opacity))
             }
 
-            TextField(promptPlaceholder, text: promptBinding, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.body)
-                .lineLimit(1...4)
-                .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
-                .padding(.horizontal, 7)
-                .padding(.top, ingredients.isEmpty ? 6 : 0)
-                .contentShape(Rectangle())
-                .focused($isPromptFocused)
-                .simultaneousGesture(TapGesture().onEnded { isPromptFocused = true })
-                .pointerStyle(.horizontalText)
-                .onKeyPress(.return, phases: .down) { _ in
-                    submitPrompt()
-                    return .handled
+            HStack(alignment: .top, spacing: 6) {
+                TextField(promptPlaceholder, text: promptBinding, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.body)
+                    .lineLimit(1...4)
+                    .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
+                    .padding(.horizontal, 7)
+                    .padding(.top, ingredients.isEmpty ? 6 : 0)
+                    .contentShape(Rectangle())
+                    .focused($isPromptFocused)
+                    .simultaneousGesture(TapGesture().onEnded { isPromptFocused = true })
+                    .pointerStyle(.horizontalText)
+                    .onKeyPress(.return, phases: .down) { _ in
+                        submitPrompt()
+                        return .handled
+                    }
+
+                if ingredients.isEmpty, showsResetSelections {
+                    resetSelectionsButton
                 }
+            }
 
             HStack(spacing: 12) {
                 Spacer(minLength: 0)
@@ -174,6 +189,7 @@ struct MiseEnPlaceDock: View {
         }
         .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.16), value: ingredients)
         .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.16), value: queuedPrompts.map(\.id))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsResetSelections)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: viewModel.showsNoChangesNotice)
         .keyframeAnimator(initialValue: CGFloat(1), trigger: rejectionCount) { content, stretch in
             content.scaleEffect(x: shouldReduceMotion ? 1 : stretch, y: 1, anchor: .bottom)
@@ -311,6 +327,24 @@ struct MiseEnPlaceDock: View {
         .disabled(!viewModel.canReviewPendingRecipeEdit)
         .accessibilityLabel("Reject All Changes")
         .help("Reject All Changes (⌘⌫)")
+    }
+
+    private var showsResetSelections: Bool {
+        viewModel.promptError == nil && viewModel.hasStaleSelections
+            && !viewModel.isEditSessionActive && !viewModel.isGenerating
+    }
+
+    private var resetSelectionsButton: some View {
+        Button(action: viewModel.resetSelectionsToGeneratedRecipe) {
+            Image(systemName: "arrow.counterclockwise")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.appSecondaryText)
+                .frame(width: 28, height: 28)
+        }
+        .buttonStyle(GhostButtonStyle())
+        .help("Reset selections")
+        .accessibilityLabel("Reset selections")
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
     }
 
     private func ingredientTags(_ ingredients: [ActiveIngredientItem]) -> some View {
