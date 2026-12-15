@@ -179,7 +179,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             baseURL: baseURL,
             messages: requestMessages,
             maxCompletionTokens: 900,
-            temperature: 0.45
+            temperature: 0.65
         ) { accumulated in
             guard let onPartialResponse else {
                 return
@@ -384,7 +384,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             langLine,
             prefBlock,
             """
-            Reply using only these ASCII section markers (4-7 concise steps, 1-2 tips):
+            Adapt the number of steps to the dish. Omit S or K if unnecessary. Use these markers:
             T: Dish Title
             S: One-sentence summary.
             I:
@@ -393,6 +393,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             1. Concise cooking step.
             K:
             1. Concise tip.\(macroLine)
+            \(RecipeFigure.guidance)
+            Prefix each extra section with X: as in X: Layers: Bread > Filling > Bread
             """
         ]
         .compactMap { $0 }

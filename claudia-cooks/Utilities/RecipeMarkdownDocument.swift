@@ -50,6 +50,12 @@ enum RecipeMarkdownDocument {
         <meta name="color-scheme" content="light dark">
         <style>
         \(stylesheet(framework: framework, includesDiffStyles: includesDiffStyles))
+        figure[data-recipe] { margin: 1em 0; overflow-x: auto; }
+        figure table { width: 100%; border-collapse: collapse; }
+        figure :is(th, td) { text-align: start; padding: .45em .7em; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
+        figure th, figure .flow span { background: color-mix(in srgb, currentColor 8%, transparent); }
+        figure .flow { display: flex; align-items: center; flex-wrap: wrap; gap: .5em; }
+        figure .flow span { padding: .4em .8em; border-radius: .6em; }
         </style>
         </head>
         <body
@@ -269,7 +275,9 @@ enum RecipeMarkdownDocument {
                         return;
                     }
 
-                    if (node.classList.contains('framework-label')) {
+                    if (tag === 'figure' && node.dataset.recipe) {
+                        blocks.push(node.outerHTML);
+                    } else if (node.classList.contains('framework-label')) {
                         blocks.push('<p class="framework-label">' + text + '</p>');
                     } else if (tag === 'h1') {
                         blocks.push('<h1 class="recipe-title" style="color: \(framework.htmlAccentHex)">' + text + '</h1>');
@@ -352,7 +360,9 @@ enum RecipeMarkdownDocument {
                         return;
                     }
 
-                    if (node.classList.contains('framework-label')) {
+                    if (tag === 'figure' && node.dataset.recipe) {
+                        blocks.push(node.outerHTML);
+                    } else if (node.classList.contains('framework-label')) {
                         blocks.push('<p class="framework-label">' + text + '</p>');
                     } else if (tag === 'h1') {
                         blocks.push('<h1 class="recipe-title" style="color: \(framework.htmlAccentHex)">' + text + '</h1>');

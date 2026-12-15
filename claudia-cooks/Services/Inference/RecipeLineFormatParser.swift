@@ -29,6 +29,7 @@ enum RecipeLineFormatParser {
         var ingredientEntries: [GeneratedIngredient] = []
         var steps: [String] = []
         var tips: [String] = []
+        var extras: [String] = []
         var macros: RecipeMacros?
         var section: Section?
 
@@ -57,6 +58,12 @@ enum RecipeLineFormatParser {
 
             if isSectionHeader("K", line: line) {
                 section = .tips
+                continue
+            }
+
+            if let value = markerValue(prefix: "X:", in: line) {
+                extras.append(value)
+                section = nil
                 continue
             }
 
@@ -112,7 +119,8 @@ enum RecipeLineFormatParser {
             ingredients: displayLines,
             ingredientEntries: sanitizedEntries,
             steps: steps,
-            tips: tips
+            tips: tips,
+            extras: extras
         )
     }
 
@@ -155,6 +163,8 @@ enum RecipeLineFormatParser {
                 lines.append("\(index + 1). \(tip)")
             }
         }
+
+        lines += recipe.extras.map { "X: \($0)" }
 
         if let macros = recipe.macros, macros.hasMinimumContent,
            let servings = macros.servings,

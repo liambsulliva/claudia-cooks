@@ -18,10 +18,11 @@ enum RecipeMarkdownRenderer {
                 bullets(recipe.markdownIngredientLines, emptyMessage: "No ingredients generated yet."),
                 section("Steps"),
                 numbered(recipe.steps, emptyMessage: "No steps generated yet."),
-                section("Tips"),
-                bullets(recipe.tips, emptyMessage: "No tips generated yet."),
-                section("Nutrition"),
-                bullets(recipe.macros?.markdownLines ?? [], emptyMessage: "No nutrition generated yet.")
+                recipe.tips.isEmpty ? "" : section("Tips"),
+                bullets(recipe.tips)
+            ] + recipe.extras.map { RecipeFigure.html($0) } + [
+                recipe.macros?.markdownLines.isEmpty == false ? section("Nutrition") : "",
+                bullets(recipe.macros?.markdownLines ?? [])
             ]
         }
     }
@@ -49,7 +50,8 @@ enum RecipeMarkdownRenderer {
     }
 
     private static func paragraph(_ text: String) -> String {
-        MarkdownToHTML.escapeMarkdown(text)
+        let escaped = MarkdownToHTML.escapeMarkdown(text)
+        return escaped.trimmingCharacters(in: .whitespaces).hasPrefix("<") ? "\\" + escaped : escaped
     }
 
     private static func bullets(_ items: [String], emptyMessage: String? = nil) -> String {

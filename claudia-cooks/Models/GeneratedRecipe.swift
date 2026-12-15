@@ -13,6 +13,7 @@ struct GeneratedRecipe: Codable, Equatable, Sendable {
     var ingredientEntries: [GeneratedIngredient]
     var steps: [String]
     var tips: [String]
+    var extras: [String]
 
     init(
         title: String,
@@ -21,7 +22,8 @@ struct GeneratedRecipe: Codable, Equatable, Sendable {
         ingredients: [String],
         ingredientEntries: [GeneratedIngredient] = [],
         steps: [String],
-        tips: [String]
+        tips: [String],
+        extras: [String] = []
     ) {
         self.title = title
         self.summary = summary
@@ -30,6 +32,7 @@ struct GeneratedRecipe: Codable, Equatable, Sendable {
         self.ingredientEntries = ingredientEntries
         self.steps = steps
         self.tips = tips
+        self.extras = extras
     }
 
     mutating func syncIngredientsFromEntries() {
@@ -70,6 +73,7 @@ extension GeneratedRecipe {
         case ingredients
         case steps
         case tips
+        case extras
     }
 
     init(from decoder: Decoder) throws {
@@ -78,6 +82,7 @@ extension GeneratedRecipe {
         summary = try container.decodeIfPresent(String.self, forKey: .summary) ?? ""
         macros = try container.decodeIfPresent(RecipeMacros.self, forKey: .macros)
         steps = try container.decodeIfPresent([String].self, forKey: .steps) ?? []
+        extras = try container.decodeIfPresent([String].self, forKey: .extras) ?? []
         tips = try container.decodeIfPresent([String].self, forKey: .tips) ?? []
 
         if let entries = try? container.decode([GeneratedIngredient].self, forKey: .ingredients) {
@@ -96,6 +101,7 @@ extension GeneratedRecipe {
         try container.encode(summary, forKey: .summary)
         try container.encodeIfPresent(macros, forKey: .macros)
         try container.encode(steps, forKey: .steps)
+        try container.encode(extras, forKey: .extras)
         try container.encode(tips, forKey: .tips)
 
         if ingredientEntries.isEmpty {

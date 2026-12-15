@@ -192,13 +192,14 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                 title: recipe.title,
                 summary: recipe.summary
             ),
-            maxTokens: 520
+            maxTokens: 760
         ) { partialText in
             guard let partial = GeneratedRecipe.decodePartialAssistantResponse(partialText) else {
                 return
             }
 
             recipe.steps = partial.steps
+            recipe.extras = partial.extras
             recipe.tips = partial.tips
             onPartialResponse?(recipe)
         }
@@ -209,6 +210,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         }
 
         recipe.steps = instructionsRecipe.steps
+        recipe.extras = instructionsRecipe.extras
         recipe.tips = instructionsRecipe.tips
         onPartialResponse?(recipe)
 
@@ -521,7 +523,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         Use the provided ingredient list exactly; do not add new ingredients beyond common pantry staples already listed.
         When mentioning amounts in steps, use the same measurement units as the ingredient list.\(recipeGenerationPromptSuffix)
         Reply with a single JSON object only. No markdown, no code fences, no commentary, no thinking tags.
-        Required keys: steps, tips.
+        Include steps. Omit tips when unnecessary. Optional extras is an array of strings.
+        \(RecipeFigure.guidance)
         steps and tips must be JSON arrays of strings.
         Example shape:
         {"steps":["Season the chicken.","Sear until golden, then finish in the oven."],"tips":["Rest before slicing."]}
@@ -838,7 +841,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             \(ingredientList)
 
             Write numbered-style steps and tips for this recipe.\(customInstruction)
-            Return one JSON object with keys steps and tips only.
+            Return one JSON object with steps and optional tips and extras.
             Start with { and end with }. Do not wrap the JSON in markdown.
             """
         )

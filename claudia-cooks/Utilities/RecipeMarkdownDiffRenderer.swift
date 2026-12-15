@@ -40,6 +40,8 @@ enum RecipeMarkdownDiffRenderer {
             listBlockHTML(section: .tips, items: recipe.tips, changes: changes)
         ]
 
+        blocks += recipe.extras.map { RecipeFigure.html($0) }
+
         if changes.contains(where: { $0.section == .macros }) {
             let fallbackMacros = recipe.macros.map { RecipeLineFormatParser.formatMacrosSummary($0) } ?? ""
             blocks.append(sectionHeading("Nutrition"))

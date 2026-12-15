@@ -8,6 +8,7 @@ import Foundation
 enum RecipeMarkdownRecipeParser {
     static func parse(_ markdown: String, framework: RecipeFramework) -> GeneratedRecipe? {
         let lines = RecipeMarkdownFrontmatter.renderableBody(markdown).components(separatedBy: .newlines)
+        var extras: [String] = []
         var title = ""
         var summaryLines: [String] = []
         var sections: [RecipeSection: [String]] = [:]
@@ -17,6 +18,11 @@ enum RecipeMarkdownRecipeParser {
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else {
+                continue
+            }
+
+            if let source = RecipeFigure.source(trimmed) {
+                extras.append(source)
                 continue
             }
 
@@ -65,7 +71,8 @@ enum RecipeMarkdownRecipeParser {
             macros: macros,
             ingredients: ingredients,
             steps: steps,
-            tips: tips
+            tips: tips,
+            extras: extras
         )
 
         return recipe.hasMinimumRecipeContent ? recipe : nil
