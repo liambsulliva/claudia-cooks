@@ -41,6 +41,8 @@ struct MiseEnPlaceDock: View {
                 .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
                 .padding(.horizontal, 7)
                 .padding(.top, 6)
+                .contentShape(Rectangle())
+                .pointerStyle(viewModel.isGenerating ? .default : .horizontalText)
                 .disabled(viewModel.isGenerating)
                 .onKeyPress(.return, phases: .down) { _ in
                     submitPrompt()
