@@ -791,6 +791,12 @@ enum RecipeEditToolCallApplier {
         matching oldValue: String?,
         in values: [String]
     ) -> Int? {
+        // two lines can read the same, so check the index first
+        if let oldValue, let index, values.indices.contains(index - 1),
+           normalizedRecipeText(values[index - 1]) == normalizedRecipeText(oldValue) {
+            return index - 1
+        }
+
         if let oldValue,
            let matchingIndex = values.firstIndex(where: { normalizedRecipeText($0) == normalizedRecipeText(oldValue) }) {
             return matchingIndex

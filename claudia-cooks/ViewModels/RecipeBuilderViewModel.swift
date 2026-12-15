@@ -940,6 +940,11 @@ final class RecipeBuilderViewModel {
         _ markdown: String,
         preservedIngredientEntries: [GeneratedIngredient] = []
     ) {
+        //! text that arrives during a review is the diff, not the recipe
+        guard !hasPendingRecipeEdit else {
+            return
+        }
+
         if !isGenerating { generationRestorePoint = nil }
         if !isOnPaper(markdown) {
             dropRecipeHistory()
@@ -951,15 +956,55 @@ final class RecipeBuilderViewModel {
         }
 
         let preserved = GeneratedIngredient.sanitized(preservedIngredientEntries)
-        let inMemory = GeneratedIngredient.sanitized(currentRecipe?.ingredientEntries ?? [])
-        if !preserved.isEmpty {
-            parsed.applyStructuredIngredientEntries(preserved)
-        } else if !inMemory.isEmpty {
-            parsed.applyStructuredIngredientEntries(inMemory)
-        }
+        let stored = preserved.isEmpty ? currentRecipe?.ingredientEntries ?? [] : preserved
+        parsed.applyStructuredIngredientEntries(Self.entries(for: parsed.ingredients, stored: stored))
 
         currentRecipe = parsed
         onRecipeMarkdownChanged?(markdown)
+    }
+
+    //* keeps the stored entry of each unchanged line, and parses the typed ones
+    private static func entries(for lines: [String], stored: [GeneratedIngredient]) -> [GeneratedIngredient] {
+        var unused = stored
+        func take(where matches: (GeneratedIngredient) -> Bool) -> GeneratedIngredient? {
+            unused.firstIndex(where: matches).map { unused.remove(at: $0) }
+        }
+
+        let unchanged = lines.map { line in take { $0.displayLine == line } }
+        return zip(lines, unchanged).map { line, entry in
+            if let entry {
+                return entry
+            }
+
+            let typed = typedEntry(line)
+            // only the amount changed, so keep the variant
+            var sameIngredient = take {
+                GeneratedIngredient(quantity: typed.quantity, name: $0.name, variant: $0.variant).displayLine == typed.displayLine
+            }
+            sameIngredient?.quantity = typed.quantity
+            return sameIngredient ?? typed
+        }
+    }
+
+    //* parses a line and keeps amounts like 1 1/2 cups or 8 fl oz whole
+    private static func typedEntry(_ line: String) -> GeneratedIngredient {
+        var entry = GeneratedIngredient.fromIngredientLine(line)
+        var words = entry.name.split(separator: " ")
+
+        func splitsAmount() -> Bool {
+            IngredientLineParser.parse(entry.name).amount != nil
+                || [CookingMeasurementSystem.metric, .usCustomary].contains { system in
+                    let converted = entry.quantity.map { RecipeUnitConverter.convertAmount(in: $0, to: system) }
+                    let whole = RecipeUnitConverter.convertAmount(in: entry.displayLine, to: system)
+                    return GeneratedIngredient(quantity: converted, name: entry.name).displayLine != whole
+                }
+        }
+
+        while let quantity = entry.quantity, words.count > 1, splitsAmount() {
+            entry.quantity = quantity + " " + words.removeFirst()
+            entry.name = words.joined(separator: " ")
+        }
+        return entry
     }
 
     private func setRecipeMarkdown(_ markdown: String, structuredRecipe: GeneratedRecipe? = nil) {

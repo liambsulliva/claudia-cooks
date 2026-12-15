@@ -254,19 +254,13 @@ enum RecipeMarkdownDocument {
                 return cleanText(node.innerText || node.textContent || '');
             }
 
-            function listItemText(item) {
-                return cleanText(item.innerText || item.textContent || '');
-            }
-
             function serializeList(list) {
                 var ordered = list.tagName.toLowerCase() === 'ol';
                 return Array.from(list.children)
-                    .filter(function(item) { return item.tagName && item.tagName.toLowerCase() === 'li'; })
-                    .map(function(item, index) {
-                        var marker = ordered ? (index + 1) + '. ' : '- ';
-                        return marker + listItemText(item);
-                    })
-                    .filter(function(line) { return line.trim().length > 2; })
+                    .flatMap(function(item) { return (item.innerText || item.textContent || '').split('\\n'); })
+                    .map(cleanText)
+                    .filter(Boolean)
+                    .map(function(text, index) { return (ordered ? (index + 1) + '. ' : '- ') + text; })
                     .join('\\n');
             }
 
@@ -314,13 +308,19 @@ enum RecipeMarkdownDocument {
                 return blocks.join('\\n\\n');
             }
 
+            //! a diff holds both versions of a line, so never save its text
+            function canPost() {
+                return document.body.dataset.interactive === 'true'
+                    && !document.querySelector('#claudia-content :is(.diff-list, [data-change-id])');
+            }
+
             function postMarkdownChange() {
-                if (document.body.dataset.interactive !== 'true') {
+                if (!canPost()) {
                     return;
                 }
                 window.clearTimeout(pendingPost);
                 pendingPost = window.setTimeout(function() {
-                    if (document.body.dataset.interactive !== 'true') {
+                    if (!canPost()) {
                         return;
                     }
                     window.webkit.messageHandlers.markdownChange.postMessage(serializeMarkdown());
