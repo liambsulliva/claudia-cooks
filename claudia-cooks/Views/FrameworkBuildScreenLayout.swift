@@ -9,6 +9,9 @@ struct FrameworkBuildScreenLayout {
     static let sidebarAutoExpandWidth = sidebarAutoCollapseWidth + 40
     static let builderPanelContentPadding: CGFloat = 16
     static let dockBottomMargin: CGFloat = 14
+    static let queueRowHeight: CGFloat = 28
+    static let queuePadding: CGFloat = 4
+    static let minimumPreviewHeight: CGFloat = 260
 
     let builder: CGRect
     let preview: CGRect
@@ -19,6 +22,18 @@ struct FrameworkBuildScreenLayout {
     //* the builder scrolls under the floating dock, so its last card needs this much room to clear it
     static func builderBottomClearance(dockHeight: CGFloat) -> CGFloat {
         dockHeight + dockBottomMargin + 12
+    }
+
+    //* the most the dock and its queued prompts may take, so the paper above keeps its minimum height
+    static func dockHeightLimit(editorHeight: CGFloat) -> CGFloat {
+        max(editorHeight - 8 - dockBottomMargin - 12 - minimumPreviewHeight, 0)
+    }
+
+    //* the height of the queued prompts above the dock, which scroll once the dock reaches its limit
+    static func queueHeight(rows: Int, dockHeight: CGFloat, limit: CGFloat) -> CGFloat {
+        guard rows > 0 else { return 0 }
+        let oneRow = queueRowHeight + 2 * queuePadding
+        return min(CGFloat(rows) * queueRowHeight + 2 * queuePadding, max(limit - dockHeight, oneRow))
     }
 
     init(size: CGSize, dockHeight: CGFloat) {
