@@ -111,7 +111,15 @@ enum SidebarRecipeReorder {
 @MainActor
 @Observable
 final class RecipeLibraryStore {
+    private struct PendingMarkdownSave {
+        let recipeID: UUID
+        let markdown: String
+        let ingredientEntries: [GeneratedIngredient]?
+    }
+
     private(set) var recipes: [SavedRecipe] = []
+    //* goes up for a recipe each time another app changes its body on disk
+    private(set) var externalEditRevisions: [UUID: Int] = [:]
     var errorMessage: String?
 
     @ObservationIgnored private let fileManager: FileManager
@@ -120,6 +128,10 @@ final class RecipeLibraryStore {
     @ObservationIgnored private let manifestURL: URL
     @ObservationIgnored private let preferenceCache: RecipePreferenceCache
     @ObservationIgnored private var markdownCache: [UUID: String] = [:]
+    //* each file's text as this store last read or wrote it, so anything else on disk came from another app
+    @ObservationIgnored private var knownDocuments: [String: String] = [:]
+    @ObservationIgnored private var pendingMarkdownSave: PendingMarkdownSave?
+    @ObservationIgnored private var markdownSaveTask: Task<Void, Never>?
     @ObservationIgnored private var directoryWatcher: RecipeLibraryDirectoryWatcher?
     @ObservationIgnored private var syncDebounceTask: Task<Void, Never>?
     @ObservationIgnored private var isSyncingFromDisk = false
@@ -205,19 +217,74 @@ final class RecipeLibraryStore {
         }
     }
 
+    //* saves typed text once typing pauses, always to the recipe it was typed in
+    func scheduleMarkdownSave(
+        _ markdown: String,
+        for recipeID: UUID,
+        ingredientEntries: [GeneratedIngredient]? = nil,
+        delay: Duration = .milliseconds(350)
+    ) {
+        if pendingMarkdownSave?.recipeID != recipeID {
+            flushPendingMarkdownSave()
+        }
+
+        markdownSaveTask?.cancel()
+        pendingMarkdownSave = PendingMarkdownSave(
+            recipeID: recipeID,
+            markdown: markdown,
+            ingredientEntries: ingredientEntries
+        )
+        markdownSaveTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+
+            self?.flushPendingMarkdownSave()
+        }
+    }
+
+    func flushPendingMarkdownSave() {
+        guard let pending = pendingMarkdownSave else {
+            return
+        }
+
+        markdownSaveTask?.cancel()
+        pendingMarkdownSave = nil
+        updateRecipeMarkdown(
+            pending.markdown,
+            for: pending.recipeID,
+            ingredientEntries: pending.ingredientEntries
+        )
+    }
+
+    private func dropPendingMarkdownSave(for recipeID: UUID) {
+        guard pendingMarkdownSave?.recipeID == recipeID else {
+            return
+        }
+
+        markdownSaveTask?.cancel()
+        pendingMarkdownSave = nil
+    }
+
     func updateRecipeMarkdown(
         _ markdown: String,
         for recipeID: UUID,
         ingredientEntries: [GeneratedIngredient]? = nil
     ) {
-        guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
+        guard recipe(for: recipeID) != nil else {
             return
         }
 
         do {
             try ensureLibraryDirectory()
-            let previousBody = (try? recipeBody(for: recipes[index])) ?? ""
             let body = RecipeMarkdownFrontmatter.renderableBody(markdown)
+            try keepExternalEdit(of: recipeID, besides: body)
+            guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
+                return
+            }
+            let previousBody = (try? recipeBody(for: recipes[index])) ?? ""
             syncTitleFromMarkdown(body, at: index)
 
             recipes[index].isBlank = false
@@ -246,6 +313,7 @@ final class RecipeLibraryStore {
     }
 
     func clearRecipeDocument(for recipeID: UUID) {
+        dropPendingMarkdownSave(for: recipeID)
         guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
             return
         }
@@ -267,10 +335,16 @@ final class RecipeLibraryStore {
     }
 
     func updateSelections(_ selections: RecipeSelections, for recipeID: UUID) {
+        flushPendingMarkdownSave()
         guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
             return
         }
 
+        if let externalBody = externalBody(of: recipes[index]) {
+            recipes[index] = recipe(recipes[index], adoptingExternalBody: externalBody)
+            markdownCache[recipeID] = externalBody
+            externalEditRevisions[recipeID, default: 0] += 1
+        }
         recipes[index].selections = selections.stored
         recipes[index].updatedAt = Date()
 
@@ -293,8 +367,11 @@ final class RecipeLibraryStore {
         selections: RecipeSelections,
         ingredientEntries: [GeneratedIngredient] = []
     ) {
+        dropPendingMarkdownSave(for: sessionID)
+
         do {
             try ensureLibraryDirectory()
+            try keepExternalEdit(of: sessionID, besides: recipeMarkdown)
 
             let now = Date()
             let existingIndex = recipes.firstIndex(where: { $0.id == sessionID })
@@ -349,12 +426,16 @@ final class RecipeLibraryStore {
     }
 
     func delete(recipe: SavedRecipe) {
+        dropPendingMarkdownSave(for: recipe.id)
+
         do {
             if let fileURL = fileURL(for: recipe), fileManager.fileExists(atPath: fileURL.path) {
                 try fileManager.removeItem(at: fileURL)
             }
 
             markdownCache.removeValue(forKey: recipe.id)
+            knownDocuments.removeValue(forKey: recipe.fileName)
+            externalEditRevisions.removeValue(forKey: recipe.id)
             recipes.removeAll { $0.id == recipe.id }
             if userDefaults.stringArray(forKey: orderKey) != nil {
                 userDefaults.set(recipes.map { $0.id.uuidString }, forKey: orderKey)
@@ -366,6 +447,11 @@ final class RecipeLibraryStore {
     }
 
     func recipeMarkdown(for recipe: SavedRecipe) -> String? {
+        if let pendingMarkdownSave, pendingMarkdownSave.recipeID == recipe.id {
+            let body = RecipeMarkdownFrontmatter.renderableBody(pendingMarkdownSave.markdown)
+            return body.isEmpty ? nil : body
+        }
+
         guard !recipe.isBlank else {
             return nil
         }
@@ -390,6 +476,8 @@ final class RecipeLibraryStore {
 
         isSyncingFromDisk = true
         defer { isSyncingFromDisk = false }
+
+        flushPendingMarkdownSave()
 
         let previousMarkdownCache = markdownCache
         let previousRecipeIDs = Set(recipes.map(\.id))
@@ -417,12 +505,15 @@ final class RecipeLibraryStore {
         guard let fileNames = try? fileManager.contentsOfDirectory(atPath: libraryURL.path) else {
             recipes = []
             markdownCache.removeAll()
+            knownDocuments.removeAll()
             errorMessage = "Recipe library could not be loaded."
             return
         }
 
         var loadedRecipes: [SavedRecipe] = []
         var loadedMarkdownCache: [UUID: String] = [:]
+        var loadedDocuments: [String: String] = [:]
+        var externallyEditedIDs: [UUID] = []
 
         for fileName in fileNames where shouldLoadRecipeFile(named: fileName) {
             let fileURL = libraryURL.appendingPathComponent(fileName, isDirectory: false)
@@ -430,10 +521,33 @@ final class RecipeLibraryStore {
                 continue
             }
 
-            if let recipe = savedRecipe(fromFileName: fileName, contents: contents, fileURL: fileURL) {
-                loadedRecipes.append(recipe)
-                loadedMarkdownCache[recipe.id] = RecipeMarkdownFrontmatter.renderableBody(contents)
+            loadedDocuments[fileName] = contents
+            let body = RecipeMarkdownFrontmatter.renderableBody(contents)
+            let knownRecipe = recipes.first { $0.fileName == fileName }
+
+            // an unchanged file keeps the recipe in memory, whose dates are finer than the ones on disk
+            if let knownRecipe, knownDocuments[fileName] == contents {
+                loadedRecipes.append(knownRecipe)
+                loadedMarkdownCache[knownRecipe.id] = body
+                continue
             }
+
+            guard var recipe = savedRecipe(
+                fromFileName: fileName,
+                contents: contents,
+                fileURL: fileURL,
+                knownRecipe: knownRecipe
+            ) else {
+                continue
+            }
+
+            if let previousBody = previousMarkdownCache?[recipe.id],
+               !RecipeMarkdownFrontmatter.hasSameBody(previousBody, body) {
+                recipe = self.recipe(recipe, adoptingExternalBody: body)
+                externallyEditedIDs.append(recipe.id)
+            }
+            loadedRecipes.append(recipe)
+            loadedMarkdownCache[recipe.id] = body
         }
 
         let sortedRecipes = ordered(loadedRecipes)
@@ -447,6 +561,10 @@ final class RecipeLibraryStore {
             recipes = sortedRecipes
         }
         markdownCache = loadedMarkdownCache
+        knownDocuments = loadedDocuments
+        for recipeID in externallyEditedIDs {
+            externalEditRevisions[recipeID, default: 0] += 1
+        }
 
         errorMessage = nil
     }
@@ -467,7 +585,7 @@ final class RecipeLibraryStore {
         for recipe in loadedRecipes {
             guard let previousBody = previousMarkdownCache[recipe.id],
                   let updatedBody = loadedMarkdownCache[recipe.id],
-                  previousBody != updatedBody else {
+                  !RecipeMarkdownFrontmatter.hasSameBody(previousBody, updatedBody) else {
                 continue
             }
 
@@ -482,14 +600,15 @@ final class RecipeLibraryStore {
     private func savedRecipe(
         fromFileName fileName: String,
         contents: String,
-        fileURL: URL
+        fileURL: URL,
+        knownRecipe: SavedRecipe?
     ) -> SavedRecipe? {
         let (metadata, body) = RecipeMarkdownFrontmatter.split(contents)
 
-        if let metadata {
-            var recipe = metadata.savedRecipe(fileName: fileName)
-            if !metadata.isBlank,
-               let parsedRecipe = RecipeMarkdownRecipeParser.parse(body, framework: recipe.framework) {
+        // a file that lost its frontmatter in another app is still the recipe it was
+        if var recipe = metadata?.savedRecipe(fileName: fileName) ?? knownRecipe {
+            recipe.isBlank = body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if let parsedRecipe = RecipeMarkdownRecipeParser.parse(body, framework: recipe.framework) {
                 recipe.title = parsedRecipe.title
             }
             return recipe
@@ -604,16 +723,69 @@ final class RecipeLibraryStore {
         try fileManager.createDirectory(at: libraryURL, withIntermediateDirectories: true)
     }
 
-    private func occupiedFileNames(excludingRecipeID: UUID? = nil) -> Set<String> {
-        var occupied = Set(
-            recipes
-                .filter { recipe in
-                    recipe.id != excludingRecipeID && !recipe.fileName.isEmpty
-                }
-                .map(\.fileName)
-        )
+    //* every name another recipe or another file in the folder already has
+    private func occupiedFileNames(besides recipe: SavedRecipe) -> Set<String> {
+        let ownKey = RecipeLibraryFileNaming.collisionKey(recipe.fileName)
+        let onDisk = (try? fileManager.contentsOfDirectory(atPath: libraryURL.path)) ?? []
+        var occupied = Set(onDisk.filter { RecipeLibraryFileNaming.collisionKey($0) != ownKey })
+        occupied.formUnion(recipes.filter { $0.id != recipe.id && !$0.fileName.isEmpty }.map(\.fileName))
         occupied.insert(RecipePreferenceCache.fileName)
         return occupied
+    }
+
+    //* the body another app saved since this store last read or wrote the file, or nil
+    private func externalBody(of recipe: SavedRecipe) -> String? {
+        guard let cachedBody = markdownCache[recipe.id],
+              let fileURL = fileURL(for: recipe),
+              let contents = try? String(contentsOf: fileURL, encoding: .utf8),
+              contents != knownDocuments[recipe.fileName] else {
+            return nil
+        }
+
+        let body = RecipeMarkdownFrontmatter.renderableBody(contents)
+        return RecipeMarkdownFrontmatter.hasSameBody(body, cachedBody) ? nil : body
+    }
+
+    private func recipe(_ recipe: SavedRecipe, adoptingExternalBody body: String) -> SavedRecipe {
+        var updated = recipe
+        updated.isBlank = body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard let parsedRecipe = RecipeMarkdownRecipeParser.parse(body, framework: recipe.framework) else {
+            return updated
+        }
+
+        updated.title = parsedRecipe.title
+        updated.ingredientEntries = parsedRecipe.ingredients.map { line in
+            recipe.ingredientEntries.first { $0.displayLine == line } ?? .fromIngredientLine(line)
+        }
+        return updated
+    }
+
+    //* when a save would replace text another app just wrote, that text becomes its own recipe
+    private func keepExternalEdit(of recipeID: UUID, besides body: String) throws {
+        guard let original = recipe(for: recipeID),
+              let externalBody = externalBody(of: original),
+              !externalBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !RecipeMarkdownFrontmatter.hasSameBody(externalBody, body) else {
+            return
+        }
+
+        let now = Date()
+        var copy = recipe(
+            SavedRecipe(
+                id: UUID(),
+                title: original.title,
+                framework: original.framework,
+                createdAt: now,
+                updatedAt: now,
+                fileName: "",
+                selections: original.selections,
+                ingredientEntries: original.ingredientEntries
+            ),
+            adoptingExternalBody: externalBody
+        )
+        copy.fileName = try writeRecipeDocument(copy, body: externalBody)
+        markdownCache[copy.id] = externalBody
+        recipes = ordered(recipes + [copy])
     }
 
     private func syncTitleFromMarkdown(_ markdown: String, at index: Int) {
@@ -631,7 +803,7 @@ final class RecipeLibraryStore {
     private func writeRecipeDocument(_ recipe: SavedRecipe, body: String) throws -> String {
         let preferredFileName = RecipeLibraryFileNaming.fileName(
             forTitle: recipe.title,
-            occupiedFileNames: occupiedFileNames(excludingRecipeID: recipe.id)
+            occupiedFileNames: occupiedFileNames(besides: recipe)
         )
 
         var fileName = recipe.fileName
@@ -645,6 +817,7 @@ final class RecipeLibraryStore {
         let fileURL = libraryURL.appendingPathComponent(fileName, isDirectory: false)
         let document = RecipeMarkdownFrontmatter.document(for: recipe, body: body)
         try document.write(to: fileURL, atomically: true, encoding: .utf8)
+        knownDocuments[fileName] = document
         return fileName
     }
 
@@ -673,11 +846,22 @@ final class RecipeLibraryStore {
             return
         }
 
-        if fileManager.fileExists(atPath: newURL.path) {
-            try fileManager.removeItem(at: newURL)
+        knownDocuments[newFileName] = knownDocuments.removeValue(forKey: oldFileName)
+
+        guard RecipeLibraryFileNaming.collisionKey(oldFileName) == RecipeLibraryFileNaming.collisionKey(newFileName) else {
+            try fileManager.moveItem(at: oldURL, to: newURL)
+            return
         }
 
-        try fileManager.moveItem(at: oldURL, to: newURL)
+        //! both names are one file when only the case differs, so the move goes through a third name
+        let temporaryURL = libraryURL.appendingPathComponent(".\(UUID().uuidString).renaming", isDirectory: false)
+        try fileManager.moveItem(at: oldURL, to: temporaryURL)
+        do {
+            try fileManager.moveItem(at: temporaryURL, to: newURL)
+        } catch {
+            try? fileManager.moveItem(at: temporaryURL, to: oldURL)
+            throw error
+        }
     }
 
     private func migrateLegacyFileNamesIfNeeded() throws {
@@ -692,7 +876,7 @@ final class RecipeLibraryStore {
             let shouldMigrate = RecipeLibraryFileNaming.isUUIDBasedFileName(recipe.fileName)
                 || recipe.fileName != RecipeLibraryFileNaming.preferredFileName(
                     for: recipe,
-                    occupiedFileNames: occupiedFileNames(excludingRecipeID: recipe.id)
+                    occupiedFileNames: occupiedFileNames(besides: recipe)
                 )
 
             guard shouldMigrate else {
@@ -701,7 +885,7 @@ final class RecipeLibraryStore {
 
             let newFileName = RecipeLibraryFileNaming.fileName(
                 forTitle: recipe.title,
-                occupiedFileNames: occupiedFileNames(excludingRecipeID: recipe.id)
+                occupiedFileNames: occupiedFileNames(besides: recipe)
             )
 
             if recipe.fileName != newFileName {

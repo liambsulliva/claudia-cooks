@@ -14,15 +14,21 @@ enum RecipeLibraryFileNaming {
         occupiedFileNames: Set<String>
     ) -> String {
         let baseName = sanitizedBaseName(from: title)
+        let occupied = Set(occupiedFileNames.map(collisionKey))
         var candidate = "\(baseName).md"
         var duplicateIndex = 2
 
-        while occupiedFileNames.contains(candidate) {
+        while occupied.contains(collisionKey(candidate)) {
             candidate = "\(baseName) \(duplicateIndex).md"
             duplicateIndex += 1
         }
 
         return candidate
+    }
+
+    //* names with the same key are one file on the Mac's case-insensitive disk
+    static func collisionKey(_ fileName: String) -> String {
+        fileName.folding(options: .caseInsensitive, locale: nil)
     }
 
     static func sanitizedBaseName(from title: String) -> String {

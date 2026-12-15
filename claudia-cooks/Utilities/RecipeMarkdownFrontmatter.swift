@@ -71,8 +71,17 @@ enum RecipeMarkdownFrontmatter {
         return (metadata, body)
     }
 
+    //* the body without the blank lines that separate it from the frontmatter, so a save and a load give the same text
     static func renderableBody(_ markdown: String) -> String {
         split(markdown).body
+            .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            .drop { $0.allSatisfy(\.isWhitespace) }
+            .joined(separator: "\n")
+    }
+
+    static func hasSameBody(_ lhs: String, _ rhs: String) -> Bool {
+        renderableBody(lhs).trimmingCharacters(in: .whitespacesAndNewlines)
+            == renderableBody(rhs).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func document(metadata: Metadata, body: String) -> String {

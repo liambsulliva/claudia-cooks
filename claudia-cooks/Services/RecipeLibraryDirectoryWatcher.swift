@@ -6,7 +6,7 @@
 import CoreServices
 import Foundation
 
-/// Watches a recipe library folder for creates, deletes, and modifications.
+/// Watches a recipe library folder for creates, deletes, and modifications made by other processes.
 final class RecipeLibraryDirectoryWatcher {
     private var stream: FSEventStreamRef?
     private let onChange: () -> Void
@@ -36,7 +36,11 @@ final class RecipeLibraryDirectoryWatcher {
 
         let pathsToWatch = [path] as CFArray
         let flags = FSEventStreamCreateFlags(
-            UInt32(kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagFileEvents)
+            UInt32(
+                kFSEventStreamCreateFlagUseCFTypes
+                    | kFSEventStreamCreateFlagFileEvents
+                    | kFSEventStreamCreateFlagIgnoreSelf
+            )
         )
 
         guard let stream = FSEventStreamCreate(
