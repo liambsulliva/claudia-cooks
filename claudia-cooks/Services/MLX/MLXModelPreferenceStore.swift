@@ -6,66 +6,27 @@
 import Foundation
 
 enum MLXModelPreferenceStore: Sendable {
-    private static let preferredTierKey = "mlxPreferredModelTier"
     private static let preferredModelNameKey = "mlxPreferredModelName"
     private static let customModelNamesKey = "mlxCustomModelNames"
 
-    static var preferredTier: MLXModelTier? {
-        get {
-            if let preferredModelName {
-                return MLXModelTier.tier(forModelName: preferredModelName)
-            }
-
-            guard let raw = UserDefaults.standard.string(forKey: preferredTierKey) else {
-                return nil
-            }
-            return MLXModelTier(rawValue: raw)
-        }
-        set {
-            if let newValue {
-                preferredModelName = newValue.modelName
-                UserDefaults.standard.set(newValue.rawValue, forKey: preferredTierKey)
-            } else {
-                preferredModelName = nil
-                UserDefaults.standard.removeObject(forKey: preferredTierKey)
-            }
-        }
-    }
-
     static var preferredModelName: String? {
         get {
-            if let modelName = normalizedModelName(
-                UserDefaults.standard.string(forKey: preferredModelNameKey)
-            ) {
-                return modelName
-            }
-
-            guard let raw = UserDefaults.standard.string(forKey: preferredTierKey),
-                  let tier = MLXModelTier(rawValue: raw) else {
+            //! a stored name outside the catalog would run through MLX with no row in settings
+            guard let modelName = normalizedModelName(UserDefaults.standard.string(forKey: preferredModelNameKey)),
+                  TurboFieldfareModelStore.isTurboFieldfareModel(modelName) || customModelNames.contains(modelName) else {
                 return nil
             }
 
-            return tier.modelName
+            return modelName
         }
         set {
             guard let modelName = normalizedModelName(newValue) else {
                 UserDefaults.standard.removeObject(forKey: preferredModelNameKey)
-                UserDefaults.standard.removeObject(forKey: preferredTierKey)
                 return
             }
 
             UserDefaults.standard.set(modelName, forKey: preferredModelNameKey)
-
-            if let tier = MLXModelTier.tier(forModelName: modelName) {
-                UserDefaults.standard.set(tier.rawValue, forKey: preferredTierKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: preferredTierKey)
-            }
         }
-    }
-
-    static var hasExplicitPreferredModel: Bool {
-        preferredModelName != nil
     }
 
     static var customModelNames: [String] {
@@ -109,10 +70,10 @@ enum MLXModelPreferenceStore: Sendable {
             return
         }
 
-        customModelNames = customModelNames.filter { $0 != normalized }
         if preferredModelName == normalized {
             preferredModelName = nil
         }
+        customModelNames = customModelNames.filter { $0 != normalized }
     }
 
     static func normalizedModelName(_ modelName: String?) -> String? {
@@ -131,7 +92,7 @@ enum MLXModelPreferenceStore: Sendable {
         for modelName in modelNames {
             guard let normalized = normalizedModelName(modelName),
                   !seen.contains(normalized),
-                  MLXModelTier.tier(forModelName: normalized) == nil else {
+                  !TurboFieldfareModelStore.isTurboFieldfareModel(normalized) else {
                 continue
             }
 

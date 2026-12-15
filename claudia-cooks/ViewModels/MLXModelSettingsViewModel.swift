@@ -49,7 +49,7 @@ final class MLXModelSettingsViewModel {
     init(installCoordinator: ModelInstallCoordinator? = nil) {
         self.installCoordinator = installCoordinator ?? .shared
         selectedModelName = MLXModelPreferenceStore.preferredModelName
-            ?? configuration.defaultModel(for: .current())
+            ?? TurboFieldfareModelStore.modelIdentifier
     }
 
     var isBusy: Bool {
@@ -130,9 +130,7 @@ final class MLXModelSettingsViewModel {
             return
         }
 
-        if MLXModelTier.tier(forModelName: normalized) == nil {
-            _ = MLXModelPreferenceStore.addCustomModelName(normalized)
-        }
+        MLXModelPreferenceStore.addCustomModelName(normalized)
 
         customModelDraft = ""
         selectModel(named: normalized)
@@ -217,8 +215,7 @@ final class MLXModelSettingsViewModel {
         MLXModelPreferenceStore.removeCustomModelName(modelName)
         if selectedModelName == modelName {
             selectedModelName = MLXModelPreferenceStore.preferredModelName
-                ?? modelItems.first { !$0.isCustom }?.modelName
-                ?? configuration.defaultModel(for: .current())
+                ?? TurboFieldfareModelStore.modelIdentifier
         }
         modelActionError = nil
 
@@ -238,7 +235,7 @@ final class MLXModelSettingsViewModel {
     private func reconcileSelectedModel() {
         if !modelItems.contains(where: { $0.modelName == selectedModelName }) {
             selectedModelName = MLXModelPreferenceStore.preferredModelName
-                ?? configuration.defaultModel(for: .current())
+                ?? TurboFieldfareModelStore.modelIdentifier
         }
     }
 }

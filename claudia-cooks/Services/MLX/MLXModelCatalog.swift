@@ -6,34 +6,20 @@
 import Foundation
 
 struct MLXModelOption: Identifiable, Equatable, Sendable {
-    enum Source: Equatable, Sendable {
-        case builtIn(MLXModelTier)
-        case custom
-    }
-
     let modelName: String
     let displayName: String
     let detail: String
-    let source: Source
+    let isCustom: Bool
 
     var id: String { modelName }
 
-    var isCustom: Bool {
-        if case .custom = source {
-            return true
-        }
-        return false
-    }
-
-    static var builtInOptions: [MLXModelOption] {
-        MLXModelTier.allCases.map { tier in
-            MLXModelOption(
-                modelName: tier.modelName,
-                displayName: tier.settingsTitle,
-                detail: tier.settingsDetail,
-                source: .builtIn(tier)
-            )
-        }
+    static var builtIn: MLXModelOption {
+        MLXModelOption(
+            modelName: TurboFieldfareModelStore.modelIdentifier,
+            displayName: TurboFieldfareModelStore.displayName,
+            detail: "26B MoE recipe model running in ~2 GB RAM with SSD expert streaming.",
+            isCustom: false
+        )
     }
 
     static func custom(modelName: String) -> MLXModelOption {
@@ -41,7 +27,7 @@ struct MLXModelOption: Identifiable, Equatable, Sendable {
             modelName: modelName,
             displayName: customDisplayName(for: modelName),
             detail: "Custom Hugging Face model repository.",
-            source: .custom
+            isCustom: true
         )
     }
 
@@ -56,8 +42,7 @@ struct MLXModelOption: Identifiable, Equatable, Sendable {
 
 enum MLXModelCatalog {
     static var allOptions: [MLXModelOption] {
-        MLXModelOption.builtInOptions
-            + MLXModelPreferenceStore.customModelNames.map(MLXModelOption.custom)
+        [MLXModelOption.builtIn] + MLXModelPreferenceStore.customModelNames.map(MLXModelOption.custom)
     }
 
     static func option(for modelName: String) -> MLXModelOption {

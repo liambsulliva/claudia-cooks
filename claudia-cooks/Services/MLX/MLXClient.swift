@@ -11,21 +11,14 @@ import MLXLMCommon
 struct MLXClient: RecipeInferenceBackend, Sendable {
     nonisolated let backendKind: ModelBackendKind = .mlx
     private let configuration: MLXConfiguration
-    private let systemLoad: MLXSystemLoad
     private let modelCache: MLXModelCache
 
     init(
         configuration: MLXConfiguration = .shared,
-        systemLoad: MLXSystemLoad = .current(),
         modelCache: MLXModelCache = .shared
     ) {
         self.configuration = configuration
-        self.systemLoad = systemLoad
         self.modelCache = modelCache
-    }
-
-    var preferredTier: MLXModelTier? {
-        MLXModelPreferenceStore.preferredTier
     }
 
     var preferredModelName: String? {
@@ -33,23 +26,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
     }
 
     var activeModel: String {
-        configuration.resolvedModel(for: systemLoad, preferredModelName: preferredModelName)
-    }
-
-    var isFastestModel: Bool {
-        MLXModelTier.tier(forModelName: activeModel) == .fastest
-    }
-
-    static func recommendedTier(for load: MLXSystemLoad = .current()) -> MLXModelTier {
-        if let preferredTier = MLXModelPreferenceStore.preferredTier {
-            return preferredTier
-        }
-
-        if TurboFieldfareModelStore.isDefaultEligible {
-            return .turboGemma4
-        }
-
-        return load.shouldUseLowMemoryMode ? .fastest : .fast
+        preferredModelName ?? TurboFieldfareModelStore.modelIdentifier
     }
 
     func availability() async -> MLXAvailability {
@@ -386,20 +363,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
     }
 
     private func resolvedGenerationModel() async -> String? {
-        if await isModelAvailable(activeModel) {
-            return activeModel
-        }
-
-        guard !MLXModelPreferenceStore.hasExplicitPreferredModel,
-              let alternate = configuration.alternateBuiltInModelName(for: activeModel) else {
-            return nil
-        }
-
-        if await isModelAvailable(alternate) {
-            return alternate
-        }
-
-        return nil
+        await isModelAvailable(activeModel) ? activeModel : nil
     }
 
     private func isModelAvailable(_ modelName: String) async -> Bool {
@@ -989,7 +953,7 @@ enum MLXClientError: LocalizedError {
         case .invalidModelIdentifier(let model):
             "MLX model identifier is invalid: \(model)"
         case .modelNotFound(let model):
-            "\(model) is not downloaded yet. Choose a model size to download the MLX model files."
+            "\(model) is not downloaded yet. Open Settings > Models to download it."
         case .invalidRecipePayload:
             "The recipe JSON from MLX could not be decoded. Try generating again."
         case .invalidRecipeEditPayload:

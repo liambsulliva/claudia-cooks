@@ -1,12 +1,12 @@
 # Claudia Cooks
 
-Claudia Cooks is a native macOS recipe builder that turns ingredient selections and free-form prompts into printable recipe PDFs **on device**. There is no cloud API for generation: recipes are produced by **harnessed local inference** through [MLX](https://github.com/ml-explore/mlx) and the [`mlx-swift-lm`](https://github.com/ml-explore/mlx-swift-lm) stack, then laid out into PDF pages that update in the preview pane as the model streams its response.
+Claudia Cooks is a native macOS recipe builder that turns ingredient selections and free-form prompts into printable recipe PDFs **on device**. There is no cloud API for generation: recipes are produced by **harnessed local inference** with Gemma 4 26B through [TurboFieldfare](https://github.com/drumih/turbo-fieldfare), then laid out into PDF pages that update in the preview pane as the model streams its response.
 
 ## What “harnessed local inference” means here
 
-The app does not treat the language model as an open-ended chat endpoint. It wraps MLX in a narrow, recipe-specific pipeline:
+The app does not treat the language model as an open-ended chat endpoint. It wraps the model in a narrow, recipe-specific pipeline:
 
-1. **Model lifecycle** — Quantized Qwen3 models from the `mlx-community` Hugging Face repos are downloaded once, cached on disk, and loaded through a shared `MLXModelCache`. The user picks a tier (1.7B default vs. 0.6B fastest) or the app auto-selects the smaller model when physical or available RAM is low (`MLXSystemLoad`).
+1. **Model lifecycle** — Gemma 4 26B-A4B is the built-in model. `TurboFieldfareModelStore` downloads about 14.3 GB once into a `.gturbo` folder, with pause and resume. A bundled TurboFieldfare helper keeps the shared core in about 2 GB of RAM and streams the routed experts for each token from the SSD, so the model runs on an 8 GB Mac. Custom Hugging Face repositories added in Settings load through MLX and a shared `MLXModelCache`.
 
 2. **Constrained generation** — `MLXClient` opens a `ChatSession` with a fixed system prompt (home-cook tone, pantry-staple rules, JSON-only output) and conservative sampling (`temperature` 0.1, capped token budget). Thinking/reasoning modes are disabled so tokens go straight into structured recipe content.
 
@@ -27,18 +27,20 @@ PDF is both the **export format** and the **live canvas**. The preview is not a 
 | **Views** (`FrameworkDetailView`, `IngredientBentoGrid`, `StackedPaperPreview`) | Split builder: pick framework and ingredients on the left, PDF “paper” on the right. |
 | **View models** (`RecipeBuilderViewModel`, `MLXSetupViewModel`) | Debounced generation, streaming PDF updates, model download UX. |
 | **Services** | `RecipeGenerationService` → `MLXClient`; `RecipePDFRenderer` + `PDFPageWriter`; `RecipeLibraryStore` for saved recipes. |
-| **MLX** | Configuration, model cache, tokenizer, tier preferences, system load heuristics. |
+| **MLX** | Configuration, model cache, tokenizer and model preferences for custom models. |
 
 The app entry point is `ClaudiasCookingApp` → `ContentView`: framework picker, then a navigation stack into the builder for the chosen cooking framework (Handhelds, Bowls, Soups, Sautés, Braises, or Bakes).
 
 ## Models and dependencies
 
-- **Default:** `mlx-community/Qwen3-1.7B-4bit`
-- **Low memory / fastest tier:** `mlx-community/Qwen3-0.6B-4bit`
-- **Swift packages:** `MLXLLM`, `MLXLMCommon` (via `mlx-swift-lm`), Hugging Face Hub for downloads
+- **Built-in model:** Gemma 4 26B-A4B through TurboFieldfare, on any Apple Silicon Mac with 8 GB of RAM
+- **Custom models:** MLX-compatible Hugging Face repositories added in Settings
+- **Swift packages:** `TurboFieldfareKit` (in `Packages/`), `MLXLLM`, `MLXLMCommon` (via `mlx-swift-lm`), Hugging Face Hub for downloads
 
-Apple Silicon is assumed for MLX; generation quality and latency depend on the chosen tier and available unified memory.
+## Roadmap
+
+- **Qwen3.6-35B-A3B through TurboFieldfare.** Port Alibaba's 35B mixture-of-experts model (about 3B parameters active per token) to TurboFieldfare's SSD expert streaming, so a second built-in model runs on an 8 GB Mac. The port needs Metal kernels for the Qwen attention, router and expert layers, a `.gturbo` repack of the weights, and the Qwen tokenizer and chat template. A built-in model has to match Gemma 4 26B's recipe quality on that 8 GB Mac.
 
 ## Building
 
-Open `claudia-cooks.xcodeproj` in Xcode, resolve Swift package dependencies (`mlx-swift-lm`), and run the **claudia-cooks** target on macOS. On first use, download an MLX model tier from the in-app setup sheet; after weights are local, edits to ingredients or prompts trigger debounced generation and live PDF updates.
+Open `claudia-cooks.xcodeproj` in Xcode, resolve Swift package dependencies (`mlx-swift-lm`), and run the **claudia-cooks** target on macOS. On first use, download Gemma 4 26B from the in-app setup sheet; after weights are local, edits to ingredients or prompts trigger debounced generation and live PDF updates.

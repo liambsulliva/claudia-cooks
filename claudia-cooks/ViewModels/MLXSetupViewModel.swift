@@ -10,7 +10,6 @@ import Observation
 @Observable
 final class MLXSetupViewModel {
     var showModelSetupSheet = false
-    var modelSetupTier: MLXModelTier = .turboGemma4
     var modelAvailability: String?
 
     @ObservationIgnored private let generationService: RecipeGenerationService
@@ -36,7 +35,6 @@ final class MLXSetupViewModel {
     ) {
         self.generationService = generationService
         self.installCoordinator = installCoordinator ?? .shared
-        self.modelSetupTier = generationService.recommendedSetupTier
     }
 
     func refreshAvailability() async {
@@ -49,7 +47,6 @@ final class MLXSetupViewModel {
             installCoordinator.clearError()
             userDismissedModelSetup = false
         case .modelNotDownloaded:
-            modelSetupTier = generationService.recommendedSetupTier
             if !userDismissedModelSetup {
                 showModelSetupSheet = true
             }
@@ -67,18 +64,16 @@ final class MLXSetupViewModel {
 
     func presentModelSetup() {
         userDismissedModelSetup = false
-        modelSetupTier = generationService.recommendedSetupTier
         installCoordinator.clearError()
         showModelSetupSheet = true
     }
 
-    func downloadSelectedModel() {
+    func downloadModel() {
         guard !isPullingModel else {
             return
         }
 
-        let tier = modelSetupTier
-        installCoordinator.startDownload(modelName: tier.modelName) { [weak self] in
+        installCoordinator.startDownload(modelName: TurboFieldfareModelStore.modelIdentifier) { [weak self] in
             Task { @MainActor in
                 guard let self else {
                     return

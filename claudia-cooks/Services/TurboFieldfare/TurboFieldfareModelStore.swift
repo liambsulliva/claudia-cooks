@@ -54,19 +54,6 @@ nonisolated enum TurboFieldfareModelStore {
         return UInt64(available)
     }
 
-    static var isDefaultEligible: Bool {
-        guard isHardwareSupported else {
-            return false
-        }
-        if isInstalled() {
-            return true
-        }
-        guard let freeBytes = availableDiskBytes else {
-            return true
-        }
-        return freeBytes >= requiredFreeDiskBytes
-    }
-
     static func isInstalled(at directory: URL = modelDirectoryURL) -> Bool {
         let fm = FileManager.default
         let requiredFiles = [

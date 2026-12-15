@@ -45,10 +45,6 @@ final class RecipeGenerationService {
         activeBackendKind == .turboFieldfare
     }
 
-    var recommendedSetupTier: MLXModelTier {
-        MLXClient.recommendedTier()
-    }
-
     func invalidateAvailability() {
         lastAvailability = nil
         lastAvailabilityMessage = nil

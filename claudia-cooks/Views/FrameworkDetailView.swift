@@ -113,11 +113,10 @@ struct FrameworkDetailView: View {
         }
         .sheet(isPresented: $viewModel.mlxSetup.showModelSetupSheet) {
             MLXModelSetupSheet(
-                selectedTier: $viewModel.mlxSetup.modelSetupTier,
                 isDownloading: viewModel.mlxSetup.isPullingModel,
                 downloadProgress: viewModel.mlxSetup.modelPullProgress,
                 downloadError: viewModel.mlxSetup.modelPullError,
-                onDownload: viewModel.mlxSetup.downloadSelectedModel,
+                onDownload: viewModel.mlxSetup.downloadModel,
                 onCancel: viewModel.mlxSetup.cancelModelSetup
             )
         }
