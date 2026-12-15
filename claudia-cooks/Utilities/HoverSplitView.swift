@@ -18,7 +18,7 @@ struct HoverSplitView<Leading: View, Trailing: View>: View {
     private let maxLeadingWidth: CGFloat
     private let minTrailingWidth: CGFloat
     private let dividerHitWidth: CGFloat = FrameworkBuildScreenLayout.splitDividerHitWidth
-    private let dividerLineWidth: CGFloat = 3
+    private let dividerLineWidth: CGFloat = 1
     private let strategicLeadingWidth: ((CGFloat, CGFloat) -> CGFloat)?
     private let strategicLayoutDependency: Int
 
@@ -160,12 +160,14 @@ struct HoverSplitView<Leading: View, Trailing: View>: View {
 
             if isDividerHovered || isDragging {
                 Rectangle()
-                    .fill(.white)
+                    .fill(Color.primary.opacity(isDragging ? 0.30 : 0.16))
                     .frame(width: dividerLineWidth)
+                    .ignoresSafeArea(edges: .top)
                     .transition(.opacity)
             }
         }
         .frame(width: dividerHitWidth)
+        .ignoresSafeArea(edges: .top)
         .contentShape(Rectangle())
         .animation(.easeOut(duration: 0.12), value: isDividerHovered)
         .animation(.easeOut(duration: 0.12), value: isDragging)

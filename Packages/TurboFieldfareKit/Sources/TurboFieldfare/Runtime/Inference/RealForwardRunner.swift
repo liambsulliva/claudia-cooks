@@ -400,6 +400,10 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
         resetTransientState()
     }
 
+    public func canRewind(to position: Int) -> Bool {
+        kv?.canRewind(to: position) ?? false
+    }
+
     /// Abandons the newest KV tokens so a stateful conversation can resume at
     /// an earlier visible boundary.
     public func rewind(to position: Int) throws {
@@ -408,8 +412,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             throw PrefillError.prefillCursorMismatch(
                 "rewind requires an initialized KV cache")
         }
-        guard position > 0, position <= kv.position,
-              kv.highWaterPosition - position <= kv.maxRewindTokens else {
+        guard kv.canRewind(to: position) else {
             throw PrefillError.prefillCursorMismatch(
                 "cannot rewind KV from \(kv.position) to \(position); "
                     + "high water \(kv.highWaterPosition), "
@@ -429,10 +432,15 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             throw PrefillError.prefillCursorMismatch(
                 "continuation requires an initialized KV cache")
         }
-        guard expectedPosition > 0, kv.position == expectedPosition else {
+        if expectedPosition == kv.position, expectedPosition > 0 {
+            resetTransientState()
+            return
+        }
+        guard kv.canRewind(to: expectedPosition) else {
             throw PrefillError.prefillCursorMismatch(
                 "continuation expected KV position \(expectedPosition), current \(kv.position)")
         }
+        kv.rewind(to: expectedPosition)
         resetTransientState()
     }
 

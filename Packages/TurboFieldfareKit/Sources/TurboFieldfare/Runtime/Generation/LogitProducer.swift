@@ -12,7 +12,14 @@ public protocol LogitProducer: AnyObject, Sendable {
 
 public protocol ContinuableLogitProducer: LogitProducer {
     var continuationPosition: Int { get }
+    func canRewind(to position: Int) -> Bool
     func prepareForContinuation(expectedPosition: Int) throws
+}
+
+public extension ContinuableLogitProducer {
+    func canRewind(to position: Int) -> Bool {
+        position > 0 && position == continuationPosition
+    }
 }
 
 protocol ContextWindowReporting: Sendable {

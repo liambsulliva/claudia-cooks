@@ -922,7 +922,10 @@ public actor ServerModelSession: ServerInferenceBackend {
                 domain: promptCacheDomain,
                 request: request,
                 renderedPromptIDs: renderedTextIDs,
-                tokenizer: tokenizer)
+                tokenizer: tokenizer,
+                canRewind: { [runner] position in
+                    (runner as? any ContinuableLogitProducer)?.canRewind(to: position) ?? false
+                })
         }
         let effectivePromptIDs: [Int32]
         let completionStart: RawCompletionStart

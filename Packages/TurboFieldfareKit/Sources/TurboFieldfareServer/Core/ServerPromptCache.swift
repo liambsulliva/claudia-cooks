@@ -165,7 +165,8 @@ struct ServerPromptCache: Sendable {
         domain: ServerPromptCacheDomain,
         request: ValidatedChatRequest,
         renderedPromptIDs: [Int32]?,
-        tokenizer: GFTokenizer
+        tokenizer: GFTokenizer,
+        canRewind: ((Int) -> Bool)? = nil
     ) -> ServerPromptCacheMatch {
         guard let entry else { return .miss(.noEntry) }
         guard entry.domain == domain else { return .miss(.domainChanged) }
@@ -201,6 +202,15 @@ struct ServerPromptCache: Sendable {
               assistantMatches(
                 request.messages[inputCount],
                 entry.assistantTurn.message) else {
+            if let renderedPromptIDs,
+               requestIdentities.allSatisfy(\.isEmpty),
+               entry.inputImageIdentities.allSatisfy(\.isEmpty),
+               let lcpHit = matchLongestCommonPrefix(
+                entry: entry,
+                renderedPromptIDs: renderedPromptIDs,
+                canRewind: canRewind) {
+                return lcpHit
+            }
             return .miss(.historyDiverged)
         }
         guard requestIdentities.prefix(inputCount)
@@ -232,6 +242,24 @@ struct ServerPromptCache: Sendable {
             request: request,
             continuation: continuation,
             tokenizer: tokenizer)
+    }
+
+    private func matchLongestCommonPrefix(
+        entry: ServerPromptCacheEntry,
+        renderedPromptIDs: [Int32],
+        canRewind: ((Int) -> Bool)?
+    ) -> ServerPromptCacheMatch? {
+        let maxPrefix = min(renderedPromptIDs.count - 1, entry.kvPosition)
+        guard maxPrefix >= 32 else { return nil }
+        var common = 0
+        while common < maxPrefix,
+              renderedPromptIDs[common] == entry.kvBackedTokenIDs[common] {
+            common += 1
+        }
+        guard common >= 32, canRewind?(common) == true else { return nil }
+        return .hit(
+            effectivePromptIDs: renderedPromptIDs,
+            cachedPromptTokens: common)
     }
 
     private func assistantMatches(

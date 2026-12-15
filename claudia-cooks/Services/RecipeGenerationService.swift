@@ -54,6 +54,14 @@ final class RecipeGenerationService {
         lastAvailabilityMessage = nil
     }
 
+    func prewarmIfNeeded(for framework: RecipeFramework) {
+        guard activeBackendKind == .turboFieldfare else {
+            return
+        }
+
+        turbo.prewarmGenerationPrefix(for: framework)
+    }
+
     @discardableResult
     func refreshAvailability() async -> MLXAvailability {
         let status = await activeBackend.availability()

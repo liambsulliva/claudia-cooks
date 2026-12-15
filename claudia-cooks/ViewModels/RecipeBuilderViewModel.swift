@@ -107,6 +107,9 @@ final class RecipeBuilderViewModel {
                 Task { @MainActor in
                     await self.mlxSetup.refreshAvailability()
                     self.syncPreviewMessage()
+                    if self.mlxSetup.modelAvailability == nil {
+                        self.generationService.prewarmIfNeeded(for: self.framework)
+                    }
                 }
             }
         }
@@ -114,6 +117,9 @@ final class RecipeBuilderViewModel {
         Task {
             await setup.refreshAvailability()
             self.syncPreviewMessage()
+            if self.mlxSetup.modelAvailability == nil {
+                self.generationService.prewarmIfNeeded(for: self.framework)
+            }
         }
     }
 
@@ -123,6 +129,13 @@ final class RecipeBuilderViewModel {
         if let modelChangeObserver {
             NotificationCenter.default.removeObserver(modelChangeObserver)
         }
+    }
+
+    func prewarmActiveFramework(_ activeFramework: RecipeFramework) {
+        guard mlxSetup.modelAvailability == nil else {
+            return
+        }
+        generationService.prewarmIfNeeded(for: activeFramework)
     }
 
     func toggle(_ option: String, in category: IngredientCategory) {
@@ -429,10 +442,12 @@ final class RecipeBuilderViewModel {
         let forceGeneration = force
 
         debounceTask = Task { [weak self] in
-            do {
-                try await Task.sleep(for: .milliseconds(250))
-            } catch {
-                return
+            if !forceGeneration {
+                do {
+                    try await Task.sleep(for: .milliseconds(250))
+                } catch {
+                    return
+                }
             }
 
             guard let self, requestID == self.generationRequestID else {

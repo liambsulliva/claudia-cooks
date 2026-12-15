@@ -231,14 +231,34 @@ public final class KVCacheManager {
         return slack
     }
 
+    /// True when rewinding to `newPosition` leaves every attention window intact.
+    public func canRewind(to newPosition: Int) -> Bool {
+        guard newPosition > 0, newPosition <= position else { return false }
+        guard fp16RingEnabled else { return true }
+        for layer in 0..<config.numLayers where kinds[layer] == .swa {
+            let capacity = capacityTokens[layer]
+            guard capacity < maxContext else { continue }
+            if highWaterPosition <= capacity { continue }
+            let slack = max(0, capacity - slidingWindowTokens)
+            if highWaterPosition - newPosition > slack { return false }
+        }
+        return true
+    }
+
     /// Abandon the newest rows while keeping the remaining KV lineage intact.
     public func rewind(to newPosition: Int) {
         precondition(newPosition >= 0, "rewind target must be non-negative")
         precondition(newPosition <= position,
                      "rewind target \(newPosition) is beyond position \(position)")
-        precondition(highWaterPosition - newPosition <= maxRewindTokens,
+        precondition(newPosition == 0 || canRewind(to: newPosition),
                      "rewind to \(newPosition) exceeds ring slack \(maxRewindTokens)")
+        let hasWrappedRing = fp16RingEnabled && (0..<config.numLayers).contains { layer in
+            kinds[layer] == .swa && capacityTokens[layer] < maxContext && highWaterPosition > capacityTokens[layer]
+        }
         position = newPosition
+        if !hasWrappedRing {
+            highWaterPosition = newPosition
+        }
     }
 
     /// Drop all cached positions and advise the pages away.

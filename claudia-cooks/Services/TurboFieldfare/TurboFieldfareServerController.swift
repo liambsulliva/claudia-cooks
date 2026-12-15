@@ -15,21 +15,26 @@ actor TurboFieldfareServerController {
     private var process: Process?
     private var activePort: Int?
     private var startupTask: Task<URL, Error>?
+    private var lastHealthyAt: ContinuousClock.Instant?
     private var terminationObserverInstalled = false
 
     func ensureRunning() async throws -> URL {
         installTerminationObserverIfNeeded()
 
+        if let startupTask {
+            return try await startupTask.value
+        }
+
         if let process, process.isRunning, let port = activePort {
             let baseURL = URL(string: "http://127.0.0.1:\(port)")!
+            if let lastHealthyAt, ContinuousClock.now - lastHealthyAt < .seconds(15) {
+                return baseURL
+            }
             if await isHealthy(at: baseURL) {
+                self.lastHealthyAt = ContinuousClock.now
                 return baseURL
             }
             stopProcess()
-        }
-
-        if let startupTask {
-            return try await startupTask.value
         }
 
         let task = Task<URL, Error> {
@@ -40,6 +45,7 @@ actor TurboFieldfareServerController {
         do {
             let url = try await task.value
             startupTask = nil
+            self.lastHealthyAt = ContinuousClock.now
             return url
         } catch {
             startupTask = nil
@@ -47,9 +53,18 @@ actor TurboFieldfareServerController {
         }
     }
 
+    func markHealthy() {
+        lastHealthyAt = ContinuousClock.now
+    }
+
+    func markUnhealthy() {
+        lastHealthyAt = nil
+    }
+
     func stop() {
         startupTask?.cancel()
         startupTask = nil
+        lastHealthyAt = nil
         stopProcess()
     }
 
@@ -175,6 +190,7 @@ actor TurboFieldfareServerController {
         }
         process = nil
         activePort = nil
+        lastHealthyAt = nil
         removePidFile()
     }
 

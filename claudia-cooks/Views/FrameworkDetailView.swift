@@ -93,6 +93,9 @@ struct FrameworkDetailView: View {
         }
         .interactiveDismissDisabled(viewModel.mlxSetup.isPullingModel)
         .onAppear(perform: configureSession)
+        .onChange(of: activeFramework) { _, newFramework in
+            viewModel.prewarmActiveFramework(newFramework)
+        }
         .onChange(of: libraryStore.recipes) { _, _ in
             reconcileWithLibraryOnDisk()
         }
@@ -101,11 +104,14 @@ struct FrameworkDetailView: View {
     private var detailContent: some View {
         GeometryReader { detailGeometry in
             let useCenterStage = detailGeometry.size.width > FrameworkBuildScreenLayout.centerStageBreakpoint
-            let paperBottomClearance = dockHeight + 28
-            let availablePreviewHeight = max(detailGeometry.size.height - paperBottomClearance, 180)
+            let dockScrollClearance = dockHeight + 34
+            let topInset = FrameworkBuildScreenLayout.editorContentTopInset
+                + (useCenterStage ? FrameworkBuildScreenLayout.centerStageTopInset : 0)
+            let paperSink: CGFloat = 18
+            let availablePreviewHeight = max(detailGeometry.size.height - topInset + paperSink, 180)
             let maxPaperHeight = max(
                 min(
-                    detailGeometry.size.height * FrameworkBuildScreenLayout.maxPaperHeightFraction,
+                    detailGeometry.size.height * 0.96,
                     availablePreviewHeight - FrameworkBuildScreenLayout.paperStackTopInset
                 ),
                 180
@@ -117,7 +123,9 @@ struct FrameworkDetailView: View {
                     editorScreen(
                         maxPaperHeight: maxPaperHeight,
                         availablePreviewHeight: availablePreviewHeight,
-                        paperBottomClearance: paperBottomClearance,
+                        dockScrollClearance: dockScrollClearance,
+                        topInset: topInset,
+                        paperSink: paperSink,
                         useCenterStage: useCenterStage
                     )
                     .transition(.opacity)
@@ -141,23 +149,22 @@ struct FrameworkDetailView: View {
     private func editorScreen(
         maxPaperHeight: CGFloat,
         availablePreviewHeight: CGFloat,
-        paperBottomClearance: CGFloat,
+        dockScrollClearance: CGFloat,
+        topInset: CGFloat,
+        paperSink: CGFloat,
         useCenterStage: Bool
     ) -> some View {
         ZStack(alignment: .bottom) {
             buildScreen(
                 maxPaperHeight: maxPaperHeight,
                 availablePaperHeight: availablePreviewHeight,
-                paperBottomClearance: paperBottomClearance
+                dockScrollClearance: dockScrollClearance,
+                topInset: topInset,
+                paperSink: paperSink
             )
             .frame(maxWidth: useCenterStage ? FrameworkBuildScreenLayout.centerStageMaxWidth : .infinity)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, useCenterStage ? FrameworkBuildScreenLayout.centerStageHorizontalInset : 0)
-            .padding(
-                .top,
-                FrameworkBuildScreenLayout.editorContentTopInset
-                    + (useCenterStage ? FrameworkBuildScreenLayout.centerStageTopInset : 0)
-            )
             .background(Color(nsColor: .windowBackgroundColor))
 
             MiseEnPlaceDock(
@@ -195,7 +202,9 @@ struct FrameworkDetailView: View {
     private func buildScreen(
         maxPaperHeight: CGFloat,
         availablePaperHeight: CGFloat,
-        paperBottomClearance: CGFloat
+        dockScrollClearance: CGFloat,
+        topInset: CGFloat,
+        paperSink: CGFloat
     ) -> some View {
         let sheetCount = libraryStore.recipes.count
 
@@ -209,7 +218,7 @@ struct FrameworkDetailView: View {
             strategicLeadingWidth: { totalWidth, totalHeight in
                 FrameworkBuildScreenLayout.strategicLeadingWidth(
                     totalWidth: totalWidth,
-                    availablePaperHeight: max(totalHeight - paperBottomClearance, 180),
+                    availablePaperHeight: max(totalHeight - topInset + paperSink, 180),
                     maxPaperHeight: maxPaperHeight,
                     sheetCount: sheetCount
                 )
@@ -220,22 +229,26 @@ struct FrameworkDetailView: View {
                 framework: activeFramework,
                 viewModel: viewModel,
                 openVariantMenu: $openVariantMenu,
-                bottomScrollClearance: paperBottomClearance + 14
+                bottomScrollClearance: dockScrollClearance
             )
+            .padding(.top, topInset)
         } trailing: {
             previewPanel(
                 maxPaperHeight: maxPaperHeight,
-                bottomClearance: paperBottomClearance
+                topInset: topInset,
+                paperSink: paperSink
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .padding(.trailing, FrameworkBuildScreenLayout.paperStackTrailingMargin)
+            .padding(.bottom, -paperSink)
             .zIndex(1)
         }
     }
 
     private func previewPanel(
         maxPaperHeight: CGFloat,
-        bottomClearance: CGFloat
+        topInset: CGFloat,
+        paperSink: CGFloat
     ) -> some View {
         StackedPaperPreview(
             sheets: session.paperSheets(
@@ -247,7 +260,8 @@ struct FrameworkDetailView: View {
             maxPaperHeight: maxPaperHeight,
             hasStaleSelections: viewModel.hasStaleSelections,
             pendingDiff: viewModel.pendingRecipeEdit,
-            menuOverlap: bottomClearance,
+            menuOverlap: 0,
+            topInset: FrameworkBuildScreenLayout.paperStackTopInset + topInset,
             containerWidth: previewPanelWidth,
             onMarkdownChange: { recipeID, markdown in
                 updateMarkdown(markdown, for: recipeID)
@@ -286,7 +300,7 @@ struct FrameworkDetailView: View {
         }
         .labelsHidden()
         .pickerStyle(.segmented)
-        .frame(width: 196)
+        .fixedSize()
     }
 
     private func updateMarkdown(_ markdown: String, for recipeID: UUID) {

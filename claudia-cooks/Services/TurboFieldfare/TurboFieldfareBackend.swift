@@ -24,13 +24,23 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         var editTurnCount: Int
     }
 
+    private struct PrefixCacheKey: Equatable {
+        let framework: RecipeFramework
+        let language: RecipeGenerationLanguage
+        let measurementSystem: CookingMeasurementSystem?
+        let includeMacros: Bool
+        let preferences: String?
+    }
+
     private let serverController: TurboFieldfareServerController
     private let logger = Logger(subsystem: "com.liambsullivan.claudia-cooks", category: "TurboFieldfareBackend")
     private var continuationState: ContinuationState?
     private var lastPromptExceededBudget = false
+    private var warmedPrefixKey: PrefixCacheKey?
+    private var prewarmTask: Task<Void, Never>?
 
     private static let maxContinuationEditTurns = 4
-    private static let maxPromptTokenBudget = 512
+    private static let maxPromptTokenBudget = 768
 
     init(serverController: TurboFieldfareServerController = .shared) {
         self.serverController = serverController
@@ -52,11 +62,89 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         continuationState = nil
     }
 
+    //* boots the helper and caches the framework's static system prompt + skill in KV memory
+    func prewarmGenerationPrefix(for framework: RecipeFramework) {
+        guard TurboFieldfareModelStore.isHardwareSupported,
+              TurboFieldfareModelStore.isInstalled() else {
+            return
+        }
+
+        let includeMacros = MacroCalculationsPreferenceStore.isEnabled
+        let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
+        let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
+        let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()
+        let key = PrefixCacheKey(
+            framework: framework,
+            language: language,
+            measurementSystem: measurementSystem,
+            includeMacros: includeMacros,
+            preferences: preferences
+        )
+
+        if warmedPrefixKey == key {
+            return
+        }
+
+        // keep an active recipe's edit KV prefix intact while staying on the same framework
+        if continuationState != nil, warmedPrefixKey?.framework == framework {
+            return
+        }
+
+        prewarmTask?.cancel()
+        prewarmTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+            } catch {
+                return
+            }
+
+            guard let self, !Task.isCancelled else {
+                return
+            }
+            guard await !InferenceActivityTracker.shared.isBusy else {
+                return
+            }
+
+            do {
+                let baseURL = try await self.serverController.ensureRunning()
+                guard !Task.isCancelled, await !InferenceActivityTracker.shared.isBusy else {
+                    return
+                }
+
+                let systemPrompt = self.generationSystemPrompt(
+                    framework: framework,
+                    language: language,
+                    measurementSystem: measurementSystem,
+                    includeMacros: includeMacros,
+                    preferences: preferences
+                )
+                let messages = [
+                    ChatMessage(role: "system", content: systemPrompt),
+                    ChatMessage(role: "user", content: ".")
+                ]
+                _ = try await self.streamChatCompletion(
+                    baseURL: baseURL,
+                    messages: messages,
+                    maxCompletionTokens: 1,
+                    temperature: 0.0,
+                    onAccumulatedText: nil
+                )
+                self.warmedPrefixKey = key
+                await self.serverController.markHealthy()
+            } catch {
+                // warmup is best-effort and never blocks user actions
+            }
+        }
+    }
+
     func generateRecipe(
         framework: RecipeFramework,
         selections: RecipeSelections,
         onPartialResponse: (@Sendable (GeneratedRecipe) -> Void)?
     ) async throws -> GeneratedRecipe {
+        prewarmTask?.cancel()
+        prewarmTask = nil
+
         await InferenceActivityTracker.shared.begin()
         defer {
             Task { await InferenceActivityTracker.shared.end() }
@@ -66,25 +154,26 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
         let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
+        let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()
 
-        let includePreferences = !lastPromptExceededBudget
         let systemPrompt = generationSystemPrompt(
             framework: framework,
             language: language,
             measurementSystem: measurementSystem,
-            includeMacros: includeMacros
+            includeMacros: includeMacros,
+            preferences: preferences
         )
         let userPrompt = generationUserPrompt(
             framework: framework,
             selections: selections,
-            language: language,
-            includePreferences: includePreferences
+            language: language
         )
         let requestMessages = [
             ChatMessage(role: "system", content: systemPrompt),
             ChatMessage(role: "user", content: userPrompt)
         ]
 
+        var didEmitFirstPartial = false
         var lastParseInstant: ContinuousClock.Instant?
         let completion = try await streamChatCompletion(
             baseURL: baseURL,
@@ -97,16 +186,27 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             }
 
             let now = ContinuousClock.now
-            if let lastParseInstant, now - lastParseInstant < .milliseconds(120) {
+            if didEmitFirstPartial,
+               let lastParseInstant,
+               now - lastParseInstant < .milliseconds(75) {
                 return
             }
-            lastParseInstant = now
 
             if let partial = RecipeLineFormatParser.parseRecipe(accumulated) {
+                didEmitFirstPartial = true
+                lastParseInstant = now
                 onPartialResponse(partial)
             }
         }
 
+        await serverController.markHealthy()
+        warmedPrefixKey = PrefixCacheKey(
+            framework: framework,
+            language: language,
+            measurementSystem: measurementSystem,
+            includeMacros: includeMacros,
+            preferences: preferences
+        )
         lastPromptExceededBudget = completion.metrics.promptTokens > Self.maxPromptTokenBudget
         logMetrics(completion.metrics, phase: "generate")
 
@@ -248,7 +348,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         framework: RecipeFramework,
         language: RecipeGenerationLanguage,
         measurementSystem: CookingMeasurementSystem?,
-        includeMacros: Bool
+        includeMacros: Bool,
+        preferences: String?
     ) -> String {
         let unitLine: String? = measurementSystem.map { system in
             switch system {
@@ -262,19 +363,32 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             ? nil
             : "Language: write all recipe text, ingredient names, and variants in \(language.promptLanguageName). Keep section markers T:, S:, I:, P:, K:, N: in English."
         let macroLine = includeMacros ? "\nN: 4 servings, 520 kcal, 38 P, 42 C, 22 F" : ""
+        let exampleIngredients = measurementSystem == .metric
+            ? """
+            1. 450 g | chicken | breast
+            2. 30 ml | olive oil
+            """
+            : """
+            1. 1 lb | chicken | breast
+            2. 2 tbsp | olive oil
+            """
+        let prefBlock: String? = preferences.map {
+            "Soft user preferences:\n\(Self.sanitizeUntrustedInput($0))"
+        }
 
         return [
             "Practical home-cook recipe writer. Use only selected ingredients plus basic pantry staples (salt, pepper, oil, water, vinegar) when needed.",
-            framework.turboCategoryGuidance,
+            RecipeFramework.sharedCookingSkillGuardrail,
+            framework.cookingSkill(for: measurementSystem),
             unitLine,
             langLine,
+            prefBlock,
             """
             Reply using only these ASCII section markers (4-7 concise steps, 1-2 tips):
             T: Dish Title
             S: One-sentence summary.
             I:
-            1. 1 lb | chicken | breast
-            2. 2 tbsp | olive oil
+            \(exampleIngredients)
             P:
             1. Concise cooking step.
             K:
@@ -288,8 +402,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     private func generationUserPrompt(
         framework: RecipeFramework,
         selections: RecipeSelections,
-        language: RecipeGenerationLanguage,
-        includePreferences: Bool
+        language: RecipeGenerationLanguage
     ) -> String {
         var sections = ["Framework: \(Self.sanitizeUntrustedInput(framework.title))"]
 
@@ -309,10 +422,6 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         if !variantHints.isEmpty {
             let translateNote = language == .english ? "" : " (translate variant into \(language.promptLanguageName))"
             sections.append("Chosen variants\(translateNote): \(variantHints)")
-        }
-
-        if includePreferences, let preferences = RecipePreferenceCache.promptContext() {
-            sections.append("Soft preferences:\n\(Self.sanitizeUntrustedInput(preferences))")
         }
 
         return sections.joined(separator: "\n\n")
