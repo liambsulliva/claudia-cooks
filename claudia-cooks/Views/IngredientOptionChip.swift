@@ -15,6 +15,7 @@ struct IngredientOptionChip: View {
     let selectionState: IngredientOptionSelectionState
     var isDimmedAtCap: Bool = false
     var capHelpText: String? = nil
+    var isSuggested: Bool = false
     @Binding var isMenuPresented: Bool
     let onToggle: () -> Void
     let onToggleVariant: (String) -> Void
@@ -37,6 +38,10 @@ struct IngredientOptionChip: View {
         isDimmedAtCap && !isActive
     }
 
+    private var showsSuggestion: Bool {
+        isSuggested && !isActive && !isDisabledByCap
+    }
+
     private var menuPresentation: IngredientVariantMenuPresentation? {
         guard isMenuPresented, chipGlobalFrame != .zero else {
             return nil
@@ -54,14 +59,22 @@ struct IngredientOptionChip: View {
     var body: some View {
         chipButton
             .background {
-                GeometryReader { proxy in
-                    Color.clear
-                        .onAppear {
-                            chipGlobalFrame = proxy.frame(in: .global)
-                        }
-                        .onChange(of: proxy.frame(in: .global)) { _, frame in
-                            chipGlobalFrame = frame
-                        }
+                // only the chip with an open menu tracks its frame, so a scroll writes no state in the others
+                if isMenuPresented {
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear {
+                                chipGlobalFrame = proxy.frame(in: .global)
+                            }
+                            .onChange(of: proxy.frame(in: .global)) { _, frame in
+                                chipGlobalFrame = frame
+                            }
+                    }
+                }
+            }
+            .onChange(of: isMenuPresented) { _, isPresented in
+                if !isPresented {
+                    chipGlobalFrame = .zero
                 }
             }
             .ingredientVariantMenuPresentation(menuPresentation)
@@ -85,10 +98,17 @@ struct IngredientOptionChip: View {
                 )
                 .background(chipFill, in: shape)
                 .overlay {
-                    shape.strokeBorder(
-                        isActive ? category.accentColor : chipBorderColor,
-                        lineWidth: isActive ? 1.5 : 0.5
-                    )
+                    if showsSuggestion {
+                        shape.strokeBorder(
+                            category.accentColor.opacity(0.8),
+                            style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])
+                        )
+                    } else {
+                        shape.strokeBorder(
+                            isActive ? category.accentColor : chipBorderColor,
+                            lineWidth: isActive ? 1.5 : 0.5
+                        )
+                    }
                 }
         }
         .buttonStyle(ChipPressButtonStyle(reduceMotion: reduceMotion))
@@ -101,12 +121,13 @@ struct IngredientOptionChip: View {
         .help(chipHelpText)
         .accessibilityLabel(option)
         .accessibilityValue(selectionState.variants.joined(separator: ", "))
-        .accessibilityHint(variants != nil ? "Right-click or press and hold to choose a type." : "")
+        .accessibilityHint(chipAccessibilityHint)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .simultaneousGesture(variantHoldGesture)
         .gesture(RightClickGesture(onRightClick: presentVariantMenuFromRightClick))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isActive)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isDisabledByCap)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: showsSuggestion)
     }
 
     private var chipFill: Color {
@@ -130,10 +151,24 @@ struct IngredientOptionChip: View {
         if isDisabledByCap, let capHelpText {
             return capHelpText
         }
-        if variants != nil {
-            return "Click to select. Right-click or press and hold for types."
-        }
-        return ""
+
+        let hints = [
+            suggestionHint,
+            variants != nil ? "Click to select. Right-click or press and hold for types." : nil,
+        ]
+        return hints.compactMap { $0 }.joined(separator: " ")
+    }
+
+    private var suggestionHint: String? {
+        showsSuggestion ? "Suggested, it goes well with what you have picked." : nil
+    }
+
+    private var chipAccessibilityHint: String {
+        let hints = [
+            suggestionHint,
+            variants != nil ? "Right-click or press and hold to choose a type." : nil,
+        ]
+        return hints.compactMap { $0 }.joined(separator: " ")
     }
 
     private var chipLabel: some View {

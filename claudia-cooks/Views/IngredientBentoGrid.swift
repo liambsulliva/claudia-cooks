@@ -200,6 +200,9 @@ struct EqualSizeBentoLayout: Layout {
 }
 
 struct IngredientBentoGrid: View {
+    @Environment(IngredientCatalogStore.self) private var ingredientCatalog
+    @Environment(RecipeLibraryStore.self) private var libraryStore: RecipeLibraryStore?
+
     let categories: [IngredientCategory]
     var singleColumn = false
     let selections: RecipeSelections
@@ -208,6 +211,8 @@ struct IngredientBentoGrid: View {
     let onToggleVariant: (String, String, IngredientCategory) -> Void
     let onAddCustomItem: (String, IngredientCategory) -> Bool
     let onRemoveCustomItem: (String, IngredientCategory) -> Void
+
+    @State private var libraryPairings = IngredientPairings()
 
     private var layoutRows: [BentoRow] {
         if singleColumn {
@@ -220,15 +225,53 @@ struct IngredientBentoGrid: View {
         layoutRows.flatMap(\.cells)
     }
 
+    private var pairingSource: IngredientPairingSource {
+        IngredientPairingSource(
+            recipes: libraryStore?.recipes ?? [],
+            catalogue: IngredientCategory.allCases.flatMap(options)
+        )
+    }
+
+    private var suggestedOptions: [IngredientCategory: Set<String>] {
+        let shelves = categories.map { category in
+            IngredientSuggestionShelf(
+                category: category,
+                options: options(for: category),
+                chosen: selections.selectedOptions[category, default: []]
+                    .map(IngredientSelectionLabel.baseOption)
+                    + selections.customItems(for: category),
+                isAtCap: !selections.canSelectMore(in: category)
+            )
+        }
+
+        return IngredientSuggestions.suggestions(for: shelves, library: libraryPairings)
+            .reduce(into: [:]) { result, suggestion in
+                result[suggestion.category, default: []].insert(suggestion.option)
+            }
+    }
+
     var body: some View {
+        let suggestedOptions = suggestedOptions
+
         EqualSizeBentoLayout(rows: layoutRows, gutter: BentoGridMetrics.gutter) {
             ForEach(layoutCells, id: \.category) { cell in
-                categorySection(for: cell)
+                categorySection(for: cell, suggestedOptions: suggestedOptions[cell.category, default: []])
             }
+        }
+        .onChange(of: pairingSource, initial: true) { _, source in
+            let graph = IngredientGraphBuilder.build(recipes: source.recipes)
+            libraryPairings = IngredientPairings(
+                recipes: Array(graph.nodeIDsByRecipe.values),
+                catalogue: source.catalogue
+            )
         }
     }
 
-    private func categorySection(for cell: BentoCell) -> some View {
+    private func options(for category: IngredientCategory) -> [String] {
+        ingredientCatalog.optionGroups(for: category).flatMap(\.options)
+    }
+
+    private func categorySection(for cell: BentoCell, suggestedOptions: Set<String>) -> some View {
         IngredientCategorySection(
             category: cell.category,
             openVariantMenu: $openVariantMenu,
@@ -240,6 +283,7 @@ struct IngredientBentoGrid: View {
             isAtTotalCap: selections.isAtTotalCap,
             customItems: selections.customItems(for: cell.category),
             canAddCustomItem: selections.canAddCustomItem(in: cell.category),
+            suggestedOptions: suggestedOptions,
             onToggle: { onToggle($0, cell.category) },
             onToggleVariant: { base, variant in
                 onToggleVariant(base, variant, cell.category)
@@ -252,6 +296,11 @@ struct IngredientBentoGrid: View {
             }
         )
     }
+}
+
+private struct IngredientPairingSource: Equatable {
+    let recipes: [SavedRecipe]
+    let catalogue: [String]
 }
 
 #Preview {

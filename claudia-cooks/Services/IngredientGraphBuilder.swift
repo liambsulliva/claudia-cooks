@@ -163,8 +163,28 @@ struct IngredientGraphData: Equatable {
 }
 
 enum IngredientGraphBuilder {
+    private(set) static var buildCount = 0
+    private static var lastBuild: (source: IngredientGraphSource, graph: IngredientGraphData)?
+
+    //* keeps the last graph, so the graph screen and the chip suggestions share one build per library change
     @MainActor
     static func build(recipes: [SavedRecipe]) -> IngredientGraphData {
+        let source = IngredientGraphSource(
+            recipes: recipes,
+            catalogue: IngredientCategory.allCases.map(IngredientCatalog.options)
+        )
+        if let lastBuild, lastBuild.source == source {
+            return lastBuild.graph
+        }
+
+        let graph = uncachedGraph(for: recipes)
+        buildCount += 1
+        lastBuild = (source, graph)
+        return graph
+    }
+
+    @MainActor
+    private static func uncachedGraph(for recipes: [SavedRecipe]) -> IngredientGraphData {
         var pendingEntries: [IngredientGraphEntry] = []
 
         for recipe in recipes where !recipe.isBlank {
@@ -345,6 +365,12 @@ struct IngredientGraphEdge: Identifiable, Equatable {
     let sourceID: String
     let targetID: String
     let recipeCount: Int
+}
+
+// a build reads the recipes and, for each node's category, the catalogue
+private struct IngredientGraphSource: Equatable {
+    let recipes: [SavedRecipe]
+    let catalogue: [[String]]
 }
 
 private struct IngredientGraphEntry: Equatable {
