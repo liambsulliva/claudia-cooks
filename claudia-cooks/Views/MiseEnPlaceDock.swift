@@ -141,7 +141,7 @@ struct MiseEnPlaceDock: View {
             dockShape
                 .strokeBorder(Color.primary.opacity(0.17), lineWidth: 1)
                 .overlay {
-                    dockShape.strokeBorder(Color.red, lineWidth: 2)
+                    dockShape.strokeBorder(Color.red, lineWidth: 1)
                         .keyframeAnimator(initialValue: 0.0, trigger: rejectionCount) { border, opacity in
                             border.opacity(opacity)
                         } keyframes: { _ in
@@ -191,13 +191,15 @@ struct MiseEnPlaceDock: View {
         .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.16), value: queuedPrompts.map(\.id))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showsResetSelections)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: viewModel.showsNoChangesNotice)
-        .keyframeAnimator(initialValue: CGFloat(1), trigger: rejectionCount) { content, stretch in
-            content.scaleEffect(x: shouldReduceMotion ? 1 : stretch, y: 1, anchor: .bottom)
+        .keyframeAnimator(initialValue: CGFloat(0), trigger: rejectionCount) { content, shift in
+            content.offset(x: shouldReduceMotion ? 0 : shift)
         } keyframes: { _ in
-            CubicKeyframe(1.024, duration: 0.09)
-            CubicKeyframe(0.996, duration: 0.06)
-            CubicKeyframe(1.014, duration: 0.07)
-            SpringKeyframe(1, spring: Spring(duration: 0.2, bounce: 0.3))
+            // side to side, a little less each time
+            CubicKeyframe(-7, duration: 0.06)
+            CubicKeyframe(6, duration: 0.09)
+            CubicKeyframe(-4, duration: 0.08)
+            CubicKeyframe(2, duration: 0.07)
+            CubicKeyframe(0, duration: 0.06)
         }
         .shadow(color: .black.opacity(0.22), radius: 20, x: 0, y: 8)
         .onChange(of: current(viewModel.rejectedTag)) { old, new in
