@@ -34,6 +34,8 @@ actor TurboFieldfareServerController {
                 self.lastHealthyAt = ContinuousClock.now
                 return baseURL
             }
+            //! a cancelled health check fails too, and must not kill a healthy server
+            try Task.checkCancellation()
             stopProcess()
         }
 

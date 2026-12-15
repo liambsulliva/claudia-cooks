@@ -173,6 +173,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             ChatMessage(role: "user", content: userPrompt)
         ]
 
+        //! the server drops its cached prefix when a request is cancelled
+        warmedPrefixKey = nil
         var didEmitFirstPartial = false
         var lastParseInstant: ContinuousClock.Instant?
         let completion = try await streamChatCompletion(
@@ -625,6 +627,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 onAccumulatedText?(accumulated)
             }
         }
+
+        try Task.checkCancellation()
 
         let wallMilliseconds = Self.milliseconds(since: started)
         let metrics = InferenceMetrics(

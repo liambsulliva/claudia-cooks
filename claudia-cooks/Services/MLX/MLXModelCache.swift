@@ -13,6 +13,7 @@ actor MLXModelCache {
 
     private var loadedModelName: String?
     private var loadedContainer: ModelContainer?
+    private var loadingModel: (name: String, task: Task<ModelContainer, Error>)?
 
     func unload() {
         loadedModelName = nil
@@ -44,10 +45,25 @@ actor MLXModelCache {
         )
         progressHandler?(.loading)
 
-        let container = try await LLMModelFactory.shared.loadContainer(
-            from: modelDirectory,
-            using: TransformersTokenizerLoader()
-        )
+        //! a retry after a stop joins the load still running, so two copies never share 8 GB RAM
+        if let loadingModel, loadingModel.name == modelName {
+            return try await loadingModel.task.value
+        }
+        if loadedModelName == modelName, let loadedContainer {
+            return loadedContainer
+        }
+
+        let task = Task {
+            try await LLMModelFactory.shared.loadContainer(
+                from: modelDirectory,
+                using: TransformersTokenizerLoader()
+            )
+        }
+        loadingModel = (modelName, task)
+        defer {
+            if loadingModel?.task == task { loadingModel = nil }
+        }
+        let container = try await task.value
 
         loadedModelName = modelName
         loadedContainer = container

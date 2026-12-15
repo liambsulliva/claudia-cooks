@@ -244,6 +244,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             }
         }
 
+        try Task.checkCancellation()
         guard recipe.hasMinimumRecipeContent else {
             throw MLXClientError.invalidRecipePayload
         }
@@ -307,6 +308,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                 break
             }
         }
+        try Task.checkCancellation()
 
         if toolCalls.isEmpty {
             toolCalls = RecipeEditToolCall.decodeAssistantResponse(response) ?? []
@@ -377,6 +379,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                 }
             }
         }
+        //! a cancelled stream ends without throwing, so its text may be cut short
+        try Task.checkCancellation()
 
         return response
     }

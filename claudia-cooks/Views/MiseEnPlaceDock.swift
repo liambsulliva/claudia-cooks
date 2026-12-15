@@ -75,19 +75,34 @@ struct MiseEnPlaceDock: View {
                 .accessibilityValue(models.selectedModelName)
                 .help(models.selectedModelName)
 
-                Button(action: submitPrompt) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 32, height: 32)
-                        .background(framework.accentColor, in: Circle())
-                        .opacity(canSubmitPrompt ? 1 : 0.45)
+                if viewModel.isGenerating {
+                    Button(action: stopGeneration) {
+                        RoundedRectangle(cornerRadius: 2, style: .continuous)
+                            .fill(.white)
+                            .frame(width: 8, height: 8)
+                            .frame(width: 32, height: 32)
+                            .background(Color(red: 0.824, green: 0.29, blue: 0.294), in: Circle())
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(".", modifiers: .command)
+                    .accessibilityLabel("Stop")
+                    .help("Stop (⌘.)")
+                } else {
+                    Button(action: submitPrompt) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 32, height: 32)
+                            .background(framework.accentColor, in: Circle())
+                            .opacity(canSubmitPrompt ? 1 : 0.45)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(!canSubmitPrompt)
+                    .accessibilityLabel(promptButtonTitle)
+                    .help("\(promptButtonTitle) (⌘↩)")
                 }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.return, modifiers: .command)
-                .disabled(!canSubmitPrompt)
-                .accessibilityLabel(promptButtonTitle)
-                .help("\(promptButtonTitle) (⌘↩)")
             }
         }
         .padding(10)
@@ -222,6 +237,12 @@ struct MiseEnPlaceDock: View {
 
         return !draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || viewModel.selections.hasGenerationInput
+    }
+
+    private func stopGeneration() {
+        if let editPrompt = viewModel.stopGeneration() {
+            draftEditPrompt = editPrompt
+        }
     }
 
     private func submitPrompt() {

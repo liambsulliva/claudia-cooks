@@ -51,6 +51,9 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private var generationRequestID = 0
     @ObservationIgnored private var lastStreamRenderInstant: ContinuousClock.Instant?
     @ObservationIgnored private var lastGeneratedMakeup: IngredientMakeup?
+    //* the last settled recipe, held from the moment a generation starts replacing it
+    @ObservationIgnored private var generationRestorePoint: RecipeEditUndoSnapshot?
+    @ObservationIgnored private var activeEditPrompt: String?
     @ObservationIgnored private let recipeEditUndoManager = UndoManager()
 
     var usesExplicitGenerateTrigger: Bool {
@@ -200,8 +203,25 @@ final class RecipeBuilderViewModel {
             return
         }
 
+        holdGenerationRestorePoint()
         pendingRecipeEdit = nil
         scheduleGeneration(force: true)
+    }
+
+    /// Stops the active request and puts back the recipe it was replacing.
+    /// Returns the prompt when the request was an edit, so it can be submitted again.
+    @discardableResult
+    func stopGeneration() -> String? {
+        guard isGenerating else { return nil }
+        cancelActiveGeneration()
+        if let generationRestorePoint {
+            restoreRecipeEditSnapshot(generationRestorePoint)
+        }
+        return activeEditPrompt
+    }
+
+    private func holdGenerationRestorePoint() {
+        generationRestorePoint = generationRestorePoint ?? captureRecipeEditSnapshot()
     }
 
     func loadRecipeState(
@@ -212,6 +232,7 @@ final class RecipeBuilderViewModel {
         makeupDebounceTask?.cancel()
         generationRequestID += 1
         isGenerating = false
+        generationRestorePoint = nil
         errorMessage = nil
 
         promptError = nil
@@ -246,6 +267,7 @@ final class RecipeBuilderViewModel {
         let capped = String(prompt.prefix(RecipeSelections.maxGenerationPromptLength))
         let trimmed = capped.trimmingCharacters(in: .whitespacesAndNewlines)
         guard acceptsPrompt(trimmed) else { return }
+        holdGenerationRestorePoint()
         pendingRecipeEdit = nil
 
         if trimmed.isEmpty {
@@ -368,6 +390,7 @@ final class RecipeBuilderViewModel {
         pendingRecipeEdit = snapshot.pendingRecipeEdit
         recipeMarkdown = snapshot.recipeMarkdown
         currentRecipe = snapshot.currentRecipe
+        generationRestorePoint = nil
         recipeEditReviewUndoRevision += 1
         onRecipeMarkdownChanged?(recipeMarkdown)
     }
@@ -403,6 +426,7 @@ final class RecipeBuilderViewModel {
 
         if selections.ingredientMakeup != lastGeneratedMakeup,
            !generationService.usesExplicitGenerateTrigger {
+            holdGenerationRestorePoint()
             cancelActiveGeneration()
             currentRecipe = nil
             pendingRecipeEdit = nil
@@ -412,6 +436,7 @@ final class RecipeBuilderViewModel {
 
     private func resetPreviewAndClearDocument() {
         cancelActiveGeneration()
+        generationRestorePoint = nil
         lastGeneratedMakeup = nil
         currentRecipe = nil
         pendingRecipeEdit = nil
@@ -461,6 +486,7 @@ final class RecipeBuilderViewModel {
     func scheduleGeneration(force: Bool = false) {
         guard acceptsPrompt(selections.customPrompt) else { return }
         debounceTask?.cancel()
+        activeEditPrompt = nil
         generationRequestID += 1
         let requestID = generationRequestID
         let framework = framework
@@ -491,6 +517,8 @@ final class RecipeBuilderViewModel {
 
     private func scheduleRecipeEdit(recipe: GeneratedRecipe, editPrompt: String) {
         debounceTask?.cancel()
+        generationRestorePoint = nil
+        activeEditPrompt = editPrompt
         generationRequestID += 1
         let requestID = generationRequestID
         let framework = framework
@@ -557,6 +585,7 @@ final class RecipeBuilderViewModel {
 
         isGenerating = true
         lastStreamRenderInstant = nil
+        holdGenerationRestorePoint()
         pendingRecipeEdit = nil
 
         do {
@@ -581,6 +610,7 @@ final class RecipeBuilderViewModel {
                 recipe: recipe,
                 framework: framework
             )
+            generationRestorePoint = nil
             var committedRecipe = recipe
             committedRecipe.syncIngredientsFromEntries()
             currentRecipe = committedRecipe
@@ -589,7 +619,12 @@ final class RecipeBuilderViewModel {
             onRecipeGenerated?(committedRecipe, renderedMarkdown)
             isGenerating = false
         } catch {
-            guard requestID == generationRequestID, !Self.isBenignCancellation(error) else {
+            guard requestID == generationRequestID else {
+                return
+            }
+
+            guard !(error is CancellationError) else {
+                stopGeneration()
                 return
             }
 
@@ -654,7 +689,12 @@ final class RecipeBuilderViewModel {
             }
             isGenerating = false
         } catch {
-            guard requestID == generationRequestID, !Self.isBenignCancellation(error) else {
+            guard requestID == generationRequestID else {
+                return
+            }
+
+            guard !(error is CancellationError) else {
+                stopGeneration()
                 return
             }
 
@@ -667,6 +707,7 @@ final class RecipeBuilderViewModel {
         _ markdown: String,
         preservedIngredientEntries: [GeneratedIngredient] = []
     ) {
+        if !isGenerating { generationRestorePoint = nil }
         recipeMarkdown = markdown
         guard var parsed = RecipeMarkdownRecipeParser.parse(markdown, framework: framework) else {
             onRecipeMarkdownChanged?(markdown)
@@ -733,7 +774,7 @@ final class RecipeBuilderViewModel {
         requestID: Int,
         framework: RecipeFramework
     ) {
-        guard requestID == generationRequestID else {
+        guard requestID == generationRequestID, isGenerating else {
             return
         }
 
@@ -754,10 +795,6 @@ final class RecipeBuilderViewModel {
             ),
             structuredRecipe: recipeForRender
         )
-    }
-
-    private static func isBenignCancellation(_ error: Error) -> Bool {
-        error is CancellationError
     }
 
     private static func userFacingGenerationError(_ error: Error) -> String {
