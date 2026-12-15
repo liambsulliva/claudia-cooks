@@ -99,12 +99,12 @@ enum ThemeCatalog {
         id: "espresso",
         name: "Espresso",
         light: ThemePalette(
-            background: .hex(0xF4EDE2),
-            surface: .hex(0xFCF8F1),
-            inset: .hex(0xFFFDF9),
-            raised: .hex(0xF7F1E8),
-            sidebarTint: .hex(0xF8ECD9, alpha: 0.6),
-            dock: .hex(0xFAF5EC, alpha: 0.97)
+            background: .hex(0xEEEEEE),
+            surface: .hex(0xF8F8F8),
+            inset: .hex(0xFDFDFD),
+            raised: .hex(0xF2F2F2),
+            sidebarTint: .hex(0xE6E6E6, alpha: 0.6),
+            dock: .hex(0xF5F5F5, alpha: 0.97)
         ),
         dark: ThemePalette(
             background: .hex(0x17110D),

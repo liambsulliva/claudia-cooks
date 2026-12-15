@@ -16,4 +16,13 @@ extension RecipeFramework {
         case .bakes: Color(red: 0.55, green: 0.45, blue: 0.85)
         }
     }
+
+    //* for pale fills, where the tan and amber accents would wash out to cream
+    var surfaceTint: Color {
+        switch self {
+        case .handhelds: Color(red: 0.56, green: 0.56, blue: 0.58)
+        case .soups: Color(red: 0.44, green: 0.45, blue: 0.48)
+        case .bowls, .sautes, .braises, .bakes: accentColor
+        }
+    }
 }
