@@ -10,6 +10,8 @@ struct IngredientGraphView: View {
     let recipes: [SavedRecipe]
     var contentRefreshKey: String = ""
     var recipeHover = RecipeHover()
+    //* called for one click on a node, and never for a press that turned into a drag
+    var onNodeClick: ((IngredientGraphNode) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var graph = IngredientGraphData.empty
@@ -44,7 +46,8 @@ struct IngredientGraphView: View {
                                 hoveredCategory: hoveredCategory,
                                 pinnedCategory: pinnedCategory
                             ),
-                            coveredEdges: safeArea.safeAreaInsets
+                            coveredEdges: safeArea.safeAreaInsets,
+                            onNodeClick: onNodeClick
                         )
                     }
                 }
@@ -191,7 +194,9 @@ private struct InteractiveIngredientGraphCanvas: View {
     let graph: IngredientGraphData
     let highlightedNodeIDs: Set<String>?
     let coveredEdges: EdgeInsets
+    let onNodeClick: ((IngredientGraphNode) -> Void)?
 
+    @State private var press: IngredientGraphPress?
     @State private var positions: [String: CGPoint] = [:]
     @State private var velocities: [String: CGVector] = [:]
     @State private var draggingNodeID: String?
@@ -294,6 +299,11 @@ private struct InteractiveIngredientGraphCanvas: View {
                 )
                 .position(center)
                 .gesture(nodeDragGesture(node: node, visible: visible))
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(onNodeClick == nil ? [] : .isButton)
+                .accessibilityAction {
+                    onNodeClick?(node)
+                }
                 .zIndex(nodeZIndex(for: node, highlight: highlight))
             }
         }
@@ -475,14 +485,22 @@ private struct InteractiveIngredientGraphCanvas: View {
     private func nodeDragGesture(node: IngredientGraphNode, visible: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("ingredientGraphViewport"))
             .onChanged { value in
+                var held = press.flatMap { $0.nodeID == node.id ? $0 : nil }
+                    ?? IngredientGraphPress(nodeID: node.id, start: value.startLocation)
+                held.move(to: value.location)
+
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
 
                 withTransaction(transaction) {
-                    let pinned = currentViewport(in: visible).dragPoint(
-                        for: value.location,
-                        radius: graph.radius(for: node)
-                    )
+                    press = held
+                    //* a press holds the node where it is, and the node goes to the pointer once the press is a drag
+                    let pinned = held.isDrag
+                        ? currentViewport(in: visible).dragPoint(
+                            for: value.location,
+                            radius: graph.radius(for: node)
+                        )
+                        : dragTarget ?? positions[node.id] ?? .zero
                     draggingNodeID = node.id
                     hoveredNodeID = node.id
                     hoverViewportPoint = value.location
@@ -491,10 +509,18 @@ private struct InteractiveIngredientGraphCanvas: View {
                     velocities[node.id] = .zero
                 }
             }
-            .onEnded { _ in
+            .onEnded { value in
+                var released = press.flatMap { $0.nodeID == node.id ? $0 : nil }
+                    ?? IngredientGraphPress(nodeID: node.id, start: value.startLocation)
+                released.move(to: value.location)
+                press = nil
                 draggingNodeID = nil
                 dragTarget = nil
                 refreshHoveredNode(visible: visible)
+
+                if released.isClick {
+                    onNodeClick?(node)
+                }
             }
     }
 
