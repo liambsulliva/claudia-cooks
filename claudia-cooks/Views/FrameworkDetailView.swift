@@ -153,16 +153,21 @@ struct FrameworkDetailView: View {
         GeometryReader { editor in
             let layout = FrameworkBuildScreenLayout(size: editor.size, dockHeight: dockHeight)
 
+            FrameworkBuilderPanel(
+                framework: activeFramework,
+                viewModel: viewModel,
+                openVariantMenu: $openVariantMenu,
+                singleColumn: layout.singleColumn,
+                bottomClearance: FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: dockHeight)
+            )
+            .frame(width: layout.builder.width, height: layout.builder.height)
+            .position(x: layout.builder.midX, y: layout.builder.midY)
+        }
+        .background(Color.appBackground)
+        .backgroundExtensionEffect(isEnabled: columnVisibility != .detailOnly)
+        //! the extension effect's backdrop layer covers its content, so web views stay outside it
+        .overlay {
             EditorPanelsLayout {
-                FrameworkBuilderPanel(
-                    framework: activeFramework,
-                    viewModel: viewModel,
-                    openVariantMenu: $openVariantMenu,
-                    singleColumn: layout.singleColumn,
-                    bottomClearance: FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: dockHeight)
-                )
-                .zIndex(-1)
-
                 previewPanel
 
                 MiseEnPlaceDock(framework: activeFramework, viewModel: viewModel)
@@ -171,8 +176,6 @@ struct FrameworkDetailView: View {
                 .zIndex(2)
             }
         }
-        .background(Color.appBackground)
-        .backgroundExtensionEffect(isEnabled: columnVisibility != .detailOnly)
         .ingredientVariantMenuHost(
             selectionState: { option, category in
                 viewModel.selections.selectionState(for: option, in: category)

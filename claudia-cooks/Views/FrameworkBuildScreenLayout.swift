@@ -60,27 +60,25 @@ struct FrameworkBuildScreenLayout {
     }
 }
 
-/// Places the builder, paper preview and dock, in that order.
+/// Places the paper preview and dock, in that order.
 struct EditorPanelsLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard subviews.count == 3 else { return }
+        guard subviews.count == 2 else { return }
         let dockProposal = ProposedViewSize(width: max(bounds.width - 48, 0), height: nil)
-        let layout = FrameworkBuildScreenLayout(
+        let preview = FrameworkBuildScreenLayout(
             size: bounds.size,
-            dockHeight: subviews[2].sizeThatFits(dockProposal).height
-        )
+            dockHeight: subviews[1].sizeThatFits(dockProposal).height
+        ).preview
 
-        for (view, frame) in zip(subviews, [layout.builder, layout.preview]) {
-            view.place(
-                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                proposal: ProposedViewSize(frame.size)
-            )
-        }
-        subviews[2].place(
+        subviews[0].place(
+            at: CGPoint(x: bounds.minX + preview.minX, y: bounds.minY + preview.minY),
+            proposal: ProposedViewSize(preview.size)
+        )
+        subviews[1].place(
             at: CGPoint(x: bounds.midX, y: bounds.maxY - FrameworkBuildScreenLayout.dockBottomMargin),
             anchor: .bottom,
             proposal: dockProposal
