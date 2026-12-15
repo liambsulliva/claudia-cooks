@@ -11,6 +11,7 @@ cd "$(dirname "$0")/../claudia-cooks"
 var cases = 0
 var tagCases = 0
 var minPaper = CGSize(width: 999, height: 999)
+var minPlainWidth: CGFloat = 999
 var maxBlank: CGFloat = 0
 var sizes = 0
 for w in stride(from: 780, through: 2580, by: 50) {
@@ -70,6 +71,11 @@ for w in stride(from: 780, through: 2580, by: 50) {
                     for actions in [true, false] {
                         let r = FrameworkBuildScreenLayout.paper(size: p.size, depth: depth, hasActions: actions)
                         precondition(r.width + r.overhang <= p.width && r.height + r.actions + r.drop <= p.height)
+                        precondition(abs(r.width / r.height - 8.5 / 11.0) < 0.0001, "the sheet isn't 8.5 by 11")
+                        // the sheet stops growing only where it meets the column's side or its bottom
+                        let spare = CGSize(width: p.width - r.overhang - 12 - r.width, height: p.height - r.actions - r.drop - 12 - r.height)
+                        precondition(min(spare.width, spare.height) < 0.001, "the sheet is smaller than its column allows")
+                        if rows == 0 { minPlainWidth = min(minPlainWidth, r.width) }
                         for d in 0...depth {
                             let scale = FrameworkBuildScreenLayout.sheetScale(depth: d)
                             let angle = FrameworkBuildScreenLayout.sheetAngle(depth: d, step: r.step) * .pi / 180
@@ -94,9 +100,10 @@ for w in stride(from: 780, through: 2580, by: 50) {
     }
 }
 print("Panels", cases, "tags", tagCases, "sizes", sizes)
-print("minimum paper", minPaper, "largest blank share", maxBlank)
-precondition(minPaper.width >= 288 && minPaper.height >= 150)
-precondition(maxBlank < 0.4)
+print("minimum paper", minPaper, "without queued prompts", minPlainWidth, "largest blank share", maxBlank)
+// queued prompts over a tall dock in the smallest window leave the least room
+precondition(minPaper.width >= 150 && minPlainWidth >= 185)
+precondition(maxBlank < 0.5)
 
 var selections = RecipeSelections()
 for category in IngredientCategory.allCases {

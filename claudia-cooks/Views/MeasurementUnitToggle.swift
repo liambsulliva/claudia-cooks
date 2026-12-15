@@ -29,6 +29,7 @@ struct MeasurementUnitToggle: View {
                 .accessibilityAddTraits(option == system ? .isSelected : [])
             }
         }
+        .fixedSize()
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Measurement units")

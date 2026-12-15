@@ -150,9 +150,10 @@ struct StackedPaperPreview: View {
                     pendingDiff: isActive ? pendingDiff : nil,
                     isInteractive: isActive && !isGenerating && pendingDiff == nil,
                     isReviewEnabled: isReviewEnabled,
-                    onMarkdownChange: isActive && !isGenerating && pendingDiff == nil ? { updatedMarkdown in
+                    // a sheet just left behind still reports its last typed text
+                    onMarkdownChange: isActive && (isGenerating || pendingDiff != nil) ? nil : { updatedMarkdown in
                         onMarkdownChange?(sheet.id, updatedMarkdown)
-                    } : nil,
+                    },
                     onAcceptPendingChange: isActive ? { changeID in
                         onAcceptPendingChange?(changeID)
                     } : nil,

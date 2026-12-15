@@ -11,6 +11,8 @@ struct FrameworkBuildScreenLayout {
     static let dockBottomMargin: CGFloat = 14
     //* how far the paper's bottom edge tucks under the dock
     static let paperDockOverlap: CGFloat = 24
+    //* US Letter, width over height
+    static let paperAspectRatio: CGFloat = 8.5 / 11.0
     static let queueRowHeight: CGFloat = 28
     static let queuePadding: CGFloat = 4
     static let minimumPreviewHeight: CGFloat = 260
@@ -47,8 +49,8 @@ struct FrameworkBuildScreenLayout {
         let height = max(inner.height - dockHeight - 12, 0)
         let gap = min(24, width * 0.02, inner.height * 0.025)
         let available = width - gap
-        let ideal = (inner.height - 142) * 0.77 + 40
-        let paper = min(max(ideal, available * 0.43, 300), available * 0.54, available - 340)
+        let ideal = (inner.height - 142) * Self.paperAspectRatio + 40
+        let paper = min(max(ideal, 300), available * 0.54, available - 340)
         let x = (size.width - width) / 2
         builder = CGRect(x: x, y: 8, width: available - paper, height: max(size.height - 8, 0))
         preview = CGRect(x: x + width - paper, y: 20 + Self.paperDockOverlap, width: paper, height: height)
@@ -64,8 +66,8 @@ struct FrameworkBuildScreenLayout {
         let tilt = sin(abs(sheetAngle(depth: depth, step: step)) * .pi / 180)
         let drop = overhang * 0.4 + availableWidth * 0.5 * tilt
         let availableHeight = max(1, size.height - actions - drop - 12)
-        let width = min(availableWidth, max(360, availableHeight * 0.88, availableWidth * 0.85))
-        return (width, min(availableHeight, width * 1.7), step, overhang, drop, actions)
+        let width = min(availableWidth, availableHeight * paperAspectRatio)
+        return (width, width / paperAspectRatio, step, overhang, drop, actions)
     }
 
     static func sheetScale(depth: Int) -> CGFloat {
