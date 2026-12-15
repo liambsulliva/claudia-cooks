@@ -161,7 +161,11 @@ struct FrameworkDetailView: View {
 
                 previewPanel
 
-                MiseEnPlaceDock(framework: activeFramework, viewModel: viewModel)
+                MiseEnPlaceDock(
+                    framework: activeFramework,
+                    viewModel: viewModel,
+                    heightLimit: FrameworkBuildScreenLayout.dockHeightLimit(editorHeight: editor.size.height)
+                )
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
                 .zIndex(2)
@@ -193,8 +197,9 @@ struct FrameworkDetailView: View {
                 sessionMarkdown: viewModel.recipeMarkdown
             ),
             selectedSheetID: session.activeSheetID,
-            isGenerating: session.selectedRecipe == nil && viewModel.isGenerating,
-            hasStaleSelections: viewModel.promptError == nil && viewModel.hasStaleSelections,
+            isGenerating: (session.selectedRecipe == nil && viewModel.isGenerating) || viewModel.activeEditPrompt != nil,
+            hasStaleSelections: viewModel.promptError == nil && viewModel.hasStaleSelections
+                && !viewModel.isEditSessionActive,
             promptError: viewModel.promptError,
             pendingDiff: viewModel.promptError == nil ? viewModel.pendingRecipeEdit : nil,
             onMarkdownChange: { recipeID, markdown in
@@ -206,14 +211,9 @@ struct FrameworkDetailView: View {
             onDenyPendingChange: { changeID in
                 viewModel.denyPendingRecipeEditChange(changeID)
             },
-            onPendingDiffMarkdownChange: { update in
-                viewModel.updateRecipeDuringPendingEdit(update)
-            },
+            isReviewEnabled: viewModel.canReviewPendingRecipeEdit,
             recipeEditUndoManager: viewModel.recipeEditUndoManagerForPreview,
             recipeEditReviewUndoRevision: viewModel.recipeEditReviewUndoRevision,
-            onAcceptAllPendingChanges: {
-                viewModel.acceptAllPendingRecipeEditChanges()
-            },
             onResetStaleSelections: {
                 viewModel.resetSelectionsToGeneratedRecipe()
             }

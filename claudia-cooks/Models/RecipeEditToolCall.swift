@@ -11,7 +11,6 @@ struct RecipeEditPatchResult: Equatable, Sendable {
 }
 
 struct RecipeEditAppliedChange: Equatable, Sendable {
-    var id = UUID()
     var section: RecipeEditSection
     var index: Int?
     var before: String?
@@ -397,39 +396,6 @@ enum RecipeEditToolCallApplier {
         let entry: GeneratedIngredient?
     }
 
-    static func apply(
-        _ change: RecipeEditAppliedChange,
-        to recipe: GeneratedRecipe
-    ) -> GeneratedRecipe {
-        var editedRecipe = recipe
-
-        switch change.section {
-        case .title:
-            if let after = change.after {
-                editedRecipe.title = after
-            }
-        case .summary:
-            if let after = change.after {
-                editedRecipe.summary = after
-            }
-        case .ingredients:
-            applyIngredientChange(change, to: &editedRecipe)
-        case .steps:
-            apply(change, to: &editedRecipe.steps)
-        case .tips:
-            apply(change, to: &editedRecipe.tips)
-        case .macros:
-            if let updatedMacros = change.macros {
-                editedRecipe.macros = updatedMacros
-            } else if let after = change.after,
-                      let parsedMacros = RecipeLineFormatParser.parseMacrosLine(after) {
-                editedRecipe.macros = parsedMacros
-            }
-        }
-
-        return editedRecipe
-    }
-
     //* resolves all list ops against the pre-patch snapshot and builds each list in one pass
     static func apply(
         _ toolCalls: [RecipeEditToolCall],
@@ -508,39 +474,6 @@ enum RecipeEditToolCallApplier {
         }
 
         return RecipeEditPatchResult(recipe: editedRecipe, changes: changes)
-    }
-
-    private static func applyIngredientChange(
-        _ change: RecipeEditAppliedChange,
-        to recipe: inout GeneratedRecipe
-    ) {
-        if recipe.ingredientEntries.isEmpty, !recipe.ingredients.isEmpty {
-            recipe.syncEntriesFromIngredients()
-        }
-
-        var entries = recipe.ingredientEntries
-        let displayLines = entries.map(\.displayLine)
-
-        switch (change.before, change.after) {
-        case (.none, .some(let newValue)):
-            let entry = change.ingredientEntry ?? GeneratedIngredient.fromIngredientLine(newValue)
-            let insertAt = min(max(change.index ?? entries.count, 0), entries.count)
-            entries.insert(entry, at: insertAt)
-        case (.some(let oldValue), .some(let newValue)):
-            guard let index = resolvedChangeIndex(index: change.index, matching: oldValue, in: displayLines) else {
-                return
-            }
-            entries[index] = change.ingredientEntry ?? GeneratedIngredient.fromIngredientLine(newValue)
-        case (.some(let oldValue), .none):
-            guard let index = resolvedChangeIndex(index: change.index, matching: oldValue, in: displayLines) else {
-                return
-            }
-            entries.remove(at: index)
-        case (.none, .none):
-            return
-        }
-
-        recipe.applyStructuredIngredientEntries(entries)
     }
 
     private static func applySnapshotIngredientEdits(
@@ -810,28 +743,6 @@ enum RecipeEditToolCallApplier {
         )
     }
 
-    private static func apply(
-        _ change: RecipeEditAppliedChange,
-        to values: inout [String]
-    ) {
-        switch (change.before, change.after) {
-        case (.none, .some(let newValue)):
-            values.insert(newValue, at: min(max(change.index ?? values.count, 0), values.count))
-        case (.some(let oldValue), .some(let newValue)):
-            guard let index = resolvedChangeIndex(index: change.index, matching: oldValue, in: values) else {
-                return
-            }
-            values[index] = newValue
-        case (.some(let oldValue), .none):
-            guard let index = resolvedChangeIndex(index: change.index, matching: oldValue, in: values) else {
-                return
-            }
-            values.remove(at: index)
-        case (.none, .none):
-            return
-        }
-    }
-
     private static func applyTextEdit(
         section: RecipeEditSection,
         currentValue: inout String,
@@ -878,27 +789,6 @@ enum RecipeEditToolCallApplier {
             if values.indices.contains(zeroBasedIndex) {
                 return zeroBasedIndex
             }
-        }
-
-        return nil
-    }
-
-    private static func resolvedChangeIndex(
-        index: Int?,
-        matching oldValue: String,
-        in values: [String]
-    ) -> Int? {
-        if let index, values.indices.contains(index),
-           normalizedRecipeText(values[index]) == normalizedRecipeText(oldValue) {
-            return index
-        }
-
-        if let matchingIndex = values.firstIndex(where: { normalizedRecipeText($0) == normalizedRecipeText(oldValue) }) {
-            return matchingIndex
-        }
-
-        if let index, values.indices.contains(index) {
-            return index
         }
 
         return nil

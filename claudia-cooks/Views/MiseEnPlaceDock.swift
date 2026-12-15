@@ -9,12 +9,13 @@ import SwiftUI
 struct MiseEnPlaceDock: View {
     let framework: RecipeFramework
     @Bindable var viewModel: RecipeBuilderViewModel
+    var heightLimit: CGFloat = .infinity
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let models = MLXModelSettingsViewModel.shared
     @State private var draftPrompt = ""
-    @State private var draftEditPrompt = ""
+    @State private var baseHeight: CGFloat = 108
     @State private var isModelMenuHovered = false
     @FocusState private var isPromptFocused: Bool
 
@@ -26,6 +27,12 @@ struct MiseEnPlaceDock: View {
         let isModelMenuDisabled = viewModel.isGenerating || models.isBusy || models.modelItems.isEmpty
         let showsModelMenuHover = isModelMenuHovered && !isModelMenuDisabled
         let modelMenuShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let queuedPrompts = viewModel.editQueue.items
+        let queueHeight = FrameworkBuildScreenLayout.queueHeight(
+            rows: queuedPrompts.count,
+            dockHeight: baseHeight,
+            limit: heightLimit
+        )
 
         PromptDockLayout(hasTags: !ingredients.isEmpty) {
             if !ingredients.isEmpty {
@@ -43,8 +50,7 @@ struct MiseEnPlaceDock: View {
                 .contentShape(Rectangle())
                 .focused($isPromptFocused)
                 .simultaneousGesture(TapGesture().onEnded { isPromptFocused = true })
-                .pointerStyle(viewModel.isGenerating ? .default : .horizontalText)
-                .disabled(viewModel.isGenerating)
+                .pointerStyle(.horizontalText)
                 .onKeyPress(.return, phases: .down) { _ in
                     submitPrompt()
                     return .handled
@@ -86,44 +92,27 @@ struct MiseEnPlaceDock: View {
                 .accessibilityValue(models.selectedModelName)
                 .help(models.selectedModelName)
 
-                if viewModel.isGenerating {
-                    Button(action: stopGeneration) {
-                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                            .fill(.white)
-                            .frame(width: 8, height: 8)
-                            .frame(width: 32, height: 32)
-                            .background(Color(red: 0.824, green: 0.29, blue: 0.294), in: Circle())
-                            .contentShape(Circle())
+                HStack(spacing: 6) {
+                    primaryButton
+                    if viewModel.hasPendingRecipeEdit {
+                        rejectAllButton
                     }
-                    .buttonStyle(.plain)
-                    .clickablePointer()
-                    .keyboardShortcut(".", modifiers: .command)
-                    .accessibilityLabel("Stop")
-                    .help("Stop (⌘.)")
-                } else {
-                    Button(action: submitPrompt) {
-                        Image(systemName: "arrow.up")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 32, height: 32)
-                            .background(framework.accentColor, in: Circle())
-                            .opacity(canSubmitPrompt ? 1 : 0.45)
-                    }
-                    .buttonStyle(.plain)
-                    .clickablePointer()
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(!canSubmitPrompt)
-                    .accessibilityLabel(promptButtonTitle)
-                    .help("\(promptButtonTitle) (⌘↩)")
                 }
             }
         }
         .padding(10)
         .background {
-            dockShape.fill((colorScheme == .dark
-                ? Color(red: 0.16, green: 0.155, blue: 0.15)
-                : Color(red: 0.99, green: 0.97, blue: 0.92)).opacity(0.97))
+            dockShape.fill(Self.fill(for: colorScheme))
                 .onTapGesture { isPromptFocused = true }
+        }
+        .background {
+            if viewModel.isGenerating, primaryAction != .stop {
+                Button("Stop") { viewModel.stopGeneration() }
+                    .keyboardShortcut(".", modifiers: .command)
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .keepsTextFocus()
         .task { await models.refreshAvailability() }
@@ -147,7 +136,44 @@ struct MiseEnPlaceDock: View {
                 }
                 .allowsHitTesting(false)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { baseHeight = $0 }
+        .padding(.top, queueHeight)
+        .overlay(alignment: .top) {
+            if !queuedPrompts.isEmpty {
+                PromptQueueStack(
+                    prompts: queuedPrompts,
+                    fill: Self.fill(for: colorScheme),
+                    onEdit: { id in
+                        viewModel.editQueuedEditPrompt(id)
+                        isPromptFocused = true
+                    },
+                    onRemove: viewModel.removeQueuedEditPrompt
+                )
+                .frame(height: queueHeight)
+                .padding(.horizontal, 16)
+                .transition(.opacity)
+            }
+        }
+        .keepsTextFocus()
+        .overlay(alignment: .top) {
+            if viewModel.showsNoChangesNotice {
+                Text("No changes")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .frame(height: 28)
+                    .background(Self.fill(for: colorScheme), in: Capsule())
+                    .overlay {
+                        Capsule().strokeBorder(Color.primary.opacity(0.17), lineWidth: 1)
+                    }
+                    .offset(y: -36)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+        }
         .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.16), value: ingredients)
+        .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.16), value: queuedPrompts.map(\.id))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: viewModel.showsNoChangesNotice)
         .keyframeAnimator(initialValue: CGFloat(1), trigger: viewModel.rejectedTag) { content, stretch in
             content.scaleEffect(x: shouldReduceMotion ? 1 : stretch, y: 1, anchor: .bottom)
         } keyframes: { _ in
@@ -169,12 +195,107 @@ struct MiseEnPlaceDock: View {
                 draftPrompt = String(newValue.prefix(RecipeSelections.maxGenerationPromptLength))
             }
         }
-        .onChange(of: draftEditPrompt) { _, newValue in
+        .onChange(of: viewModel.editPromptDraft) { _, newValue in
             viewModel.promptError = nil
             if newValue.count > RecipeSelections.maxEditPromptLength {
-                draftEditPrompt = String(newValue.prefix(RecipeSelections.maxEditPromptLength))
+                viewModel.editPromptDraft = String(newValue.prefix(RecipeSelections.maxEditPromptLength))
             }
         }
+    }
+
+    static func fill(for colorScheme: ColorScheme) -> Color {
+        (colorScheme == .dark
+            ? Color(red: 0.16, green: 0.155, blue: 0.15)
+            : Color(red: 0.99, green: 0.97, blue: 0.92)).opacity(0.97)
+    }
+
+    private enum PrimaryAction {
+        case send
+        case stop
+        case acceptAll
+    }
+
+    private var primaryAction: PrimaryAction {
+        if hasEditText {
+            return .send
+        }
+        if viewModel.isGenerating {
+            return .stop
+        }
+        return viewModel.hasPendingRecipeEdit ? .acceptAll : .send
+    }
+
+    private var hasEditText: Bool {
+        viewModel.acceptsEditPrompts
+            && !viewModel.editPromptDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    @ViewBuilder
+    private var primaryButton: some View {
+        switch primaryAction {
+        case .stop:
+            Button(action: { viewModel.stopGeneration() }) {
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    .fill(.white)
+                    .frame(width: 8, height: 8)
+                    .frame(width: 32, height: 32)
+                    .background(Color(red: 0.824, green: 0.29, blue: 0.294), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .clickablePointer()
+            .keyboardShortcut(".", modifiers: .command)
+            .accessibilityLabel("Stop")
+            .help("Stop (⌘.)")
+        case .acceptAll:
+            Button(action: viewModel.acceptAllPendingRecipeEditChanges) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(framework.accentColor, in: Circle())
+                    .opacity(viewModel.canReviewPendingRecipeEdit ? 1 : 0.45)
+            }
+            .buttonStyle(.plain)
+            .clickablePointer()
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(!viewModel.canReviewPendingRecipeEdit)
+            .accessibilityLabel("Accept All Changes")
+            .help("Accept All Changes (⌘↩)")
+        case .send:
+            Button(action: submitPrompt) {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .background(framework.accentColor, in: Circle())
+                    .opacity(canSubmitPrompt ? 1 : 0.45)
+            }
+            .buttonStyle(.plain)
+            .clickablePointer()
+            .keyboardShortcut(.return, modifiers: .command)
+            .disabled(!canSubmitPrompt)
+            .accessibilityLabel(promptButtonTitle)
+            .help("\(promptButtonTitle) (⌘↩)")
+        }
+    }
+
+    private var rejectAllButton: some View {
+        Button(action: viewModel.rejectAllPendingRecipeEditChanges) {
+            Image(systemName: "xmark")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(.primary.opacity(0.7))
+                .frame(width: 32, height: 32)
+                .background(Color.primary.opacity(0.1), in: Circle())
+                .contentShape(Circle())
+                .opacity(viewModel.canReviewPendingRecipeEdit ? 1 : 0.45)
+        }
+        .buttonStyle(.plain)
+        .clickablePointer()
+        .keyboardShortcut(.delete, modifiers: .command)
+        .disabled(!viewModel.canReviewPendingRecipeEdit)
+        .accessibilityLabel("Reject All Changes")
+        .help("Reject All Changes (⌘⌫)")
     }
 
     private func ingredientTags(_ ingredients: [ActiveIngredientItem]) -> some View {
@@ -216,12 +337,12 @@ struct MiseEnPlaceDock: View {
     }
 
     private var isEditingGeneratedRecipe: Bool {
-        viewModel.canEditGeneratedRecipe && !viewModel.hasStaleSelections
+        viewModel.acceptsEditPrompts
     }
 
     private var promptButtonTitle: String {
         if isEditingGeneratedRecipe {
-            return "Apply Edit"
+            return viewModel.isGenerating ? "Queue Edit" : "Apply Edit"
         }
         return viewModel.hasStaleSelections ? "Regenerate" : "Generate"
     }
@@ -236,29 +357,19 @@ struct MiseEnPlaceDock: View {
 
     private var promptBinding: Binding<String> {
         if isEditingGeneratedRecipe {
-            return $draftEditPrompt
+            return $viewModel.editPromptDraft
         }
 
         return $draftPrompt
     }
 
     private var canSubmitPrompt: Bool {
-        guard !viewModel.isGenerating else {
-            return false
-        }
-
         if isEditingGeneratedRecipe {
-            return !draftEditPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            return hasEditText && viewModel.canSendEditPrompt
         }
 
         return !draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || viewModel.selections.hasGenerationInput
-    }
-
-    private func stopGeneration() {
-        if let editPrompt = viewModel.stopGeneration() {
-            draftEditPrompt = editPrompt
-        }
     }
 
     private func submitPrompt() {
@@ -267,8 +378,7 @@ struct MiseEnPlaceDock: View {
         }
 
         if isEditingGeneratedRecipe {
-            viewModel.submitRecipeEditPrompt(draftEditPrompt)
-            if viewModel.promptError == nil { draftEditPrompt = "" }
+            viewModel.submitEditPromptDraft()
             return
         }
 

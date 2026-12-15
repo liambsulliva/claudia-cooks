@@ -22,10 +22,9 @@ struct StackedPaperPreview: View {
     var onMarkdownChange: ((UUID, String) -> Void)?
     var onAcceptPendingChange: ((UUID) -> Void)?
     var onDenyPendingChange: ((UUID) -> Void)?
-    var onPendingDiffMarkdownChange: ((PendingDiffMarkdownUpdate) -> Void)?
+    var isReviewEnabled: Bool = true
     var recipeEditUndoManager: UndoManager?
     var recipeEditReviewUndoRevision: Int = 0
-    var onAcceptAllPendingChanges: (() -> Void)?
     var onResetStaleSelections: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -44,7 +43,7 @@ struct StackedPaperPreview: View {
             let layout = FrameworkBuildScreenLayout.paper(
                 size: geometry.size,
                 depth: max(orderedSheets.count - 1, 0),
-                hasActions: pendingDiff?.hasChanges == true || (hasStaleSelections && !isGenerating)
+                hasActions: hasStaleSelections && !isGenerating
             )
 
             ZStack(alignment: .bottomTrailing) {
@@ -88,12 +87,7 @@ struct StackedPaperPreview: View {
                         .zIndex(Double(orderedSheets.count) + 1)
                 }
 
-                if pendingDiff?.hasChanges == true {
-                    acceptAllChangesButton
-                        .frame(width: layout.width, height: layout.height, alignment: .topLeading)
-                        .offset(y: -40)
-                        .zIndex(Double(orderedSheets.count) + 2)
-                } else if hasStaleSelections, !isGenerating {
+                if hasStaleSelections, !isGenerating {
                     resetSelectionsButton
                         .frame(width: layout.width, height: layout.height, alignment: .topLeading)
                         .offset(y: -40)
@@ -138,12 +132,10 @@ struct StackedPaperPreview: View {
                     markdown: markdown,
                     framework: sheet.framework,
                     pendingDiff: isActive ? pendingDiff : nil,
-                    isInteractive: isActive && !isGenerating,
+                    isInteractive: isActive && !isGenerating && pendingDiff == nil,
+                    isReviewEnabled: isReviewEnabled,
                     onMarkdownChange: isActive && !isGenerating && pendingDiff == nil ? { updatedMarkdown in
                         onMarkdownChange?(sheet.id, updatedMarkdown)
-                    } : nil,
-                    onPendingDiffMarkdownChange: isActive && !isGenerating && pendingDiff != nil ? { update in
-                        onPendingDiffMarkdownChange?(update)
                     } : nil,
                     onAcceptPendingChange: isActive ? { changeID in
                         onAcceptPendingChange?(changeID)
@@ -159,10 +151,8 @@ struct StackedPaperPreview: View {
                     markdown: "",
                     framework: sheet.framework,
                     pendingDiff: pendingDiff,
-                    isInteractive: !isGenerating,
-                    onPendingDiffMarkdownChange: !isGenerating ? { update in
-                        onPendingDiffMarkdownChange?(update)
-                    } : nil,
+                    isInteractive: false,
+                    isReviewEnabled: isReviewEnabled,
                     onAcceptPendingChange: { changeID in
                         onAcceptPendingChange?(changeID)
                     },
@@ -225,17 +215,6 @@ struct StackedPaperPreview: View {
         .buttonStyle(GhostButtonStyle())
         .help("Reset selections")
         .accessibilityLabel("Reset selections")
-    }
-
-    private var acceptAllChangesButton: some View {
-        Button(action: { onAcceptAllPendingChanges?() }) {
-            Label("Accept All Changes", systemImage: "checkmark.circle.fill")
-                .font(.caption.weight(.semibold))
-        }
-        .buttonStyle(.glassProminent)
-        .clickablePointer()
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
     }
 
     private var stackAnimationKey: String {

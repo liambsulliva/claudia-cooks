@@ -120,7 +120,7 @@ for explicit in [true, false] {
     // stopping an edit hands its prompt back and leaves no pending change
     model.submitRecipeEditPrompt("rename it")
     await until("edit") { service.requests.count == 5 && model.isGenerating }
-    precondition(model.stopGeneration() == "rename it" && model.canEditGeneratedRecipe)
+    precondition(model.stopGeneration() == "rename it" && model.acceptsEditPrompts && model.editPromptDraft == "rename it")
     service.requests[4].finish.resume(returning: recipe("Late"))
     await settle()
     precondition(model.pendingRecipeEdit == nil && model.recipeMarkdown == second)
