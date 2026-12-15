@@ -25,7 +25,7 @@ struct RightClickGesture: NSGestureRecognizerRepresentable {
 enum IngredientVariantMenuMetrics {
     static let width: CGFloat = 160
     static let gap: CGFloat = 2
-    static let verticalPadding: CGFloat = 4
+    static let verticalPadding: CGFloat = 3
     static let rowHeight: CGFloat = 26
 
     static func estimatedFrame(anchoredTo chipFrame: CGRect, variantCount: Int) -> CGRect {
@@ -151,7 +151,6 @@ struct IngredientVariantMenuHost: ViewModifier {
                             isSelected: selection.isVariantSelected(variant),
                             usesStrongHighlight: presentation.isHoldSelecting
                         )
-                        .frame(height: IngredientVariantMenuMetrics.rowHeight)
                         .onHover { isHovering in
                             if isHovering {
                                 hoveredVariant = variant
@@ -249,10 +248,12 @@ struct IngredientVariantMenuHost: ViewModifier {
                     .foregroundStyle(category.accentColor)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 12)
+        .frame(height: IngredientVariantMenuMetrics.rowHeight)
+        .contentShape(Rectangle())
         .background {
             if isEmphasized {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(
                         category.accentColor.opacity(
                             isPointerHighlighted && usesStrongHighlight ? 0.28 : 0.20
