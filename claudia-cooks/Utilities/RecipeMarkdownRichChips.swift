@@ -1,0 +1,402 @@
+//
+//  RecipeMarkdownRichChips.swift
+//  claudia-cooks
+//
+
+import Foundation
+
+//* wraps the times, temperatures and amounts in a recipe's rendered paragraphs and lists in styled spans
+enum RecipeMarkdownRichChips {
+    static func annotate(_ html: String) -> String {
+        let source = Array(html.utf8)
+        var output: [UInt8] = []
+        output.reserveCapacity(source.count + source.count / 4)
+        var copied = 0
+        var cursor = 0
+        var textStart = 0
+        var open: [Element] = []
+        var run = TextRun()
+
+        func flushRun() {
+            for chip in run.chips() {
+                output += source[copied..<chip.start]
+                let kind = chip.kind.rawValue
+                output += "<span class=\"rich-chip rich-chip--\(kind)\" data-chip-kind=\"\(kind)\">".utf8
+                output += source[chip.start..<chip.end]
+                output += "</span>".utf8
+                copied = chip.end
+            }
+            run = TextRun()
+        }
+
+        func collectText(upTo end: Int) {
+            if textStart < end, let element = open.last, element.isProse, !element.isSkipped {
+                run.append(source[textStart..<end], at: textStart)
+            }
+        }
+
+        while cursor < source.count {
+            guard source[cursor] == UInt8(ascii: "<"), let markup = markup(in: source, at: cursor) else {
+                cursor += 1
+                continue
+            }
+
+            collectText(upTo: cursor)
+            cursor = markup.end
+            if let tag = markup.tag {
+                if tag.isClosing {
+                    if !inlineTags.contains(tag.name) || open.last?.isSkipped == true { flushRun() }
+                    if let index = open.lastIndex(where: { $0.name == tag.name }) {
+                        open.removeSubrange(index...)
+                    }
+                } else {
+                    let isSkipped = open.last?.isSkipped == true || tag.isSkipped
+                    if !inlineTags.contains(tag.name) || isSkipped { flushRun() }
+                    if !tag.isSelfClosing, !voidTags.contains(tag.name) {
+                        let isProse = open.last?.isProse == true || ["p", "li"].contains(tag.name)
+                        open.append(Element(name: tag.name, isProse: isProse, isSkipped: isSkipped))
+                        if rawTextTags.contains(tag.name) {
+                            cursor = endOfRawText(tag.name, in: source, from: cursor)
+                        }
+                    }
+                }
+            }
+            textStart = cursor
+        }
+
+        collectText(upTo: source.count)
+        flushRun()
+        output += source[copied...]
+        return String(decoding: output, as: UTF8.self)
+    }
+
+    // MARK: - Markup
+
+    private static let inlineTags: Set<String> = [
+        "a", "abbr", "b", "code", "del", "em", "i", "ins", "mark", "q", "s", "small", "span", "strong", "sub", "sup", "u"
+    ]
+    private static let voidTags: Set<String> = ["br", "col", "hr", "img", "input", "link", "meta", "source", "wbr"]
+    private static let rawTextTags: Set<String> = ["script", "style", "textarea"]
+    private static let skippedTags: Set<String> = [
+        "h1", "h2", "h3", "h4", "h5", "h6", "script", "style", "textarea", "button", "figure", "svg"
+    ]
+    private static let skippedClasses: Set<String> = [
+        "scene", "macro-chart", "framework-label", "diff-marker", "diff-actions", "rich-chip"
+    ]
+
+    private struct Element {
+        var name: String
+        var isProse: Bool
+        var isSkipped: Bool
+    }
+
+    private struct Tag {
+        var name: String
+        var isClosing: Bool
+        var isSelfClosing = false
+        var isSkipped = false
+    }
+
+    //* reads the tag or comment at a "<", or returns nil when the "<" is plain text or is never closed
+    private static func markup(in source: [UInt8], at start: Int) -> (tag: Tag?, end: Int)? {
+        var index = start + 1
+        guard index < source.count else { return nil }
+
+        if source[index...].starts(with: "!--".utf8) {
+            index += 3
+            while index < source.count, !source[index...].starts(with: "-->".utf8) { index += 1 }
+            return (nil, min(index + 3, source.count))
+        }
+        if source[index] == UInt8(ascii: "!") || source[index] == UInt8(ascii: "?") {
+            return source[index...].firstIndex(of: UInt8(ascii: ">")).map { (nil, $0 + 1) }
+        }
+
+        let isClosing = source[index] == UInt8(ascii: "/")
+        if isClosing { index += 1 }
+        guard index < source.count, isLetter(source[index]) else { return nil }
+
+        let name = word(in: source, from: &index)
+        var tag = Tag(name: name, isClosing: isClosing, isSkipped: skippedTags.contains(name))
+        while index < source.count {
+            let byte = source[index]
+            if byte == UInt8(ascii: ">") { return (tag, index + 1) }
+            if isSpace(byte) || byte == UInt8(ascii: "/") || byte == UInt8(ascii: "=") {
+                tag.isSelfClosing = byte == UInt8(ascii: "/")
+                index += 1
+                continue
+            }
+
+            tag.isSelfClosing = false
+            let attribute = word(in: source, from: &index)
+            guard let value = attributeValue(in: source, from: &index) else { return nil }
+            if attribute == "data-diff" || attribute == "data-change-id" {
+                tag.isSkipped = true
+            } else if attribute == "class" {
+                let classes = value.split(whereSeparator: isSpace).map { String(decoding: $0, as: UTF8.self) }
+                tag.isSkipped = tag.isSkipped || !skippedClasses.isDisjoint(with: classes)
+            }
+        }
+        return nil
+    }
+
+    private static func word(in source: [UInt8], from index: inout Int) -> String {
+        let start = index
+        index += 1
+        while index < source.count, !isSpace(source[index]), !"=/>".utf8.contains(source[index]) { index += 1 }
+        return String(decoding: source[start..<index], as: UTF8.self).lowercased()
+    }
+
+    //* returns an empty value for a bare attribute, and nil when a quote is never closed
+    private static func attributeValue(in source: [UInt8], from index: inout Int) -> ArraySlice<UInt8>? {
+        var next = index
+        while next < source.count, isSpace(source[next]) { next += 1 }
+        guard next < source.count, source[next] == UInt8(ascii: "=") else { return [] }
+        next += 1
+        while next < source.count, isSpace(source[next]) { next += 1 }
+        guard next < source.count else { return nil }
+
+        let quote = source[next]
+        if quote == UInt8(ascii: "\"") || quote == UInt8(ascii: "'") {
+            guard let end = source[(next + 1)...].firstIndex(of: quote) else { return nil }
+            index = end + 1
+            return source[(next + 1)..<end]
+        }
+        let end = source[next...].firstIndex { isSpace($0) || $0 == UInt8(ascii: ">") } ?? source.count
+        index = end
+        return source[next..<end]
+    }
+
+    private static func endOfRawText(_ name: String, in source: [UInt8], from start: Int) -> Int {
+        let closing = Array("</\(name)".utf8)
+        var index = start
+        while index + closing.count <= source.count {
+            if source[index] == closing[0],
+               zip(source[index...], closing).allSatisfy({ $0 == $1 || isLetter($0) && $0 | 0x20 == $1 }) {
+                return index
+            }
+            index += 1
+        }
+        return source.count
+    }
+
+    private static func isLetter(_ byte: UInt8) -> Bool {
+        (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte | 0x20)
+    }
+
+    private nonisolated static func isSpace(_ byte: UInt8) -> Bool {
+        byte == 0x20 || (0x09...0x0D).contains(byte)
+    }
+
+    // MARK: - Text
+
+    private enum Kind: String {
+        case time, temp, measure
+    }
+
+    //* one block's text with entities decoded, and the source bytes each UTF-16 unit came from
+    private struct TextRun {
+        var units: [UInt16] = []
+        var starts: [Int] = []
+        var ends: [Int] = []
+
+        mutating func append(_ bytes: ArraySlice<UInt8>, at offset: Int) {
+            let scalars = Array(String(decoding: bytes, as: UTF8.self).unicodeScalars)
+            var start = offset
+            var index = 0
+            while index < scalars.count {
+                var scalar = scalars[index]
+                var length = 1
+                if scalar == "&", let entity = RecipeMarkdownRichChips.entity(in: scalars[index...]) {
+                    scalar = entity.scalar
+                    length = entity.length
+                }
+                let end = start + scalars[index..<(index + length)].reduce(0) { $0 + UTF8.width($1) }
+                for unit in UTF16.encode(scalar)! {
+                    units.append(unit)
+                    starts.append(start)
+                    ends.append(end)
+                }
+                start = end
+                index += length
+            }
+        }
+
+        func chips() -> [(kind: Kind, start: Int, end: Int)] {
+            guard let pattern = RecipeMarkdownRichChips.pattern, !units.isEmpty else { return [] }
+            let text = String(decoding: units, as: UTF16.self)
+            return pattern.matches(in: text, range: NSRange(location: 0, length: units.count)).compactMap { match in
+                let first = match.range.location
+                let last = first + match.range.length - 1
+                // a gap in the source is a tag, which a span can't cross
+                guard (first..<last).allSatisfy({ ends[$0] == starts[$0 + 1] }) else { return nil }
+                let kind: Kind = match.range(withName: "temp").location != NSNotFound ? .temp
+                    : match.range(withName: "time").location != NSNotFound ? .time : .measure
+                return (kind, starts[first], ends[last])
+            }
+        }
+    }
+
+    private static let entities: [String: Unicode.Scalar] = [
+        "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{A0}", "thinsp": "\u{2009}",
+        "deg": "°", "ordm": "º", "ndash": "–", "mdash": "—", "minus": "−", "times": "×", "frasl": "⁄",
+        "frac12": "½", "half": "½", "frac14": "¼", "frac34": "¾", "frac13": "⅓", "frac23": "⅔",
+        "frac18": "⅛", "frac38": "⅜", "frac58": "⅝", "frac78": "⅞"
+    ]
+
+    private static func entity(in text: ArraySlice<Unicode.Scalar>) -> (scalar: Unicode.Scalar, length: Int)? {
+        guard let end = text.prefix(12).firstIndex(of: ";") else { return nil }
+        let name = String(String.UnicodeScalarView(text[(text.startIndex + 1)..<end]))
+        let scalar: Unicode.Scalar?
+        if name.lowercased().hasPrefix("#x") {
+            scalar = UInt32(name.dropFirst(2), radix: 16).flatMap(Unicode.Scalar.init)
+        } else if name.hasPrefix("#") {
+            scalar = UInt32(name.dropFirst()).flatMap(Unicode.Scalar.init)
+        } else {
+            scalar = entities[name]
+        }
+        return scalar.map { ($0, end - text.startIndex + 1) }
+    }
+
+    // MARK: - Patterns
+
+    private static let pattern: NSRegularExpression? = {
+        let vulgar = "[½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚]"
+        let fraction = #"\d{1,2}[/⁄]\d{1,2}"#
+        let number = #"(?:\d+(?:\s+and)?\s+\#(fraction)|\#(fraction)|(?:\d+\s?)?\#(vulgar)"#
+            + #"|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)"#
+        let to = #"(?:\s*[-‐‑–—]\s*|\s+(?:to|or)\s+)"#
+        let amount = "\(number)(?:\(to)\(number))?"
+        let gap = #"(?:[-‐‑]|\s*)"#
+
+        // the same guard as RecipeUnitConverter, so without a degree mark C needs three digits and F needs two
+        let mark = #"\s*(?:°|º|˚|degrees?|deg\.?)\s*"#
+        let scale = "(?:Fahrenheit|fahrenheit|Celsius|celsius|[FfCc])"
+        let fahrenheit = #"\s*(?:Fahrenheit|fahrenheit|F)"#
+        let celsius = #"\s*C"#
+        let temperature = #"(?:(?<![^\s(])[-−])?(?:"#
+            + [
+                #"\d{1,3}(?:(?:\#(mark)\#(scale)?|\s*[℉℃])?\#(to)\d{1,3})?(?:\#(mark)\#(scale)|\s*[℉℃])"#,
+                #"\d{2,3}(?:(?:\#(fahrenheit))?\#(to)\d{2,3})?\#(fahrenheit)"#,
+                #"\d{2,3}(?:\#(to)\d{2,3})?\s*[Cc]elsius"#,
+                #"\d{3}(?:(?:\#(celsius))?\#(to)\d{3})?\#(celsius)"#
+            ].joined(separator: "|") + ")"
+
+        let hours = "(?:hours?|hrs?)"
+        let minutes = "(?:minutes?|mins?)"
+        let seconds = "(?:seconds?|secs?)"
+        let and = #"(?:\s*,)?\s*(?:and\s+)?"#
+        let time = "(?i:"
+            + [
+                "\(amount)\(gap)\(hours)\(and)\(number)\(gap)\(minutes)",
+                "\(amount)\(gap)\(minutes)\(and)\(number)\(gap)\(seconds)",
+                "\(amount)\(gap)(?:\(hours)|\(minutes)|\(seconds)|days?|weeks?|months?)"
+            ].joined(separator: "|") + ")"
+
+        let ounces = "(?:oz|ounces?)"
+        let pounds = "(?:lbs?|pounds?)"
+        let units = [
+            "g", "grams?", "mg", "kg", "kilos?", "kilograms?", ounces, pounds,
+            "ml", "cl", "dl", "l", "(?:milli|centi|deci)?lit(?:er|re)s?",
+            "tsps?", "teaspoons?", "tbsps?", "tbs", "tablespoons?", #"(?:fl\.?|fluid)\s*"# + ounces,
+            "cups?", "pt", "pints?", "qts?", "quarts?", "gal", "gallons?",
+            "mm", "cm", "(?:milli|centi)met(?:er|re)s?", "inch(?:es)?", "(?<=[-‐‑])in",
+            "cloves?", "cans?", "tins?", "jars?", "bottles?", "packages?", "packets?", "pkgs?", "bags?", "box(?:es)?",
+            "bunch(?:es)?", "heads?", "stalks?", "ribs?", "sprigs?", "stems?", "lea(?:f|ves)", "ears?", "knobs?",
+            "sticks?", "slices?", "strips?", "pieces?", "sheets?", "wedges?", "fillets?",
+            "pinch(?:es)?", "dash(?:es)?", "drops?", "splash(?:es)?", "handfuls?", "scoops?"
+        ].joined(separator: "|")
+        let measure = "(?i:"
+            + [
+                #"\#(number)(?:\s*[x×]\s*\#(number)){1,2}\#(gap)(?:\#(units))"#,
+                #"\#(amount)\#(gap)\#(pounds)\#(and)\#(number)\#(gap)\#(ounces)"#,
+                "\(amount)\(gap)(?:\(units))",
+                // a lone c is a cup only after a small amount, since 40 C could be either
+                #"(?:\d\s+\#(fraction)|\#(fraction)|(?:\d\s?)?\#(vulgar)|\d(?:\.\d+)?)(?:\#(to)\d)?\s?c"#
+            ].joined(separator: "|") + ")"
+
+        return try? NSRegularExpression(
+            pattern: #"(?<![\p{L}\p{N}_])(?<!\d[.,/⁄])"#
+                + "(?:(?<temp>\(temperature))|(?<time>\(time))|(?<measure>\(measure)))"
+                + #"(?![\p{L}\p{N}_])"#
+        )
+    }()
+
+    // MARK: - Style
+
+    static let stylesheet: String = """
+        .rich-chip {
+            position: relative;
+            display: inline-block;
+            max-width: 100%;
+            padding: 0 .42em 0 .34em;
+            border: 1px solid color-mix(in srgb, var(--chip-color) 24%, transparent);
+            border-radius: .5em;
+            background: color-mix(in srgb, var(--chip-color) 8%, transparent);
+            color: var(--chip-color);
+            font-size: .92em;
+            font-weight: 500;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.28;
+            vertical-align: baseline;
+        }
+        .rich-chip::before {
+            content: "";
+            display: inline-block;
+            width: .86em;
+            height: .86em;
+            margin-right: .28em;
+            vertical-align: -.09em;
+            background: center / contain no-repeat;
+        }
+        /* a page swapped mid-entrance sets a negative --chip-delay to carry on from where it was */
+        .rich-chip.is-entering {
+            animation: rich-chip-enter .22s cubic-bezier(.2, .7, .3, 1) var(--chip-delay, 0s) backwards;
+        }
+        @keyframes rich-chip-enter {
+            from { opacity: 0; transform: scale(.94); }
+        }
+        .rich-chip.is-updating {
+            animation: rich-chip-reveal .3s ease-out var(--chip-delay, 0s) backwards;
+        }
+        .rich-chip.is-updating::after {
+            content: "";
+            position: absolute;
+            inset: .2em .42em .2em 1.48em; /* 1.48em clears the icon */
+            border-radius: .3em;
+            background: linear-gradient(
+                100deg,
+                color-mix(in srgb, var(--chip-color) 20%, transparent) 35%,
+                color-mix(in srgb, var(--chip-color) 6%, transparent) 50%,
+                color-mix(in srgb, var(--chip-color) 20%, transparent) 65%
+            ) 100% 0 / 300% 100%;
+            opacity: 0;
+            pointer-events: none;
+            animation: rich-chip-shimmer .3s ease-out var(--chip-delay, 0s) backwards;
+        }
+        @keyframes rich-chip-reveal {
+            0%, 45% { color: transparent; }
+        }
+        @keyframes rich-chip-shimmer {
+            0% { opacity: 1; background-position: 100% 0; }
+            45% { opacity: 1; }
+            100% { opacity: 0; background-position: 0 0; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .rich-chip:is(.is-entering, .is-updating), .rich-chip.is-updating::after { animation: none; }
+        }
+        \(rule(.time, color: "#2a5598", glyph: #"<circle cx="8" cy="8" r="6.2"/><path d="M8 4.4V8l2.5 1.6"/>"#))
+        \(rule(.temp, color: "#9c3f12", glyph: #"<path d="M6 9.1V3.4a2 2 0 0 1 4 0v5.7a3.4 3.4 0 1 1-4 0Z"/><path d="M8 6.4v5.4"/>"#))
+        \(rule(.measure, color: "#5d4a86", glyph: #"<rect x="1.4" y="4.6" width="13.2" height="6.8" rx="1.4"/><path d="M4.7 4.6v2.8M8 4.6v3.8M11.3 4.6v2.8"/>"#))
+        """
+
+    private static func rule(_ kind: Kind, color: String, glyph: String) -> String {
+        let svg = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="\#(color)" "#
+            + #"stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">\#(glyph)</svg>"#
+        return """
+            .rich-chip--\(kind.rawValue) { --chip-color: \(color); }
+            .rich-chip--\(kind.rawValue)::before {
+                background-image: url("data:image/svg+xml;base64,\(Data(svg.utf8).base64EncodedString())");
+            }
+            """
+    }
+}
