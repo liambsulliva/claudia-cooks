@@ -28,7 +28,6 @@ struct ClaudiasCookingApp: App {
 
         Settings {
             AppSettingsView()
-                .environment(ingredientCatalog)
         }
     }
 }

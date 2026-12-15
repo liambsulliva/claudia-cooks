@@ -58,7 +58,7 @@ private final class WindowSizeDelegate: NSObject, NSWindowDelegate {
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         switch mode {
         case .frameworkPicker:
-            contentFrameSize(for: AppWindowMetrics.pickerSize, in: sender)
+            return contentFrameSize(for: AppWindowMetrics.pickerSize, in: sender)
         case .builder:
             let minimumFrame = contentFrameSize(
                 for: AppWindowMetrics.builderMinimumSize,
@@ -69,7 +69,6 @@ private final class WindowSizeDelegate: NSObject, NSWindowDelegate {
                 height: max(frameSize.height, minimumFrame.height)
             )
         }
-        return frameSize
     }
 
     private func contentFrameSize(for contentSize: CGSize, in window: NSWindow) -> NSSize {
