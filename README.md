@@ -37,6 +37,7 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: framework picker,
 - **Custom models:** MLX-compatible Hugging Face repositories added in Settings
 - **Swift packages:** `TurboFieldfareKit` (in `Packages/`), `MLXLLM`, `MLXLMCommon` (via `mlx-swift-lm`), Hugging Face Hub for downloads
 - **Ingredient icons:** from [Game Icons](https://game-icons.net) by Lorc, Delapouite, Sbed, Caro Asercion, Rihlsul, Skoll, SeregaCthtuf and other contributors, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), resized to a 24 point canvas in `Assets.xcassets/FoodIcons`
+- **Interface icons:** the Bold style of [Solar](https://github.com/480-Design/Solar-Icon-Set) by 480 Design, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `Assets.xcassets/SolarIcons`, and its fire glyph on the placeholder app icon
 
 ## Roadmap
 
