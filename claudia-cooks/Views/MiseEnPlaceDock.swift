@@ -16,12 +16,16 @@ struct MiseEnPlaceDock: View {
     private let models = MLXModelSettingsViewModel.shared
     @State private var draftPrompt = ""
     @State private var draftEditPrompt = ""
+    @State private var isModelMenuHovered = false
 
     var body: some View {
         let shouldReduceMotion = reduceMotion
         let dockShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         let ingredients = viewModel.selections.activeIngredients(for: framework.applicableCategories)
+        let isModelMenuDisabled = viewModel.isGenerating || models.isBusy || models.modelItems.isEmpty
+        let showsModelMenuHover = isModelMenuHovered && !isModelMenuDisabled
+        let modelMenuShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
 
         PromptDockLayout(hasTags: !ingredients.isEmpty) {
             if !ingredients.isEmpty {
@@ -62,15 +66,20 @@ struct MiseEnPlaceDock: View {
                     Text(models.selectedItem?.displayName ?? models.selectedModelName)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(showsModelMenuHover ? .primary : .secondary)
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .contentShape(modelMenuShape)
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.button)
+                .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
+                .ghostGlassHover(showsModelMenuHover, in: modelMenuShape)
+                .onHover { isModelMenuHovered = $0 }
                 .frame(maxWidth: 240, alignment: .trailing)
-                .disabled(viewModel.isGenerating || models.isBusy || models.modelItems.isEmpty)
+                .disabled(isModelMenuDisabled)
                 .accessibilityLabel("Model")
                 .accessibilityValue(models.selectedModelName)
                 .help(models.selectedModelName)

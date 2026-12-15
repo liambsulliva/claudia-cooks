@@ -574,24 +574,29 @@ private struct SidebarFooterButtonStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
 
         return configuration.label
-            .background(backgroundFill(isPressed: configuration.isPressed), in: shape)
+            .background(restingFill(isPressed: configuration.isPressed), in: shape)
+            .ghostGlassHover(isHovered, tint: hoverTint(isPressed: configuration.isPressed), in: shape)
             .contentShape(shape)
             .onHover { hovering in
                 isHovered = hovering
             }
     }
 
-    private func backgroundFill(isPressed: Bool) -> Color {
+    private func restingFill(isPressed: Bool) -> Color {
+        if isHovered {
+            return .clear
+        }
         if isPressed {
             return Color.primary.opacity(0.14)
         }
-        if isActive {
-            return activeTint.opacity(isHovered ? 0.22 : 0.14)
+        return isActive ? activeTint.opacity(0.14) : .clear
+    }
+
+    private func hoverTint(isPressed: Bool) -> Color {
+        if isPressed {
+            return Color.primary.opacity(0.18)
         }
-        if isHovered {
-            return Color.primary.opacity(0.08)
-        }
-        return .clear
+        return isActive ? activeTint.opacity(0.24) : Color.primary.opacity(0.1)
     }
 }
 
