@@ -21,7 +21,7 @@ struct FrameworkCardButton: View {
 
             Spacer(minLength: 8)
 
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(framework.title)
                     .font(.title2)
                     .fontWeight(.semibold)
