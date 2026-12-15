@@ -16,6 +16,7 @@ struct MiseEnPlaceDock: View {
     @State private var draftPrompt = ""
     @State private var draftEditPrompt = ""
     @State private var isModelMenuHovered = false
+    @State private var isModelMenuOpen = false
     @FocusState private var isPromptFocused: Bool
 
     var body: some View {
@@ -24,7 +25,7 @@ struct MiseEnPlaceDock: View {
 
         let ingredients = viewModel.selections.activeIngredients(for: framework.applicableCategories)
         let isModelMenuDisabled = viewModel.isGenerating || models.isBusy || models.modelItems.isEmpty
-        let showsModelMenuHover = isModelMenuHovered && !isModelMenuDisabled
+        let showsModelMenuHover = (isModelMenuHovered || isModelMenuOpen) && !isModelMenuDisabled
         let modelMenuShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
         PromptDockLayout(hasTags: !ingredients.isEmpty) {
@@ -52,17 +53,16 @@ struct MiseEnPlaceDock: View {
 
             HStack(spacing: 12) {
                 Spacer(minLength: 0)
-                Menu {
-                    Picker("Model", selection: Binding(
+                PopupMenuButton(
+                    items: models.modelItems.map { PopupMenuItem(value: $0.modelName, title: $0.displayName) },
+                    selection: Binding(
                         get: { models.selectedModelName },
                         set: { models.selectModel(named: $0) }
-                    )) {
-                        ForEach(models.modelItems) { item in
-                            Text(item.displayName).tag(item.modelName)
-                        }
-                    }
-                    .pickerStyle(.inline)
-                } label: {
+                    ),
+                    isPresented: $isModelMenuOpen,
+                    tint: framework.accentColor,
+                    edge: .top
+                ) {
                     Text(models.selectedItem?.displayName ?? models.selectedModelName)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -72,10 +72,8 @@ struct MiseEnPlaceDock: View {
                         .frame(height: 32)
                         .contentShape(modelMenuShape)
                 }
-                .menuStyle(.button)
                 .buttonStyle(.plain)
                 .clickablePointer()
-                .menuIndicator(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
                 .background(Color.primary.opacity(showsModelMenuHover ? 0.08 : 0), in: modelMenuShape)
                 .onHover { isModelMenuHovered = $0 }
