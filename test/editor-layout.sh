@@ -19,7 +19,8 @@ for w in stride(from: 780, through: 2580, by: 50) {
         let width = CGFloat(w - sidebar - (sidebar > 0 ? 1 : 0))
         precondition(width >= FrameworkBuildScreenLayout.minimumEditorWidth, "editor is narrower than its minimum")
         for count in 1...14 {
-            for base in [55, 90, 260] {
+            // the icon and its gap add 14 points to every tag
+            for base in [69, 104, 274] {
                 let labels = (0..<count).map { CGFloat(base + ($0 * 31) % 55) }
                 let ideal = IngredientTagRows(widths: labels, limit: nil)
                 let limit = min(width - 78, max(430, ideal.width))
@@ -28,7 +29,7 @@ for w in stride(from: 780, through: 2580, by: 50) {
                 for row in tags.rows {
                     precondition(tags.widths[row].reduce(0,+) + CGFloat(row.count-1)*6 <= limit + 0.001)
                 }
-                precondition(tags.widths.allSatisfy { $0 >= 48 })
+                precondition(tags.widths.allSatisfy { $0 >= 62 })
                 tagCases += 1
             }
         }

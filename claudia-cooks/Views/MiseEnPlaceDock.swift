@@ -186,6 +186,8 @@ struct MiseEnPlaceDock: View {
 
     private func activeIngredientPill(_ item: ActiveIngredientItem) -> some View {
         HStack(spacing: 4) {
+            IngredientIconView(ingredient: item.rawValue)
+
             Text(item.label)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.primary)
@@ -203,7 +205,7 @@ struct MiseEnPlaceDock: View {
             .accessibilityLabel("Remove \(item.label)")
         }
         .help(item.label)
-        .padding(.leading, 8)
+        .padding(.leading, 7)
         .padding(.trailing, 6)
         .padding(.vertical, 4)
         .background(item.category.accentColor.opacity(0.16), in: Capsule())
