@@ -39,7 +39,8 @@ struct BlankPageView: View {
                 VStack(spacing: 16) {
                     Image(systemName: framework.icon)
                         .font(.system(size: 28, weight: .semibold))
-                        .foregroundStyle(framework.accentColor.opacity(0.55))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.primary, .secondary)
 
                     VStack(spacing: 6) {
                         Text("Blank Page")

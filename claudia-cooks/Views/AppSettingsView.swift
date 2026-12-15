@@ -87,7 +87,8 @@ private struct IngredientCatalogSettingsView: View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: activeCategory.icon)
                 .font(.title2.weight(.semibold))
-                .foregroundStyle(activeCategory.accentColor)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.primary, .secondary)
                 .frame(width: 42, height: 42)
                 .background(activeCategory.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
 

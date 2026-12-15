@@ -47,7 +47,8 @@ struct FrameworkBuilderPanel: View {
         HStack(alignment: .center, spacing: 10) {
             Image(systemName: framework.icon)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(framework.accentColor)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.primary, .secondary)
                 .frame(width: 34, height: 34)
                 .background(
                     framework.accentColor.opacity(0.14),

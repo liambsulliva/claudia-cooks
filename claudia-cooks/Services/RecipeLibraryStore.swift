@@ -44,6 +44,28 @@ final class RecipeLibraryStore {
         recipes.first { $0.id == sessionID }
     }
 
+    private let orderKey = "recipeLibraryOrder"
+
+    func moveRecipe(_ id: UUID, to target: UUID) {
+        guard id != target,
+              let from = recipes.firstIndex(where: { $0.id == id }),
+              let to = recipes.firstIndex(where: { $0.id == target }) else { return }
+        let recipe = recipes.remove(at: from)
+        recipes.insert(recipe, at: to)
+        UserDefaults.standard.set(recipes.map { $0.id.uuidString }, forKey: orderKey)
+    }
+
+    private func ordered(_ items: [SavedRecipe]) -> [SavedRecipe] {
+        let ids = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
+        var ranks: [String: Int] = [:]
+        for (index, id) in ids.enumerated() { ranks[id] = index }
+        return items.sorted {
+            let lhs = ranks[$0.id.uuidString] ?? -1
+            let rhs = ranks[$1.id.uuidString] ?? -1
+            return lhs == rhs ? $0.createdAt > $1.createdAt : lhs < rhs
+        }
+    }
+
     func ensureBlankSession(
         sessionID: UUID,
         framework: RecipeFramework,
@@ -205,7 +227,7 @@ final class RecipeLibraryStore {
 
             let fileName = try writeRecipeDocument(recipes[index], body: body)
             recipes[index].fileName = fileName
-            recipes.sort { $0.createdAt > $1.createdAt }
+            recipes = ordered(recipes)
             markdownCache[sessionID] = body
             errorMessage = nil
         } catch {
@@ -306,7 +328,7 @@ final class RecipeLibraryStore {
             }
         }
 
-        let sortedRecipes = loadedRecipes.sorted { $0.createdAt > $1.createdAt }
+        let sortedRecipes = ordered(loadedRecipes)
         recordExternalPreferenceDiffs(
             previousMarkdownCache: previousMarkdownCache,
             loadedMarkdownCache: loadedMarkdownCache,

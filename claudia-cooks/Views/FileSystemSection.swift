@@ -24,6 +24,9 @@ struct FileSystemSection: View {
     let fileURL: (SavedRecipe) -> URL?
     let libraryFolderURL: URL
     let onSelectRecipe: (SavedRecipe) -> Void
+    let onMoveRecipe: (UUID, UUID) -> Void
+    let onPasteRecipe: (SavedRecipe, String) -> Void
+    let canPasteRecipe: Bool
     let onDeleteRecipe: (SavedRecipe) -> Void
     let onAddMore: () -> Void
     let onOpenModelSetup: () -> Void
@@ -34,6 +37,7 @@ struct FileSystemSection: View {
     @FocusState private var isSearchFocused: Bool
     @State private var searchQuery = ""
     @State private var recipePendingDeletion: SavedRecipe?
+    @State private var dropTarget: UUID?
     @State private var hoveredRecipeID: UUID?
 
     private var filteredRecipes: [SavedRecipe] {
@@ -91,11 +95,13 @@ struct FileSystemSection: View {
         }
         .background {
             HorizontalArrowKeyMonitor(
-                isEnabled: allowsKeyboardNavigation && !filteredRecipes.isEmpty,
+                isEnabled: allowsKeyboardNavigation,
+                onCommand: handleRecipeCommand,
                 onUpArrow: { navigateSelection(by: -1) },
                 onDownArrow: { navigateSelection(by: 1) }
             )
         }
+        .contextMenu { pasteButton }
         .alert(
             "Delete Recipe?",
             isPresented: deleteConfirmationIsPresented,
@@ -141,7 +147,7 @@ struct FileSystemSection: View {
 
                 SidebarIconButton(
                     iconName: "solar-add-circle",
-                    iconTint: accentColor,
+                    iconTint: .primary,
                     helpText: "New Recipe (⌘N)",
                     accessibilityLabel: "New Recipe",
                     action: onAddMore
@@ -161,7 +167,7 @@ struct FileSystemSection: View {
 
         return HStack(spacing: 7) {
             SolarIcon("solar-magnifer", size: 14)
-                .foregroundStyle(isSearchFocused ? accentColor : accentColor.opacity(0.72))
+                .foregroundStyle(isSearchFocused ? Color.primary : Color.secondary)
 
             TextField("Search recipes, ingredients…", text: $searchQuery)
                 .textFieldStyle(.plain)
@@ -210,7 +216,7 @@ struct FileSystemSection: View {
             Spacer(minLength: 24)
 
             SolarIcon(searchQuery.isEmpty ? "solar-document-text" : "solar-magnifer", size: 22)
-                .foregroundStyle(accentColor.opacity(0.65))
+                .foregroundStyle(.secondary)
 
             Text(searchQuery.isEmpty ? "No recipes yet" : "No matching recipes")
                 .font(.subheadline.weight(.medium))
@@ -254,7 +260,8 @@ struct FileSystemSection: View {
                 HStack(spacing: 4) {
                     Image(systemName: recipe.framework.icon)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(recipe.framework.accentColor)
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.primary, .secondary)
 
                     Text(recipe.framework.title)
                         .font(.caption2.weight(.medium))
@@ -294,13 +301,49 @@ struct FileSystemSection: View {
             }
         }
         .onTapGesture {
+            NSApp.keyWindow?.makeFirstResponder(nil)
             onSelectRecipe(recipe)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(recipe.title), \(recipe.framework.title)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .recipeFileDragSource(fileURL: fileURL(recipe), isEnabled: !isBlank(recipe))
+        .onDrag {
+            let provider = fileURL(recipe).flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider()
+            let data = Data(recipe.id.uuidString.utf8)
+            provider.registerDataRepresentation(forTypeIdentifier: Self.dragType, visibility: .ownProcess) { completion in
+                completion(data, nil)
+                return nil
+            }
+            return provider
+        }
+        .overlay {
+            if dropTarget == recipe.id {
+                rowShape.strokeBorder(Color.primary.opacity(0.5), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [Self.dragType], isTargeted: Binding(
+            get: { dropTarget == recipe.id },
+            set: { targeted in
+                if targeted { dropTarget = recipe.id }
+                else if dropTarget == recipe.id { dropTarget = nil }
+            }
+        )) { providers in
+            guard let provider = providers.first else { return false }
+            provider.loadDataRepresentation(forTypeIdentifier: Self.dragType) { data, _ in
+                guard let data, let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else { return }
+                Task { @MainActor in move(id, to: recipe.id) }
+            }
+            return true
+        }
         .contextMenu {
+            Button("Copy Recipe", systemImage: "doc.on.doc") { _ = copyRecipe(recipe) }
+                .disabled(isBlank(recipe))
+            pasteButton
+            Divider()
+            moveButton(recipe, offset: -1)
+            moveButton(recipe, offset: 1)
+            Divider()
             Button {
                 showInFinder(recipe)
             } label: {
@@ -320,7 +363,7 @@ struct FileSystemSection: View {
         HStack(spacing: 4) {
             SettingsLink {
                 SolarIcon("solar-settings", size: 17)
-                    .foregroundStyle(accentColor)
+                    .foregroundStyle(.primary)
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(SidebarFooterButtonStyle(activeTint: accentColor))
@@ -329,7 +372,7 @@ struct FileSystemSection: View {
 
             SidebarIconButton(
                 iconName: "solar-cpu",
-                iconTint: accentColor,
+                iconTint: .primary,
                 helpText: "Model: \(activeModelDisplayName)",
                 accessibilityLabel: "Model Setup",
                 statusDotColor: isModelReady ? .green : .orange,
@@ -338,7 +381,7 @@ struct FileSystemSection: View {
 
             SidebarIconButton(
                 iconName: "solar-fire",
-                iconTint: macroCalculationsEnabled ? accentColor : accentColor.opacity(0.38),
+                iconTint: macroCalculationsEnabled ? .primary : .secondary,
                 isActive: macroCalculationsEnabled,
                 activeTint: accentColor,
                 helpText: macroCalculationsEnabled ? "Macros: On (click to turn off)" : "Macros: Off (click to turn on)",
@@ -397,6 +440,58 @@ struct FileSystemSection: View {
         }
 
         return parts.joined(separator: " ").lowercased()
+    }
+
+    private static let dragType = "com.claudia-cooks.recipe-id"
+    @Observable
+    fileprivate final class RecipeClipboard {
+        var contents: (recipe: SavedRecipe, markdown: String, change: Int)?
+    }
+
+    private static let clipboard = RecipeClipboard()
+
+    private var pasteButton: some View {
+        Button("Paste Recipe", systemImage: "doc.on.clipboard") { _ = pasteRecipe() }
+            .disabled(!canPasteRecipe || Self.clipboard.contents?.change != NSPasteboard.general.changeCount)
+    }
+
+    private func handleRecipeCommand(_ key: String) -> Bool {
+        if key == "v" { return pasteRecipe() }
+        guard key == "c", let recipe = recipes.first(where: { $0.id == selectedRecipeID }) else { return false }
+        return copyRecipe(recipe)
+    }
+
+    private func copyRecipe(_ recipe: SavedRecipe) -> Bool {
+        guard !isBlank(recipe), let markdown = recipeMarkdown(recipe) else { return false }
+        let board = NSPasteboard.general
+        board.clearContents()
+        guard board.setString(markdown, forType: .string) else { return false }
+        Self.clipboard.contents = (recipe, markdown, board.changeCount)
+        return true
+    }
+
+    private func pasteRecipe() -> Bool {
+        guard canPasteRecipe, let copy = Self.clipboard.contents,
+              copy.change == NSPasteboard.general.changeCount else { return false }
+        searchQuery = ""
+        onPasteRecipe(copy.recipe, copy.markdown)
+        return true
+    }
+
+    private func moveButton(_ recipe: SavedRecipe, offset: Int) -> some View {
+        let visible = filteredRecipes
+        let index = visible.firstIndex { $0.id == recipe.id }.map { $0 + offset }
+        let target = index.flatMap { visible.indices.contains($0) ? visible[$0] : nil }
+        return Button(offset < 0 ? "Move Up" : "Move Down", systemImage: offset < 0 ? "arrow.up" : "arrow.down") {
+            if let target { move(recipe.id, to: target.id) }
+        }
+        .disabled(target == nil)
+    }
+
+    private func move(_ id: UUID, to target: UUID) {
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.16)) {
+            onMoveRecipe(id, target)
+        }
     }
 
     private func navigateSelection(by offset: Int) {
@@ -515,19 +610,6 @@ private struct MarkdownThumbnailView: View {
     }
 }
 
-private extension View {
-    @ViewBuilder
-    func recipeFileDragSource(fileURL: URL?, isEnabled: Bool) -> some View {
-        if isEnabled, let fileURL {
-            onDrag {
-                NSItemProvider(contentsOf: fileURL) ?? NSItemProvider()
-            }
-        } else {
-            self
-        }
-    }
-}
-
 #Preview {
     FileSystemSection(
         recipes: [],
@@ -540,6 +622,9 @@ private extension View {
         fileURL: { _ in nil },
         libraryFolderURL: FileManager.default.temporaryDirectory,
         onSelectRecipe: { _ in },
+        onMoveRecipe: { _, _ in },
+        onPasteRecipe: { _, _ in },
+        canPasteRecipe: true,
         onDeleteRecipe: { _ in },
         onAddMore: {},
         onOpenModelSetup: {}

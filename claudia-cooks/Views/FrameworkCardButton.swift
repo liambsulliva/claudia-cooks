@@ -13,7 +13,8 @@ struct FrameworkCardButton: View {
         VStack(alignment: .leading, spacing: compact ? 8 : 12) {
             Image(systemName: framework.icon)
                 .font(.system(size: compact ? 24 : 36, weight: .semibold))
-                .foregroundStyle(framework.accentColor)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.primary, .secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Spacer(minLength: compact ? 0 : 8)

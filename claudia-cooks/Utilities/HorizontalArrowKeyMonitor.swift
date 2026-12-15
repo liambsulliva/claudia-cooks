@@ -5,11 +5,13 @@
 
 import AppKit
 import SwiftUI
+import WebKit
 
 /// Handles unmodified arrow keys for the key window, unless a text field is focused.
 struct HorizontalArrowKeyMonitor: NSViewRepresentable {
     var isEnabled: Bool
     var axis: Axis = .horizontal
+    var onCommand: ((String) -> Bool)?
     let onPrevious: () -> Void
     let onNext: () -> Void
 
@@ -27,10 +29,12 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
 
     init(
         isEnabled: Bool,
+        onCommand: ((String) -> Bool)? = nil,
         onUpArrow: @escaping () -> Void,
         onDownArrow: @escaping () -> Void
     ) {
         self.isEnabled = isEnabled
+        self.onCommand = onCommand
         self.axis = .vertical
         self.onPrevious = onUpArrow
         self.onNext = onDownArrow
@@ -47,6 +51,7 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
+        context.coordinator.onCommand = onCommand
         context.coordinator.axis = axis
         context.coordinator.onPrevious = onPrevious
         context.coordinator.onNext = onNext
@@ -59,6 +64,7 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
 
     final class Coordinator {
         var axis: Axis
+        var onCommand: ((String) -> Bool)?
         var onPrevious: () -> Void
         var onNext: () -> Void
         private var monitor: Any?
@@ -82,6 +88,14 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self else {
                     return event
+                }
+
+                if let onCommand = self.onCommand,
+                   event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+                   let key = event.charactersIgnoringModifiers,
+                   let window = view.window, window === NSApp.keyWindow,
+                   !Self.isTextInputFocused(), onCommand(key) {
+                    return nil
                 }
 
                 guard Self.shouldHandle(event, for: view, axis: self.axis) else {
@@ -140,7 +154,12 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
                 return false
             }
 
-            return responder is NSTextView || responder is NSTextField
+            var view = responder as? NSView
+            while let current = view {
+                if current is NSText || current is NSTextField || current is WKWebView { return true }
+                view = current.superview
+            }
+            return false
         }
     }
 }

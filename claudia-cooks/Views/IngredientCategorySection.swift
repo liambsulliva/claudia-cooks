@@ -129,7 +129,8 @@ struct IngredientCategorySection: View {
         HStack(spacing: 7) {
             Image(systemName: category.icon)
                 .font(.subheadline.weight(.semibold))
-                .foregroundStyle(category.accentColor)
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.primary, .secondary)
 
             Text(category.title)
                 .font(.headline)

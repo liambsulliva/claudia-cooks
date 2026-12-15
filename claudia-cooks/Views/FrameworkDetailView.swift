@@ -14,6 +14,7 @@ struct FrameworkDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var modeSwitcherNamespace
     @State private var viewModel: RecipeBuilderViewModel
+    @State private var pendingMarkdown: (id: UUID, text: String)?
     @State private var session: RecipeSessionController
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var didAutoCollapseSidebar = false
@@ -75,10 +76,13 @@ struct FrameworkDetailView: View {
         } detail: {
             detailContent
                 .navigationTitle(activeFramework.title)
+                .toolbarBackground(Color(nsColor: .windowBackgroundColor), for: .windowToolbar)
+                .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         screenModePicker
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
                 .disabled(showFrameworkPicker)
         }
@@ -193,7 +197,7 @@ struct FrameworkDetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, useCenterStage ? FrameworkBuildScreenLayout.centerStageHorizontalInset : 0)
             .background(Color(nsColor: .windowBackgroundColor))
-            .backgroundExtensionEffect()
+            .backgroundExtensionEffect(isEnabled: columnVisibility != .detailOnly)
 
             MiseEnPlaceDock(
                 framework: activeFramework,
@@ -316,7 +320,11 @@ struct FrameworkDetailView: View {
     }
 
     private var screenModePicker: some View {
-        HStack(spacing: 4) {
+        let outerRadius: CGFloat = 18
+        let inset: CGFloat = 3
+        let innerRadius = outerRadius - inset
+
+        return HStack(spacing: 0) {
             ForEach(FrameworkDetailScreenMode.allCases) { mode in
                 let isSelected = screenMode == mode
                 let isHovered = hoveredScreenMode == mode
@@ -330,7 +338,7 @@ struct FrameworkDetailView: View {
                         .foregroundStyle(
                             Color.primary.opacity(isSelected ? 1.0 : (isHovered ? 0.92 : 0.58))
                         )
-                        .frame(width: 44, height: 26)
+                        .frame(width: 64, height: innerRadius * 2)
                         .background {
                             if isSelected {
                                 Capsule()
@@ -357,8 +365,9 @@ struct FrameworkDetailView: View {
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .padding(2)
+        .padding(inset)
         .fixedSize()
+        .glassEffect(.regular, in: Capsule())
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoveredScreenMode)
     }
 
@@ -369,6 +378,7 @@ struct FrameworkDetailView: View {
         }
 
         markdownSaveTask?.cancel()
+        pendingMarkdown = (recipeID, markdown)
         markdownSaveTask = Task {
             do {
                 try await Task.sleep(for: .milliseconds(350))
@@ -376,6 +386,7 @@ struct FrameworkDetailView: View {
                 return
             }
 
+            pendingMarkdown = nil
             let libraryEntries = libraryStore.recipe(for: recipeID)?.ingredientEntries ?? []
             let liveEntries = recipeID == session.sessionID
                 ? (viewModel.currentRecipe?.ingredientEntries ?? [])
@@ -394,12 +405,13 @@ struct FrameworkDetailView: View {
     private var fileSystemSection: some View {
         FileSystemSection(
             recipes: libraryStore.recipes,
-            selectedRecipeID: session.selectedRecipe?.id,
+            selectedRecipeID: editingRecipeID,
             accentColor: activeFramework.accentColor,
             activeModelDisplayName: viewModel.activeModelDisplayName,
             isModelReady: viewModel.mlxSetup.modelAvailability == nil,
             recipeMarkdown: { recipe in
-                session.recipeMarkdown(for: recipe, libraryStore: libraryStore)
+                if let pendingMarkdown, pendingMarkdown.id == recipe.id { return pendingMarkdown.text }
+                return session.recipeMarkdown(for: recipe, libraryStore: libraryStore)
             },
             isBlank: { recipe in
                 session.isBlankSheet(recipe, libraryStore: libraryStore)
@@ -409,6 +421,22 @@ struct FrameworkDetailView: View {
             },
             libraryFolderURL: libraryStore.libraryFolderURL,
             onSelectRecipe: selectRecipe,
+            onMoveRecipe: libraryStore.moveRecipe,
+            onPasteRecipe: { source, markdown in
+                let id = UUID()
+                libraryStore.upsert(
+                    sessionID: id,
+                    title: source.title + " copy",
+                    framework: source.framework,
+                    recipeMarkdown: markdown,
+                    selections: RecipeSelections(stored: source.selections),
+                    ingredientEntries: source.ingredientEntries
+                )
+                if libraryStore.errorMessage == nil, let copy = libraryStore.recipe(for: id) {
+                    selectRecipe(copy)
+                }
+            },
+            canPasteRecipe: !viewModel.isGenerating,
             onDeleteRecipe: { recipe in
                 let affectedCurrentRecipe = recipe.id == editingRecipeID
                 libraryStore.updateSelections(viewModel.selections, for: editingRecipeID)
