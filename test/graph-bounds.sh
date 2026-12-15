@@ -1,0 +1,187 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../claudia-cooks"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+cat > "$out/main.swift" <<'SWIFT'
+import Foundation
+
+let pantry = [
+    "chicken breast", "jasmine rice", "broccoli", "garlic cloves", "salmon fillets", "lemon", "olive oil",
+    "carrots", "teriyaki sauce", "tofu", "spinach", "ginger", "soy sauce", "eggs", "black beans", "avocado",
+    "lime", "cilantro", "onion", "tomato", "basil", "butter"
+]
+let recipes = (0..<10).map { index in
+    SavedRecipe(
+        id: UUID(), title: "Recipe \(index)", framework: .bowls, createdAt: .now, updatedAt: .now,
+        fileName: "recipe-\(index).md", isBlank: false, selections: StoredRecipeSelections(),
+        ingredientEntries: (0..<6).map { GeneratedIngredient(name: pantry[(index * 5 + $0 * 3) % pantry.count]) }
+    )
+}
+let graph = MainActor.assumeIsolated { IngredientGraphBuilder.build(recipes: recipes) }
+precondition(graph.nodes.count >= 12 && !graph.edges.isEmpty)
+let radii = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, graph.radius(for: $0)) })
+
+let canvas = CGSize(width: 1280, height: 800)
+let toolbar: CGFloat = 52
+let sidebars: [CGFloat] = [0, 215, 248, 300]
+let scales: [CGFloat] = [0.45, 0.7, 1, 1.6, 3.2]
+let slack: CGFloat = 0.001
+
+func visibleArea(sidebar: CGFloat) -> CGRect {
+    CGRect(x: sidebar, y: toolbar, width: canvas.width - sidebar, height: canvas.height - toolbar)
+}
+
+func nodeSpace(_ viewport: IngredientGraphViewport) -> CGRect {
+    CGRect(
+        origin: viewport.canvasPoint(for: .zero),
+        size: CGSize(width: viewport.visible.width * viewport.scale, height: viewport.visible.height * viewport.scale)
+    )
+}
+
+func circle(_ id: String, at point: CGPoint, _ viewport: IngredientGraphViewport) -> CGRect {
+    let center = viewport.canvasPoint(for: point)
+    let reach = radii[id]! * viewport.scale
+    return CGRect(x: center.x - reach, y: center.y - reach, width: reach * 2, height: reach * 2)
+}
+
+func holds(_ viewport: IngredientGraphViewport) -> Bool {
+    let space = nodeSpace(viewport)
+    let visible = viewport.visible
+    guard IngredientGraphViewport.scaleRange.contains(viewport.scale) else { return false }
+    return viewport.scale <= 1
+        ? visible.insetBy(dx: -slack, dy: -slack).contains(space)
+        : space.insetBy(dx: -slack, dy: -slack).contains(visible)
+}
+
+struct Physics {
+    var positions: [String: CGPoint]
+    var velocities: [String: CGVector] = [:]
+
+    mutating func step(in size: CGSize, drag: IngredientGraphPhysics.DragTarget? = nil) {
+        let next = IngredientGraphPhysics.step(
+            positions: positions, velocities: velocities, radii: radii, edges: graph.edges, dragTarget: drag,
+            canvasSize: size, spacingMultiplier: graph.spacingMultiplier(in: size), deltaTime: 1 / 60
+        )
+        positions = next.positions
+        velocities = next.velocities
+    }
+
+    func allInside(_ viewport: IngredientGraphViewport) -> Bool {
+        let visible = viewport.visible.insetBy(dx: -slack, dy: -slack)
+        return positions.allSatisfy { visible.contains(circle($0.key, at: $0.value, viewport)) }
+    }
+}
+
+// panning and zooming keep the node space inside the visible area, or covering it when zoomed in
+var panCases = 0
+var seed: UInt64 = 42
+func random(_ range: ClosedRange<CGFloat>) -> CGFloat {
+    seed = seed &* 6364136223846793005 &+ 1442695040888963407
+    return range.lowerBound + CGFloat(seed >> 33) / CGFloat(1 << 31) * (range.upperBound - range.lowerBound)
+}
+for sidebar in sidebars {
+    let visible = visibleArea(sidebar: sidebar)
+    for scale in scales {
+        for x in stride(from: CGFloat(-5000), through: 5000, by: 1250) {
+            for y in stride(from: CGFloat(-5000), through: 5000, by: 1250) {
+                let viewport = IngredientGraphViewport(visible: visible, scale: scale, offset: CGSize(width: x, height: y))
+                precondition(holds(viewport), "a pan leaves the node space outside the visible area")
+                precondition(IngredientGraphViewport(visible: visible, scale: scale, offset: viewport.offset) == viewport)
+                panCases += 1
+            }
+        }
+    }
+    var viewport = IngredientGraphViewport(visible: visible)
+    for _ in 0..<4000 {
+        // anchors land under the sidebar and toolbar too
+        let anchor = CGPoint(x: random(0...canvas.width), y: random(0...canvas.height))
+        if random(0...1) < 0.5 {
+            viewport.zoom(by: random(0.5...1.9), at: anchor)
+        } else {
+            viewport.pan(to: CGSize(width: random(-4000...4000), height: random(-4000...4000)))
+        }
+        precondition(holds(viewport), "a zoom or pan leaves the node space outside the visible area")
+        panCases += 1
+    }
+}
+precondition(IngredientGraphViewport(visible: visibleArea(sidebar: 248), scale: 9).scale == 3.2)
+precondition(IngredientGraphViewport(visible: visibleArea(sidebar: 248), scale: 0.1).scale == 0.45)
+
+// a zoom keeps the point under the pointer still unless the pan limit stops it
+var anchored = IngredientGraphViewport(visible: visibleArea(sidebar: 248), scale: 1.5, offset: CGSize(width: -200, height: -150))
+let pointer = CGPoint(x: 700, y: 400)
+let under = anchored.graphPoint(for: pointer)
+anchored.zoom(by: 1.2, at: pointer)
+let moved = anchored.canvasPoint(for: under)
+precondition(abs(moved.x - pointer.x) < slack && abs(moved.y - pointer.y) < slack)
+
+// a drag never puts a node under the sidebar or toolbar, or outside the node space
+var dragCases = 0
+for sidebar in sidebars {
+    let visible = visibleArea(sidebar: sidebar)
+    let room = CGRect(origin: .zero, size: visible.size).insetBy(dx: -slack, dy: -slack)
+    for scale in scales {
+        for offset in [CGSize.zero, CGSize(width: -9000, height: -9000), CGSize(width: 9000, height: 9000)] {
+            let viewport = IngredientGraphViewport(visible: visible, scale: scale, offset: offset)
+            for x in stride(from: CGFloat(-200), through: canvas.width + 200, by: 74) {
+                for y in stride(from: CGFloat(-200), through: canvas.height + 200, by: 77) {
+                    for (id, radius) in radii.prefix(3) {
+                        let point = viewport.dragPoint(for: CGPoint(x: x, y: y), radius: radius)
+                        precondition(room.contains(CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)))
+                        precondition(
+                            visible.insetBy(dx: -slack, dy: -slack).contains(circle(id, at: point, viewport)),
+                            "a drag puts a node outside the visible area"
+                        )
+                        dragCases += 1
+                    }
+                }
+            }
+        }
+    }
+}
+
+// nodes settle inside the visible area, and move out from under a sidebar that opens over them
+var settleSteps = 0
+var uncovered = 0
+let closed = visibleArea(sidebar: 0)
+for sidebar in sidebars.dropFirst() {
+    var physics = Physics(positions: graph.positions(in: closed.size))
+    let wide = IngredientGraphViewport(visible: closed)
+    let dragged = graph.nodes[0].id
+    let target = IngredientGraphPhysics.DragTarget(
+        nodeID: dragged,
+        point: wide.dragPoint(for: CGPoint(x: -50, y: canvas.height / 2), radius: radii[dragged]!)
+    )
+    for step in 0..<360 {
+        physics.step(in: closed.size, drag: step < 240 ? target : nil)
+        precondition(physics.allInside(wide), "a node leaves the visible area with the sidebar closed")
+        settleSteps += 1
+    }
+
+    let open = visibleArea(sidebar: sidebar)
+    let narrow = IngredientGraphViewport(visible: open)
+    uncovered += physics.positions.filter { circle($0.key, at: $0.value, wide).minX < sidebar }.count
+    let shift = narrow.positionShift(from: closed)
+    physics.positions = physics.positions.mapValues { CGPoint(x: $0.x + shift.dx, y: $0.y + shift.dy) }
+    for _ in 0..<600 {
+        physics.step(in: open.size)
+        precondition(physics.allInside(narrow), "a node stays under the sidebar after it opens")
+        for scale in scales where scale <= 1 {
+            for offset in [CGSize(width: -9000, height: -9000), CGSize(width: 9000, height: 9000)] {
+                let viewport = IngredientGraphViewport(visible: open, scale: scale, offset: offset)
+                precondition(physics.allInside(viewport), "a pan or zoom hides a node under the sidebar")
+            }
+        }
+        settleSteps += 1
+    }
+}
+precondition(uncovered >= sidebars.count - 1, "no node started under the sidebar, so the check proves nothing")
+print("graph bounds: pans and zooms", panCases, "drags", dragCases, "physics steps", settleSteps, "nodes moved out", uncovered)
+SWIFT
+swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
+    $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
+    Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/IngredientGraphPhysics.swift \
+    Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
+    Services/IngredientGraphBuilder.swift "$out/main.swift" -o "$out/test"
+"$out/test"

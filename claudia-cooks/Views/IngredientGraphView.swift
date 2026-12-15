@@ -28,30 +28,34 @@ struct IngredientGraphView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            ZStack {
-                Color.appBackground
+        //* measures what the sidebar and toolbar cover, since the canvas runs under both
+        GeometryReader { safeArea in
+            ZStack(alignment: .topLeading) {
+                ZStack {
+                    Color.appBackground
 
-                if graph.nodes.isEmpty {
-                    emptyState
-                } else {
-                    InteractiveIngredientGraphCanvas(
-                        graph: graph,
-                        highlightedNodeIDs: graph.highlightedNodeIDs(
-                            hoveredRecipeID: recipeHover.recipeID,
-                            hoveredCategory: hoveredCategory,
-                            pinnedCategory: pinnedCategory
+                    if graph.nodes.isEmpty {
+                        emptyState
+                    } else {
+                        InteractiveIngredientGraphCanvas(
+                            graph: graph,
+                            highlightedNodeIDs: graph.highlightedNodeIDs(
+                                hoveredRecipeID: recipeHover.recipeID,
+                                hoveredCategory: hoveredCategory,
+                                pinnedCategory: pinnedCategory
+                            ),
+                            coveredEdges: safeArea.safeAreaInsets
                         )
-                    )
+                    }
                 }
-            }
-            .ignoresSafeArea()
-            .backgroundExtensionEffect()
+                .ignoresSafeArea()
+                .backgroundExtensionEffect()
 
-            graphHUD
-                .zIndex(1)
+                graphHUD
+                    .zIndex(1)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: graphRefreshKey) {
             do {
                 try await Task.sleep(for: .milliseconds(350))
@@ -186,9 +190,7 @@ struct IngredientGraphView: View {
 private struct InteractiveIngredientGraphCanvas: View {
     let graph: IngredientGraphData
     let highlightedNodeIDs: Set<String>?
-
-    private static let minViewportScale: CGFloat = 0.45
-    private static let maxViewportScale: CGFloat = 3.2
+    let coveredEdges: EdgeInsets
 
     @State private var positions: [String: CGPoint] = [:]
     @State private var velocities: [String: CGVector] = [:]
@@ -203,31 +205,40 @@ private struct InteractiveIngredientGraphCanvas: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let canvasSize = geometry.size
+            let visible = CGRect(
+                x: coveredEdges.leading,
+                y: coveredEdges.top,
+                width: max(geometry.size.width - coveredEdges.leading - coveredEdges.trailing, 1),
+                height: max(geometry.size.height - coveredEdges.top - coveredEdges.bottom, 1)
+            )
+            let viewport = currentViewport(in: visible)
 
             TimelineView(.animation(minimumInterval: 1 / 60)) { timeline in
-                ZStack {
+                ZStack(alignment: .topLeading) {
                     Color.clear
                         .contentShape(Rectangle())
-                        .gesture(backdropPanGesture())
+                        .gesture(backdropPanGesture(visible: visible))
 
-                    graphContent(canvasSize: canvasSize)
-                        .scaleEffect(viewportScale, anchor: .topLeading)
-                        .offset(viewportOffset)
+                    graphContent(visible: visible)
+                        .scaleEffect(viewport.scale, anchor: .topLeading)
+                        .offset(
+                            x: visible.minX + viewport.offset.width,
+                            y: visible.minY + viewport.offset.height
+                        )
                 }
                 .coordinateSpace(name: "ingredientGraphViewport")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
                 .overlay {
                     IngredientGraphViewportEventCatcher { factor, anchor in
-                        zoomViewport(by: factor, at: anchor)
+                        zoomViewport(by: factor, at: anchor, visible: visible)
                     }
                 }
                 .onContinuousHover(coordinateSpace: .named("ingredientGraphViewport")) { phase in
                     switch phase {
                     case .active(let location):
                         hoverViewportPoint = location
-                        updateHoveredNode(atViewportPoint: location)
+                        updateHoveredNode(atViewportPoint: location, visible: visible)
                     case .ended:
                         guard draggingNodeID == nil else {
                             return
@@ -237,21 +248,23 @@ private struct InteractiveIngredientGraphCanvas: View {
                     }
                 }
                 .onAppear {
-                    seedPhysics(in: canvasSize, preservingExisting: false)
+                    seedPhysics(in: visible.size, preservingExisting: false)
                     lastFrameDate = timeline.date
                 }
                 .onChange(of: timeline.date) { _, date in
-                    stepPhysics(at: date, canvasSize: canvasSize)
-                    refreshHoveredNode()
+                    stepPhysics(at: date, canvasSize: visible.size)
+                    refreshHoveredNode(visible: visible)
                 }
-                .onChange(of: canvasSize) { _, newSize in
-                    guard newSize.width > 1, newSize.height > 1 else {
+                .onChange(of: visible) { previous, visible in
+                    guard visible.width > 1, visible.height > 1 else {
                         return
                     }
-                    seedPhysics(in: newSize, preservingExisting: true)
+                    let shift = currentViewport(in: visible).positionShift(from: previous)
+                    positions = positions.mapValues { CGPoint(x: $0.x + shift.dx, y: $0.y + shift.dy) }
+                    seedPhysics(in: visible.size, preservingExisting: true)
                 }
                 .onChange(of: graph.layoutKey) { _, _ in
-                    seedPhysics(in: canvasSize, preservingExisting: true)
+                    seedPhysics(in: visible.size, preservingExisting: true)
                     hoveredNodeID = nil
                 }
             }
@@ -259,7 +272,7 @@ private struct InteractiveIngredientGraphCanvas: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func graphContent(canvasSize: CGSize) -> some View {
+    private func graphContent(visible: CGRect) -> some View {
         let neighborNodeIDs = hoveredNeighborNodeIDs()
 
         return ZStack {
@@ -270,7 +283,7 @@ private struct InteractiveIngredientGraphCanvas: View {
 
             ForEach(graph.nodes) { node in
                 let radius = graph.radius(for: node)
-                let center = positions[node.id] ?? CGPoint(x: canvasSize.width / 2, y: canvasSize.height / 2)
+                let center = positions[node.id] ?? CGPoint(x: visible.width / 2, y: visible.height / 2)
                 let highlight = highlight(for: node, hoveredNeighborNodeIDs: neighborNodeIDs)
 
                 IngredientGraphNodeBubble(
@@ -280,11 +293,11 @@ private struct InteractiveIngredientGraphCanvas: View {
                     highlight: highlight
                 )
                 .position(center)
-                .gesture(nodeDragGesture(node: node, canvasSize: canvasSize))
+                .gesture(nodeDragGesture(node: node, visible: visible))
                 .zIndex(nodeZIndex(for: node, highlight: highlight))
             }
         }
-        .frame(width: canvasSize.width, height: canvasSize.height)
+        .frame(width: visible.width, height: visible.height)
     }
 
     private func focusNodeID() -> String? {
@@ -417,20 +430,20 @@ private struct InteractiveIngredientGraphCanvas: View {
         }
     }
 
-    private func refreshHoveredNode() {
+    private func refreshHoveredNode(visible: CGRect) {
         guard let hoverViewportPoint else {
             return
         }
 
-        updateHoveredNode(atViewportPoint: hoverViewportPoint)
+        updateHoveredNode(atViewportPoint: hoverViewportPoint, visible: visible)
     }
 
-    private func updateHoveredNode(atViewportPoint viewportPoint: CGPoint) {
+    private func updateHoveredNode(atViewportPoint viewportPoint: CGPoint, visible: CGRect) {
         if draggingNodeID != nil {
             return
         }
 
-        let graphPoint = graphPoint(for: viewportPoint)
+        let graphPoint = currentViewport(in: visible).graphPoint(for: viewportPoint)
         let nextHoveredNodeID = graph.nodes.compactMap { node -> (id: String, distanceSquared: CGFloat)? in
             guard let center = positions[node.id] else {
                 return nil
@@ -459,18 +472,16 @@ private struct InteractiveIngredientGraphCanvas: View {
         hoveredNodeID = nextHoveredNodeID
     }
 
-    private func nodeDragGesture(node: IngredientGraphNode, canvasSize: CGSize) -> some Gesture {
+    private func nodeDragGesture(node: IngredientGraphNode, visible: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("ingredientGraphViewport"))
             .onChanged { value in
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
 
                 withTransaction(transaction) {
-                    let graphLocation = graphPoint(for: value.location)
-                    let pinned = IngredientGraphPhysics.clamp(
-                        graphLocation,
-                        radius: graph.radius(for: node),
-                        in: canvasSize
+                    let pinned = currentViewport(in: visible).dragPoint(
+                        for: value.location,
+                        radius: graph.radius(for: node)
                     )
                     draggingNodeID = node.id
                     hoveredNodeID = node.id
@@ -483,23 +494,25 @@ private struct InteractiveIngredientGraphCanvas: View {
             .onEnded { _ in
                 draggingNodeID = nil
                 dragTarget = nil
-                refreshHoveredNode()
+                refreshHoveredNode(visible: visible)
             }
     }
 
-    private func backdropPanGesture() -> some Gesture {
+    private func backdropPanGesture(visible: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 1, coordinateSpace: .named("ingredientGraphViewport"))
             .onChanged { value in
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
 
                 withTransaction(transaction) {
-                    let startOffset = panStartOffset ?? viewportOffset
+                    var viewport = currentViewport(in: visible)
+                    let startOffset = panStartOffset ?? viewport.offset
                     panStartOffset = startOffset
-                    viewportOffset = CGSize(
+                    viewport.pan(to: CGSize(
                         width: startOffset.width + value.translation.width,
                         height: startOffset.height + value.translation.height
-                    )
+                    ))
+                    viewportOffset = viewport.offset
                 }
             }
             .onEnded { _ in
@@ -507,18 +520,16 @@ private struct InteractiveIngredientGraphCanvas: View {
             }
     }
 
-    private func graphPoint(for viewportPoint: CGPoint) -> CGPoint {
-        CGPoint(
-            x: (viewportPoint.x - viewportOffset.width) / viewportScale,
-            y: (viewportPoint.y - viewportOffset.height) / viewportScale
-        )
+    private func currentViewport(in visible: CGRect) -> IngredientGraphViewport {
+        IngredientGraphViewport(visible: visible, scale: viewportScale, offset: viewportOffset)
     }
 
-    private func zoomViewport(by factor: CGFloat, at anchor: CGPoint) {
-        let clampedFactor = min(max(factor, 0.2), 5)
-        let nextScale = min(max(viewportScale * clampedFactor, Self.minViewportScale), Self.maxViewportScale)
+    private func zoomViewport(by factor: CGFloat, at anchor: CGPoint, visible: CGRect) {
+        let current = currentViewport(in: visible)
+        var zoomed = current
+        zoomed.zoom(by: factor, at: anchor)
 
-        guard nextScale != viewportScale else {
+        guard zoomed != current else {
             return
         }
 
@@ -526,12 +537,8 @@ private struct InteractiveIngredientGraphCanvas: View {
         transaction.disablesAnimations = true
 
         withTransaction(transaction) {
-            let graphAnchor = graphPoint(for: anchor)
-            viewportOffset = CGSize(
-                width: anchor.x - graphAnchor.x * nextScale,
-                height: anchor.y - graphAnchor.y * nextScale
-            )
-            viewportScale = nextScale
+            viewportOffset = zoomed.offset
+            viewportScale = zoomed.scale
         }
     }
 
