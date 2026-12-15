@@ -230,7 +230,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
                 .overlay {
-                    IngredientGraphViewportEventCatcher { factor, anchor in
+                    IngredientGraphViewportEventCatcher(visible: visible) { factor, anchor in
                         zoomViewport(by: factor, at: anchor, visible: visible)
                     }
                 }
@@ -617,17 +617,20 @@ private struct InteractiveIngredientGraphCanvas: View {
 }
 
 private struct IngredientGraphViewportEventCatcher: NSViewRepresentable {
+    let visible: CGRect
     let onZoom: (CGFloat, CGPoint) -> Void
 
     func makeNSView(context: Context) -> EventCaptureView {
         let view = EventCaptureView()
         view.coordinator = context.coordinator
+        context.coordinator.visible = visible
         context.coordinator.attach(to: view)
         return view
     }
 
     func updateNSView(_ nsView: EventCaptureView, context: Context) {
         context.coordinator.onZoom = onZoom
+        context.coordinator.visible = visible
         context.coordinator.attach(to: nsView)
     }
 
@@ -653,6 +656,7 @@ private struct IngredientGraphViewportEventCatcher: NSViewRepresentable {
 
     final class Coordinator {
         var onZoom: (CGFloat, CGPoint) -> Void
+        var visible = CGRect.zero
 
         private weak var view: NSView?
         private var eventMonitor: Any?
@@ -715,7 +719,8 @@ private struct IngredientGraphViewportEventCatcher: NSViewRepresentable {
         private func location(for event: NSEvent, in view: NSView) -> CGPoint? {
             let location = view.convert(event.locationInWindow, from: nil)
 
-            guard view.bounds.contains(location) else {
+            //! the view also lies under the sidebar and toolbar, where the event belongs to them
+            guard visible.contains(location) else {
                 return nil
             }
 
