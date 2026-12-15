@@ -90,6 +90,10 @@ final class RecipeGenerationService {
         selections: RecipeSelections,
         onPartialResponse: (@Sendable (GeneratedRecipe) -> Void)? = nil
     ) async throws -> GeneratedRecipe {
+        //* the user's request takes the model from any ingredient text that is being written
+        IngredientContextStore.shared.userWorkDidBegin()
+        defer { IngredientContextStore.shared.userWorkDidEnd() }
+
         let status = await refreshAvailability()
 
         switch status {
@@ -119,6 +123,9 @@ final class RecipeGenerationService {
         framework: RecipeFramework,
         editPrompt: String
     ) async throws -> RecipeEditPatchResult {
+        IngredientContextStore.shared.userWorkDidBegin()
+        defer { IngredientContextStore.shared.userWorkDidEnd() }
+
         let status = await refreshAvailability()
 
         switch status {
@@ -150,6 +157,31 @@ final class RecipeGenerationService {
         }
 
         return try await MLXClient().summarizeRecipePreferenceCache(cacheText)
+    }
+
+    static func writeIngredientContext(
+        _ request: IngredientContextRequest,
+        onPartialText: @escaping @Sendable (String) -> Void
+    ) async throws -> String {
+        if TurboFieldfareModelStore.isTurboFieldfareModel(MLXClient().activeModel) {
+            return try await TurboFieldfareBackend.shared.writeIngredientContext(request, onPartialText: onPartialText)
+        }
+
+        return try await MLXClient().writeIngredientContext(request, onPartialText: onPartialText)
+    }
+
+    static func isReadyForBackgroundWriting() async -> Bool {
+        let backend: any RecipeInferenceBackend = TurboFieldfareModelStore.isTurboFieldfareModel(MLXClient().activeModel)
+            ? TurboFieldfareBackend.shared
+            : MLXClient()
+        return await backend.availability() == .ready
+    }
+
+    //* the built-in model gets its generation prompt back in the server's cache, which the writing pushed out
+    static func backgroundWritingDidDrain() {
+        if TurboFieldfareModelStore.isTurboFieldfareModel(MLXClient().activeModel) {
+            TurboFieldfareBackend.shared.restoreWarmPrefix()
+        }
     }
 
     private var activeBackend: any RecipeInferenceBackend {

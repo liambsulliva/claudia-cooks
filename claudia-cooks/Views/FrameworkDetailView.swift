@@ -114,6 +114,7 @@ struct FrameworkDetailView: View {
             onOpenRecipe: selectRecipe,
             onShowInGraph: showGraph
         )
+        .environment(\.ingredientContextRecipeID, editingRecipeID)
         .overlay {
             if showFrameworkPicker {
                 FrameworkPickerOverlay(
@@ -139,6 +140,9 @@ struct FrameworkDetailView: View {
         }
         .onChange(of: libraryStore.recipes) { _, _ in
             reconcileWithLibraryOnDisk()
+        }
+        .task(id: ingredientContextKey) {
+            settleIngredientContext()
         }
         .onChange(of: preferredMeasurementSystem) { _, system in
             if let system {
@@ -391,6 +395,36 @@ struct FrameworkDetailView: View {
 
     private var activeFramework: RecipeFramework {
         libraryStore.recipe(for: editingRecipeID)?.framework ?? framework
+    }
+
+    //* changes when the open recipe is saved, which a streaming generation never does until it finishes
+    private var ingredientContextKey: String {
+        let saved = libraryStore.recipe(for: editingRecipeID)?.updatedAt.timeIntervalSinceReferenceDate ?? 0
+        return "\(editingRecipeID.uuidString)|\(saved)"
+    }
+
+    //* hands the open recipe to the background writer, which keeps the texts that still match its saved text
+    private func settleIngredientContext() {
+        let contextStore = IngredientContextStore.shared
+        contextStore.prune(keeping: Set(libraryStore.recipes.map(\.id)))
+
+        guard let recipe = libraryStore.recipe(for: editingRecipeID) else {
+            return
+        }
+        guard let markdown = libraryStore.recipeMarkdown(for: recipe),
+              let subject = IngredientContextSubject(
+                  recipeID: recipe.id,
+                  markdown: markdown,
+                  framework: recipe.framework,
+                  ingredientEntries: recipe.ingredientEntries,
+                  selections: viewModel.selections,
+                  language: RecipeGenerationLanguagePreferenceStore.preferredLanguage
+              ) else {
+            contextStore.forget(recipe.id)
+            return
+        }
+
+        contextStore.recipeDidSettle(subject)
     }
 
     private func reconcileWithLibraryOnDisk() {

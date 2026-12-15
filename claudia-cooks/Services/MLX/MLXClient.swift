@@ -303,6 +303,29 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         return patch
     }
 
+    func writeIngredientContext(
+        _ request: IngredientContextRequest,
+        onPartialText: (@Sendable (String) -> Void)?
+    ) async throws -> String {
+        guard let modelName = await resolvedGenerationModel() else {
+            throw MLXClientError.modelNotFound(activeModel)
+        }
+
+        let container = try await modelCache.container(
+            modelName: modelName,
+            configuration: configuration,
+            progressHandler: nil
+        )
+
+        return try await streamChatResponse(
+            container: container,
+            instructions: request.systemPrompt,
+            userMessage: sanitizePromptText(request.userPrompt),
+            maxTokens: IngredientContextRequest.maxCompletionTokens,
+            onPartialText: onPartialText
+        )
+    }
+
     func summarizeRecipePreferenceCache(_ cacheText: String) async throws -> String {
         guard let modelName = await resolvedGenerationModel() else {
             throw MLXClientError.modelNotFound(activeModel)

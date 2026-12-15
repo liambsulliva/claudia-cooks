@@ -38,6 +38,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     private var lastPromptExceededBudget = false
     private var warmedPrefixKey: PrefixCacheKey?
     private var prewarmTask: Task<Void, Never>?
+    private var lastPrewarmedFramework: RecipeFramework?
 
     private static let maxContinuationEditTurns = 4
     private static let maxPromptTokenBudget = 768
@@ -69,6 +70,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             return
         }
 
+        lastPrewarmedFramework = framework
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
         let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
@@ -241,6 +243,10 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         framework: RecipeFramework,
         editPrompt: String
     ) async throws -> RecipeEditPatchResult {
+        //* a warm-up that follows background writing must not hold an edit up
+        prewarmTask?.cancel()
+        prewarmTask = nil
+
         await InferenceActivityTracker.shared.begin()
         defer {
             Task { await InferenceActivityTracker.shared.end() }
@@ -318,6 +324,41 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         )
 
         return patch
+    }
+
+    func writeIngredientContext(
+        _ request: IngredientContextRequest,
+        onPartialText: (@Sendable (String) -> Void)?
+    ) async throws -> String {
+        let baseURL = try await serverController.ensureRunning()
+
+        //! the server keeps one cached prefix and this prompt takes it, so the next edit starts from a fresh prompt
+        continuationState = nil
+        warmedPrefixKey = nil
+
+        let completion = try await streamChatCompletion(
+            baseURL: baseURL,
+            messages: [
+                ChatMessage(role: "system", content: request.systemPrompt),
+                ChatMessage(role: "user", content: Self.sanitizeUntrustedInput(request.userPrompt))
+            ],
+            maxCompletionTokens: IngredientContextRequest.maxCompletionTokens,
+            temperature: IngredientContextRequest.temperature
+        ) { accumulated in
+            onPartialText?(accumulated)
+        }
+
+        await serverController.markHealthy()
+        logMetrics(completion.metrics, phase: "ingredient_context")
+        return completion.content
+    }
+
+    //* puts the generation prompt back in the server's cache once background writing has given the model back
+    func restoreWarmPrefix() {
+        guard let lastPrewarmedFramework else {
+            return
+        }
+        prewarmGenerationPrefix(for: lastPrewarmedFramework)
     }
 
     func summarizePreferenceCache(_ cacheText: String) async throws -> String {

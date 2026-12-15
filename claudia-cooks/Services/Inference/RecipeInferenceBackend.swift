@@ -36,6 +36,12 @@ protocol RecipeInferenceBackend: Sendable {
         framework: RecipeFramework,
         editPrompt: String
     ) async throws -> RecipeEditPatchResult
+
+    //* streams a short text about one ingredient's role in a recipe, and returns the whole of it
+    func writeIngredientContext(
+        _ request: IngredientContextRequest,
+        onPartialText: (@Sendable (String) -> Void)?
+    ) async throws -> String
 }
 
 //! tracks active inference so background preference summarization never evicts KV cache

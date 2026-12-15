@@ -525,15 +525,6 @@ private struct IngredientFactsBlock: View {
     }
 }
 
-//* the place for text written about this ingredient in this recipe, empty until its writer exists
-struct IngredientContextSection: View {
-    let identity: IngredientIdentity
-
-    var body: some View {
-        EmptyView()
-    }
-}
-
 private struct IngredientFlowLayout: Layout {
     let spacing: CGFloat
 

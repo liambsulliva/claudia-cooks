@@ -1,0 +1,322 @@
+//
+//  IngredientContextStore.swift
+//  claudia-cooks
+//
+
+import Foundation
+import Observation
+
+//* the model work the store hands out, so a test can stand in for the model
+struct IngredientContextBackend {
+    var isReady: () async -> Bool
+    //* streams one text, reporting the text so far, and returns the whole of it
+    var write: (IngredientContextRequest, @escaping @Sendable (String) -> Void) async throws -> String
+    //* called when the queue runs empty after some writing
+    var didDrain: () -> Void = {}
+}
+
+/// Holds the text about each ingredient of a recipe, and writes the missing ones while the model has nothing else to do.
+/// One request runs at a time, and a recipe generation or an edit prompt stops it at once.
+@MainActor
+@Observable
+final class IngredientContextStore {
+    static let maxAttempts = 2
+
+    private struct Entry {
+        var subject: IngredientContextSubject
+        var texts: [String: String]
+        var pending: [String]
+        var failures: [String: Int] = [:]
+    }
+
+    private struct Job: Equatable {
+        let recipeID: UUID
+        let key: String
+    }
+
+    private var entries: [UUID: Entry] = [:]
+    private var activeJob: Job?
+    private var partialText = ""
+
+    @ObservationIgnored var settleDelay: Duration = .seconds(2)
+    @ObservationIgnored var resumeDelay: Duration = .milliseconds(800)
+    @ObservationIgnored var retryDelay: Duration = .seconds(30)
+
+    @ObservationIgnored private let archive: IngredientContextArchive
+    @ObservationIgnored private let backend: IngredientContextBackend
+    //* recipes in the order their texts are written, the one that settled last first
+    @ObservationIgnored private var order: [UUID] = []
+    @ObservationIgnored private var runTask: Task<Void, Never>?
+    @ObservationIgnored private var runID = 0
+    @ObservationIgnored private var userWorkCount = 0
+    @ObservationIgnored private var quietUntil = ContinuousClock.now
+    @ObservationIgnored private var hasWrittenSinceDrain = false
+
+    init(archive: IngredientContextArchive, backend: IngredientContextBackend) {
+        self.archive = archive
+        self.backend = backend
+    }
+
+    func state(of ingredient: String, in recipeID: UUID) -> IngredientContextState {
+        guard let entry = entries[recipeID], let key = entry.subject.key(matching: ingredient) else {
+            return .none
+        }
+        if let text = entry.texts[key] {
+            return .done(text)
+        }
+        if activeJob == Job(recipeID: recipeID, key: key) {
+            return .writing(partialText)
+        }
+        return entry.pending.contains(key) ? .waiting : .none
+    }
+
+    //* true while a recipe generation or an edit prompt has the model
+    var isPaused: Bool {
+        userWorkCount > 0
+    }
+
+    /// Takes a recipe whose text has stopped changing: after a generation, an accepted edit, typing, or opening it from the library.
+    /// Text written for the same recipe text is kept, and text written for an older one is dropped and queued again.
+    func recipeDidSettle(_ subject: IngredientContextSubject) {
+        let recipeID = subject.recipeID
+        moveToFront(recipeID)
+
+        if var entry = entries[recipeID], entry.subject.fingerprint == subject.fingerprint {
+            let pending = entry.subject.ingredients.map(\.key).filter { key in
+                entry.texts[key] == nil && entry.failures[key, default: 0] < Self.maxAttempts
+            }
+            let ordered = entry.pending.filter(pending.contains) + pending.filter { !entry.pending.contains($0) }
+            if entry.subject.selection != subject.selection || entry.pending != ordered {
+                entry.subject.selection = subject.selection
+                entry.pending = ordered
+                entries[recipeID] = entry
+            }
+            pump()
+            return
+        }
+
+        if activeJob?.recipeID == recipeID {
+            stopRun()
+        }
+
+        var texts: [String: String] = [:]
+        if let stored = archive.load(recipeID) {
+            if stored.fingerprint == subject.fingerprint {
+                texts = stored.texts.filter { text in subject.ingredients.contains { $0.key == text.key } }
+            } else {
+                archive.remove(recipeID)
+            }
+        }
+
+        entries[recipeID] = Entry(
+            subject: subject,
+            texts: texts,
+            pending: subject.ingredients.map(\.key).filter { texts[$0] == nil }
+        )
+        hold(for: settleDelay)
+        pump()
+    }
+
+    //* drops a recipe's texts, for a page that was cleared or deleted
+    func forget(_ recipeID: UUID) {
+        if activeJob?.recipeID == recipeID {
+            stopRun()
+        }
+        if entries.removeValue(forKey: recipeID) != nil {
+            order.removeAll { $0 == recipeID }
+        }
+        archive.remove(recipeID)
+        pump()
+    }
+
+    func prune(keeping recipeIDs: Set<UUID>) {
+        for recipeID in entries.keys where !recipeIDs.contains(recipeID) {
+            forget(recipeID)
+        }
+        archive.prune(keeping: recipeIDs)
+    }
+
+    //* writes this ingredient next, once the request that is running has finished
+    func prioritise(_ ingredient: String, in recipeID: UUID) {
+        guard var entry = entries[recipeID],
+              let key = entry.subject.key(matching: ingredient),
+              let index = entry.pending.firstIndex(of: key) else {
+            return
+        }
+
+        if index > 0 {
+            entry.pending.remove(at: index)
+            entry.pending.insert(key, at: 0)
+            entries[recipeID] = entry
+        }
+        moveToFront(recipeID)
+        pump()
+    }
+
+    //* a generation or an edit prompt takes the model, so the running request stops here and keeps its place in the queue
+    func userWorkDidBegin() {
+        userWorkCount += 1
+        stopRun()
+    }
+
+    func userWorkDidEnd() {
+        userWorkCount = max(0, userWorkCount - 1)
+        guard userWorkCount == 0 else {
+            return
+        }
+        //* queued edit prompts start one after another, and the pause keeps the writer from slipping in between two of them
+        hold(for: resumeDelay)
+        pump()
+    }
+
+    private var nextJob: Job? {
+        for recipeID in order {
+            if let key = entries[recipeID]?.pending.first {
+                return Job(recipeID: recipeID, key: key)
+            }
+        }
+        return nil
+    }
+
+    private func moveToFront(_ recipeID: UUID) {
+        guard order.first != recipeID else {
+            return
+        }
+        order.removeAll { $0 == recipeID }
+        order.insert(recipeID, at: 0)
+    }
+
+    private func hold(for delay: Duration) {
+        quietUntil = max(quietUntil, ContinuousClock.now + delay)
+    }
+
+    private func stopRun() {
+        runID += 1
+        runTask?.cancel()
+        runTask = nil
+        if activeJob != nil {
+            activeJob = nil
+            partialText = ""
+        }
+    }
+
+    private func pump() {
+        guard runTask == nil, userWorkCount == 0 else {
+            return
+        }
+        guard nextJob != nil else {
+            if hasWrittenSinceDrain {
+                hasWrittenSinceDrain = false
+                backend.didDrain()
+            }
+            return
+        }
+
+        runID += 1
+        let id = runID
+        runTask = Task { [weak self] in
+            await self?.run(id)
+        }
+    }
+
+    //! every await may hand the model to the user, so each step checks that this run is still the current one
+    private func run(_ id: Int) async {
+        while quietUntil > ContinuousClock.now {
+            try? await Task.sleep(for: quietUntil - ContinuousClock.now)
+            guard id == runID else {
+                return
+            }
+        }
+
+        let isReady = await backend.isReady()
+        guard id == runID else {
+            return
+        }
+        guard isReady else {
+            //* with no model to write them, the queued texts go back to nothing until the recipe settles again
+            for recipeID in entries.keys where entries[recipeID]?.pending.isEmpty == false {
+                entries[recipeID]?.pending = []
+            }
+            runTask = nil
+            return
+        }
+
+        guard let job = nextJob, let request = entries[job.recipeID]?.subject.request(for: job.key) else {
+            runTask = nil
+            pump()
+            return
+        }
+
+        activeJob = job
+        partialText = ""
+        var didFail = false
+
+        do {
+            let raw = try await backend.write(request) { [weak self] partial in
+                Task { @MainActor [weak self] in
+                    self?.show(IngredientContextText.clean(partial, allowsSwap: request.allowsSwap), run: id)
+                }
+            }
+            guard id == runID else {
+                return
+            }
+
+            let text = IngredientContextText.clean(raw, allowsSwap: request.allowsSwap)
+            if text.isEmpty {
+                fail(job)
+            } else {
+                finish(job, with: text)
+            }
+        } catch {
+            guard id == runID else {
+                return
+            }
+            fail(job)
+            didFail = true
+        }
+
+        activeJob = nil
+        partialText = ""
+        runTask = nil
+        if didFail {
+            hold(for: retryDelay)
+        }
+        pump()
+    }
+
+    private func show(_ partial: String, run id: Int) {
+        guard id == runID, activeJob != nil else {
+            return
+        }
+        partialText = partial
+    }
+
+    private func finish(_ job: Job, with text: String) {
+        guard var entry = entries[job.recipeID] else {
+            return
+        }
+
+        entry.texts[job.key] = text
+        entry.pending.removeAll { $0 == job.key }
+        entries[job.recipeID] = entry
+        hasWrittenSinceDrain = true
+        archive.save(
+            IngredientContextRecord(fingerprint: entry.subject.fingerprint, texts: entry.texts),
+            for: job.recipeID
+        )
+    }
+
+    //* a failed ingredient goes to the back of its recipe's queue, and leaves it after the last attempt
+    private func fail(_ job: Job) {
+        guard var entry = entries[job.recipeID] else {
+            return
+        }
+
+        entry.failures[job.key, default: 0] += 1
+        entry.pending.removeAll { $0 == job.key }
+        if entry.failures[job.key, default: 0] < Self.maxAttempts {
+            entry.pending.append(job.key)
+        }
+        entries[job.recipeID] = entry
+    }
+}
