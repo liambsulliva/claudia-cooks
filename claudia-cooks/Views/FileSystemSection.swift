@@ -16,6 +16,8 @@ struct FileSystemSection: View {
 
     let recipes: [SavedRecipe]
     let selectedRecipeID: UUID?
+    let activeModelDisplayName: String
+    let isModelReady: Bool
     let recipeMarkdown: (SavedRecipe) -> String?
     let isBlank: (SavedRecipe) -> Bool
     let fileURL: (SavedRecipe) -> URL?
@@ -23,60 +25,74 @@ struct FileSystemSection: View {
     let onSelectRecipe: (SavedRecipe) -> Void
     let onDeleteRecipe: (SavedRecipe) -> Void
     let onAddMore: () -> Void
+    let onOpenModelSetup: () -> Void
     var allowsKeyboardNavigation = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
+    @FocusState private var isSearchFocused: Bool
+    @State private var searchQuery = ""
     @State private var recipePendingDeletion: SavedRecipe?
     @State private var hoveredRecipeID: UUID?
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header
+    private var filteredRecipes: [SavedRecipe] {
+        let terms = searchQuery
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
 
-            if recipes.isEmpty {
+        guard !terms.isEmpty else {
+            return recipes
+        }
+
+        return recipes.filter { recipe in
+            let haystack = searchableText(for: recipe)
+            return terms.allSatisfy { haystack.contains($0) }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            sidebarTopBar
+
+            if filteredRecipes.isEmpty {
                 emptyState
             } else {
                 ScrollViewReader { scrollProxy in
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(recipes) { recipe in
-                                recipeCard(recipe)
+                    ScrollView(.vertical, showsIndicators: false) {
+                        LazyVStack(spacing: 3) {
+                            ForEach(filteredRecipes) { recipe in
+                                recipeRow(recipe)
                                     .id(recipe.id)
                             }
                         }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 2)
+                        .padding(.horizontal, 10)
+                        .padding(.top, 4)
+                        .padding(.bottom, 12)
                     }
-                    .contentMargins(.horizontal, 0, for: .scrollContent)
                     .onChange(of: selectedRecipeID) { _, recipeID in
                         guard let recipeID else {
                             return
                         }
 
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
                             scrollProxy.scrollTo(recipeID, anchor: .center)
                         }
                     }
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            sidebarFooter
+        }
         .background {
             HorizontalArrowKeyMonitor(
-                isEnabled: allowsKeyboardNavigation && !recipes.isEmpty,
-                onLeftArrow: { navigateSelection(by: -1) },
-                onRightArrow: { navigateSelection(by: 1) }
+                isEnabled: allowsKeyboardNavigation && !filteredRecipes.isEmpty,
+                onUpArrow: { navigateSelection(by: -1) },
+                onDownArrow: { navigateSelection(by: 1) }
             )
-        }
-        .padding(.vertical, 12)
-        .background {
-            SidebarVibrancyBackground()
-                .ignoresSafeArea(edges: .bottom)
-        }
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(Color(nsColor: .separatorColor))
-                .frame(height: 0.5)
-                .allowsHitTesting(false)
         }
         .alert(
             "Delete Recipe?",
@@ -106,61 +122,117 @@ struct FileSystemSection: View {
         )
     }
 
-    private var header: some View {
-        HStack(spacing: 10) {
-            Label("Cabinet", systemImage: "folder.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+    private var sidebarTopBar: some View {
+        VStack(spacing: 9) {
+            HStack(spacing: 6) {
+                Text("Cabinet")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
 
-            Spacer()
+                if !recipes.isEmpty {
+                    Text("\(recipes.count)")
+                        .font(.caption2.weight(.medium).monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
 
-            Button {
-                onAddMore()
-            } label: {
-                Label("New Recipe", systemImage: "plus")
-                    .font(.callout.weight(.medium))
+                Spacer(minLength: 4)
+
+                SidebarIconButton(
+                    iconName: "solar-add-circle",
+                    helpText: "New Recipe (⌘N)",
+                    accessibilityLabel: "New Recipe",
+                    action: onAddMore
+                )
+                .keyboardShortcut("n", modifiers: .command)
             }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.small)
-            .help("Start a new recipe framework")
+
+            searchField
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+    }
+
+    private var searchField: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        return HStack(spacing: 7) {
+            SolarIcon("solar-magnifer", size: 13.5)
+                .foregroundStyle(isSearchFocused ? .primary : .secondary)
+
+            TextField("Search recipes, ingredients…", text: $searchQuery)
+                .textFieldStyle(.plain)
+                .font(.callout)
+                .focused($isSearchFocused)
+                .onExitCommand {
+                    if !searchQuery.isEmpty {
+                        searchQuery = ""
+                    } else {
+                        isSearchFocused = false
+                    }
+                }
+
+            if !searchQuery.isEmpty {
+                Button {
+                    searchQuery = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background(Color.primary.opacity(isSearchFocused ? 0.09 : 0.055), in: shape)
+        .overlay {
+            shape.strokeBorder(
+                isSearchFocused ? Color.accentColor.opacity(0.85) : Color.primary.opacity(0.09),
+                lineWidth: isSearchFocused ? 1 : 0.5
+            )
+        }
+        .background {
+            Button("") {
+                isSearchFocused = true
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .hidden()
+        }
     }
 
     private var emptyState: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(spacing: 8) {
+            Spacer(minLength: 24)
 
-        return HStack(spacing: 12) {
-            Image(systemName: "doc.richtext")
-                .font(.title3)
+            SolarIcon(searchQuery.isEmpty ? "solar-document-text" : "solar-magnifer", size: 22)
+                .foregroundStyle(.tertiary)
+
+            Text(searchQuery.isEmpty ? "No recipes yet" : "No matching recipes")
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Recipes you generate will appear here.")
-                    .font(.subheadline.weight(.semibold))
-
-                Text("Use New Recipe to start another framework when you are ready.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+            Text(
+                searchQuery.isEmpty
+                    ? "Generate a recipe or tap New Recipe to start another page."
+                    : "Try a different recipe name, framework, or ingredient."
+            )
+            .font(.caption)
+            .foregroundStyle(.tertiary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, 18)
 
             Spacer()
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05), in: shape)
-        .overlay {
-            shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-        }
-        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func recipeCard(_ recipe: SavedRecipe) -> some View {
+    private func recipeRow(_ recipe: SavedRecipe) -> some View {
         let isSelected = selectedRecipeID == recipe.id
         let isHovered = hoveredRecipeID == recipe.id
-        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let thumbShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let thumbShape = RoundedRectangle(cornerRadius: 4, style: .continuous)
 
         return HStack(spacing: 10) {
             MarkdownThumbnailView(
@@ -168,46 +240,49 @@ struct FileSystemSection: View {
                 framework: recipe.framework,
                 isBlank: isBlank(recipe)
             )
-            .frame(width: 54, height: 72)
+            .frame(width: 28, height: 36)
             .clipShape(thumbShape)
             .overlay {
-                thumbShape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
+                thumbShape.strokeBorder(Color.black.opacity(0.14), lineWidth: 0.5)
             }
+            .shadow(color: .black.opacity(0.14), radius: 2, x: 0, y: 1)
 
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 4) {
                     Image(systemName: recipe.framework.icon)
-                        .font(.caption2.weight(.semibold))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(recipe.framework.accentColor)
 
                     Text(recipe.framework.title)
-                        .font(.caption.weight(.medium))
+                        .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    Spacer(minLength: 4)
+
+                    Text(relativeDate(for: recipe.createdAt))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
                 }
 
                 Text(recipe.title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(2)
+                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
                     .foregroundStyle(.primary)
-
-                Text(relativeDate(for: recipe.createdAt))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
-
-            Spacer(minLength: 0)
         }
-        .padding(9)
-        .frame(width: 226, height: 92, alignment: .leading)
-        .background(cardFill(for: recipe, isSelected: isSelected, isHovered: isHovered), in: cardShape)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(rowFill(for: recipe, isSelected: isSelected, isHovered: isHovered), in: rowShape)
         .overlay {
-            cardShape
-                .strokeBorder(
-                    isSelected ? recipe.framework.accentColor : Color.primary.opacity(isHovered ? 0.18 : 0.10),
-                    lineWidth: isSelected ? 1.5 : 0.5
-                )
+            rowShape.strokeBorder(
+                isSelected ? recipe.framework.accentColor.opacity(0.85) : Color.clear,
+                lineWidth: 1.25
+            )
         }
-        .contentShape(cardShape)
+        .contentShape(rowShape)
         .onHover { hovering in
             if hovering {
                 hoveredRecipeID = recipe.id
@@ -235,33 +310,105 @@ struct FileSystemSection: View {
                 Label("Delete…", systemImage: "trash")
             }
         }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isSelected)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isSelected)
     }
 
-    private func cardFill(for recipe: SavedRecipe, isSelected: Bool, isHovered: Bool) -> Color {
+    private var sidebarFooter: some View {
+        HStack(spacing: 4) {
+            SettingsLink {
+                SolarIcon("solar-settings", size: 16)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(SidebarFooterButtonStyle())
+            .help("Settings (⌘,)")
+            .accessibilityLabel("Settings")
+
+            SidebarIconButton(
+                iconName: "solar-cpu",
+                helpText: "Model: \(activeModelDisplayName)",
+                accessibilityLabel: "Model Setup",
+                statusDotColor: isModelReady ? .green : .orange,
+                action: onOpenModelSetup
+            )
+
+            SidebarIconButton(
+                iconName: "solar-fire",
+                isActive: macroCalculationsEnabled,
+                activeTint: .orange,
+                helpText: macroCalculationsEnabled ? "Macros: On (click to turn off)" : "Macros: Off (click to turn on)",
+                accessibilityLabel: "Macro Calculations",
+                action: {
+                    macroCalculationsEnabled.toggle()
+                }
+            )
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .overlay(alignment: .top) {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(height: 0.5)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func rowFill(for recipe: SavedRecipe, isSelected: Bool, isHovered: Bool) -> Color {
         if isSelected {
-            return recipe.framework.accentColor.opacity(0.16)
+            return recipe.framework.accentColor.opacity(0.15)
         }
         if isHovered {
-            return Color.primary.opacity(0.08)
+            return Color.primary.opacity(0.065)
         }
-        return Color.primary.opacity(0.045)
+        return .clear
+    }
+
+    private func searchableText(for recipe: SavedRecipe) -> String {
+        var parts: [String] = [
+            recipe.title,
+            recipe.framework.title,
+            recipe.framework.tagline
+        ]
+
+        for options in recipe.selections.selectedOptions.values {
+            parts.append(contentsOf: options)
+        }
+        for custom in recipe.selections.otherText.values where !custom.isEmpty {
+            parts.append(custom)
+        }
+        for entry in recipe.ingredientEntries {
+            parts.append(entry.name)
+            if let variant = entry.variant, !variant.isEmpty {
+                parts.append(variant)
+            }
+            if let quantity = entry.quantity, !quantity.isEmpty {
+                parts.append(quantity)
+            }
+        }
+        if let markdown = recipeMarkdown(recipe), !markdown.isEmpty {
+            parts.append(markdown)
+        }
+
+        return parts.joined(separator: " ").lowercased()
     }
 
     private func navigateSelection(by offset: Int) {
-        guard !recipes.isEmpty else {
+        let visible = filteredRecipes
+        guard !visible.isEmpty else {
             return
         }
 
-        let currentIndex = recipes.firstIndex { $0.id == selectedRecipeID }
+        let currentIndex = visible.firstIndex { $0.id == selectedRecipeID }
         let baseIndex = currentIndex ?? 0
-        let newIndex = min(max(0, baseIndex + offset), recipes.count - 1)
+        let newIndex = min(max(0, baseIndex + offset), visible.count - 1)
 
         if currentIndex == newIndex, currentIndex != nil {
             return
         }
 
-        onSelectRecipe(recipes[newIndex])
+        onSelectRecipe(visible[newIndex])
     }
 
     private func showInFinder(_ recipe: SavedRecipe) {
@@ -274,20 +421,64 @@ struct FileSystemSection: View {
     }
 }
 
-//* matches native macOS sidebar vibrancy with behind-window frosted glass
-private struct SidebarVibrancyBackground: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .sidebar
-        view.blendingMode = .behindWindow
-        view.state = .followsWindowActiveState
-        return view
+private struct SidebarIconButton: View {
+    let iconName: String
+    var isActive: Bool = false
+    var activeTint: Color = .accentColor
+    let helpText: String
+    let accessibilityLabel: String
+    var statusDotColor: Color? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack(alignment: .topTrailing) {
+                SolarIcon(iconName, size: 16)
+                    .foregroundStyle(isActive ? activeTint : .secondary)
+                    .frame(width: 28, height: 28)
+
+                if let statusDotColor {
+                    Circle()
+                        .fill(statusDotColor)
+                        .frame(width: 5.5, height: 5.5)
+                        .offset(x: -4, y: 4)
+                }
+            }
+        }
+        .buttonStyle(SidebarFooterButtonStyle(isActive: isActive, activeTint: activeTint))
+        .help(helpText)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+private struct SidebarFooterButtonStyle: ButtonStyle {
+    var isActive: Bool = false
+    var activeTint: Color = .accentColor
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+
+        return configuration.label
+            .background(backgroundFill(isPressed: configuration.isPressed), in: shape)
+            .contentShape(shape)
+            .onHover { hovering in
+                isHovered = hovering
+            }
     }
 
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = .sidebar
-        nsView.blendingMode = .behindWindow
-        nsView.state = .followsWindowActiveState
+    private func backgroundFill(isPressed: Bool) -> Color {
+        if isPressed {
+            return Color.primary.opacity(0.14)
+        }
+        if isActive {
+            return activeTint.opacity(isHovered ? 0.22 : 0.14)
+        }
+        if isHovered {
+            return Color.primary.opacity(0.08)
+        }
+        return .clear
     }
 }
 
@@ -309,10 +500,10 @@ private struct MarkdownThumbnailView: View {
                 .allowsHitTesting(false)
             } else {
                 Image(systemName: "doc.richtext")
-                    .font(.title2)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.background.opacity(0.65))
+                    .background(.white)
             }
         }
     }
@@ -335,13 +526,16 @@ private extension View {
     FileSystemSection(
         recipes: [],
         selectedRecipeID: nil,
+        activeModelDisplayName: "Gemma 4 26B",
+        isModelReady: true,
         recipeMarkdown: { _ in nil },
         isBlank: { _ in true },
         fileURL: { _ in nil },
         libraryFolderURL: FileManager.default.temporaryDirectory,
         onSelectRecipe: { _ in },
         onDeleteRecipe: { _ in },
-        onAddMore: {}
+        onAddMore: {},
+        onOpenModelSetup: {}
     )
-    .frame(width: 900)
+    .frame(width: 248, height: 600)
 }

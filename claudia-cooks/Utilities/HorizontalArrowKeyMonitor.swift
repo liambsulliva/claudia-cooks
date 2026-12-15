@@ -6,14 +6,38 @@
 import AppKit
 import SwiftUI
 
-/// Handles unmodified left/right arrow keys for the key window, unless a text field is focused.
+/// Handles unmodified arrow keys for the key window, unless a text field is focused.
 struct HorizontalArrowKeyMonitor: NSViewRepresentable {
     var isEnabled: Bool
-    let onLeftArrow: () -> Void
-    let onRightArrow: () -> Void
+    var axis: Axis = .horizontal
+    let onPrevious: () -> Void
+    let onNext: () -> Void
+
+    init(
+        isEnabled: Bool,
+        axis: Axis = .horizontal,
+        onLeftArrow: @escaping () -> Void,
+        onRightArrow: @escaping () -> Void
+    ) {
+        self.isEnabled = isEnabled
+        self.axis = axis
+        self.onPrevious = onLeftArrow
+        self.onNext = onRightArrow
+    }
+
+    init(
+        isEnabled: Bool,
+        onUpArrow: @escaping () -> Void,
+        onDownArrow: @escaping () -> Void
+    ) {
+        self.isEnabled = isEnabled
+        self.axis = .vertical
+        self.onPrevious = onUpArrow
+        self.onNext = onDownArrow
+    }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onLeftArrow: onLeftArrow, onRightArrow: onRightArrow)
+        Coordinator(axis: axis, onPrevious: onPrevious, onNext: onNext)
     }
 
     func makeNSView(context: Context) -> NSView {
@@ -23,8 +47,9 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        context.coordinator.onLeftArrow = onLeftArrow
-        context.coordinator.onRightArrow = onRightArrow
+        context.coordinator.axis = axis
+        context.coordinator.onPrevious = onPrevious
+        context.coordinator.onNext = onNext
         context.coordinator.setMonitoring(enabled: isEnabled, for: nsView)
     }
 
@@ -33,13 +58,15 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
     }
 
     final class Coordinator {
-        var onLeftArrow: () -> Void
-        var onRightArrow: () -> Void
+        var axis: Axis
+        var onPrevious: () -> Void
+        var onNext: () -> Void
         private var monitor: Any?
 
-        init(onLeftArrow: @escaping () -> Void, onRightArrow: @escaping () -> Void) {
-            self.onLeftArrow = onLeftArrow
-            self.onRightArrow = onRightArrow
+        init(axis: Axis, onPrevious: @escaping () -> Void, onNext: @escaping () -> Void) {
+            self.axis = axis
+            self.onPrevious = onPrevious
+            self.onNext = onNext
         }
 
         func setMonitoring(enabled: Bool, for view: NSView) {
@@ -57,16 +84,19 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
                     return event
                 }
 
-                guard Self.shouldHandle(event, for: view) else {
+                guard Self.shouldHandle(event, for: view, axis: self.axis) else {
                     return event
                 }
 
+                let prevKey = self.axis == .horizontal ? Self.leftArrowKeyCode : Self.upArrowKeyCode
+                let nextKey = self.axis == .horizontal ? Self.rightArrowKeyCode : Self.downArrowKeyCode
+
                 switch event.keyCode {
-                case Self.leftArrowKeyCode:
-                    onLeftArrow()
+                case prevKey:
+                    onPrevious()
                     return nil
-                case Self.rightArrowKeyCode:
-                    onRightArrow()
+                case nextKey:
+                    onNext()
                     return nil
                 default:
                     return event
@@ -83,8 +113,10 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
 
         private static let leftArrowKeyCode: UInt16 = 123
         private static let rightArrowKeyCode: UInt16 = 124
+        private static let downArrowKeyCode: UInt16 = 125
+        private static let upArrowKeyCode: UInt16 = 126
 
-        private static func shouldHandle(_ event: NSEvent, for view: NSView) -> Bool {
+        private static func shouldHandle(_ event: NSEvent, for view: NSView, axis: Axis) -> Bool {
             guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else {
                 return false
             }
@@ -97,7 +129,10 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
                 return false
             }
 
-            return event.keyCode == leftArrowKeyCode || event.keyCode == rightArrowKeyCode
+            if axis == .horizontal {
+                return event.keyCode == leftArrowKeyCode || event.keyCode == rightArrowKeyCode
+            }
+            return event.keyCode == upArrowKeyCode || event.keyCode == downArrowKeyCode
         }
 
         private static func isTextInputFocused() -> Bool {

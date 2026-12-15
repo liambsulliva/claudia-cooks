@@ -55,6 +55,10 @@ final class RecipeBuilderViewModel {
         generationService.usesExplicitGenerateTrigger
     }
 
+    var activeModelDisplayName: String {
+        MLXModelCatalog.option(for: generationService.activeModelName).displayName
+    }
+
     var recipeEditUndoManagerForPreview: UndoManager {
         recipeEditUndoManager
     }

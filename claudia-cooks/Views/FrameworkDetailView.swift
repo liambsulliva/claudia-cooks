@@ -14,9 +14,11 @@ struct FrameworkDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var viewModel: RecipeBuilderViewModel
     @State private var session: RecipeSessionController
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var showFrameworkPicker = false
     @State private var builderPanelWidth = FrameworkBuildScreenLayout.defaultBuilderPanelWidth
     @State private var previewPanelWidth = FrameworkBuildScreenLayout.defaultPreviewPanelWidth
+    @State private var dockHeight: CGFloat = 108
     @State private var screenMode: FrameworkDetailScreenMode = .editor
     @State private var openVariantMenu: (category: IngredientCategory, option: String)?
     @State private var didConfigureSession = false
@@ -55,58 +57,28 @@ struct FrameworkDetailView: View {
     }
 
     var body: some View {
-        GeometryReader { windowGeometry in
-            let useCenterStage = windowGeometry.size.width > FrameworkBuildScreenLayout.centerStageBreakpoint
-            let availablePreviewHeight = windowGeometry.size.height - FrameworkBuildScreenLayout.fileSystemBarHeight
-            let maxPaperHeight = max(
-                min(
-                    windowGeometry.size.height * FrameworkBuildScreenLayout.maxPaperHeightFraction,
-                    availablePreviewHeight
-                        - FrameworkBuildScreenLayout.paperStackTopInset
-                        - FrameworkBuildScreenLayout.paperOverlapIntoBar
-                ),
-                180
-            )
-
-            ZStack {
-                Group {
-                    switch screenMode {
-                    case .editor:
-                        editorScreen(
-                            maxPaperHeight: maxPaperHeight,
-                            availablePreviewHeight: availablePreviewHeight,
-                            useCenterStage: useCenterStage
-                        )
-                        .transition(.opacity)
-
-                    case .graph:
-                        IngredientGraphView(
-                            recipes: libraryStore.recipes,
-                            contentRefreshKey: viewModel.recipeMarkdown
-                        )
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color(nsColor: .windowBackgroundColor))
-                            .transition(.opacity)
+        ZStack {
+            NavigationSplitView(columnVisibility: $columnVisibility) {
+                fileSystemSection
+                    .navigationSplitViewColumnWidth(min: 215, ideal: 248, max: 300)
+            } detail: {
+                detailContent
+                    .navigationTitle(activeFramework.title)
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            screenModePicker
+                        }
                     }
-                }
-                .disabled(showFrameworkPicker)
-
-                if showFrameworkPicker {
-                    FrameworkPickerOverlay(
-                        onSelect: selectFrameworkFromOverlay,
-                        onClose: closeFrameworkPicker
-                    )
-                    .transition(.opacity)
-                    .zIndex(30)
-                }
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: useCenterStage)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: screenMode)
-        }
-        .navigationTitle(activeFramework.title)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                screenModePicker
+            .disabled(showFrameworkPicker)
+
+            if showFrameworkPicker {
+                FrameworkPickerOverlay(
+                    onSelect: selectFrameworkFromOverlay,
+                    onClose: closeFrameworkPicker
+                )
+                .transition(.opacity)
+                .zIndex(30)
             }
         }
         .sheet(isPresented: $viewModel.mlxSetup.showModelSetupSheet) {
@@ -126,29 +98,82 @@ struct FrameworkDetailView: View {
         }
     }
 
+    private var detailContent: some View {
+        GeometryReader { detailGeometry in
+            let useCenterStage = detailGeometry.size.width > FrameworkBuildScreenLayout.centerStageBreakpoint
+            let paperBottomClearance = dockHeight + 28
+            let availablePreviewHeight = max(detailGeometry.size.height - paperBottomClearance, 180)
+            let maxPaperHeight = max(
+                min(
+                    detailGeometry.size.height * FrameworkBuildScreenLayout.maxPaperHeightFraction,
+                    availablePreviewHeight - FrameworkBuildScreenLayout.paperStackTopInset
+                ),
+                180
+            )
+
+            Group {
+                switch screenMode {
+                case .editor:
+                    editorScreen(
+                        maxPaperHeight: maxPaperHeight,
+                        availablePreviewHeight: availablePreviewHeight,
+                        paperBottomClearance: paperBottomClearance,
+                        useCenterStage: useCenterStage
+                    )
+                    .transition(.opacity)
+
+                case .graph:
+                    IngredientGraphView(
+                        recipes: libraryStore.recipes,
+                        contentRefreshKey: viewModel.recipeMarkdown
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                    .transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: useCenterStage)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: screenMode)
+        }
+        .background(Color(nsColor: .windowBackgroundColor))
+    }
+
     private func editorScreen(
         maxPaperHeight: CGFloat,
         availablePreviewHeight: CGFloat,
+        paperBottomClearance: CGFloat,
         useCenterStage: Bool
     ) -> some View {
-        VStack(spacing: 0) {
+        ZStack(alignment: .bottom) {
             buildScreen(
                 maxPaperHeight: maxPaperHeight,
-                availablePaperHeight: availablePreviewHeight
+                availablePaperHeight: availablePreviewHeight,
+                paperBottomClearance: paperBottomClearance
             )
-                .frame(maxWidth: useCenterStage ? FrameworkBuildScreenLayout.centerStageMaxWidth : .infinity)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, useCenterStage ? FrameworkBuildScreenLayout.centerStageHorizontalInset : 0)
-                .padding(
-                    .top,
-                    FrameworkBuildScreenLayout.editorContentTopInset
-                        + (useCenterStage ? FrameworkBuildScreenLayout.centerStageTopInset : 0)
-                )
-                .background(Color(nsColor: .windowBackgroundColor))
+            .frame(maxWidth: useCenterStage ? FrameworkBuildScreenLayout.centerStageMaxWidth : .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, useCenterStage ? FrameworkBuildScreenLayout.centerStageHorizontalInset : 0)
+            .padding(
+                .top,
+                FrameworkBuildScreenLayout.editorContentTopInset
+                    + (useCenterStage ? FrameworkBuildScreenLayout.centerStageTopInset : 0)
+            )
+            .background(Color(nsColor: .windowBackgroundColor))
 
-            fileSystemSection
-                .frame(height: FrameworkBuildScreenLayout.fileSystemBarHeight)
-                .zIndex(10)
+            MiseEnPlaceDock(
+                framework: activeFramework,
+                viewModel: viewModel
+            )
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { newHeight in
+                if abs(dockHeight - newHeight) > 1 {
+                    dockHeight = newHeight
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 14)
+            .zIndex(15)
         }
         .ingredientVariantMenuHost(
             selectionState: { option, category in
@@ -167,7 +192,11 @@ struct FrameworkDetailView: View {
         }
     }
 
-    private func buildScreen(maxPaperHeight: CGFloat, availablePaperHeight: CGFloat) -> some View {
+    private func buildScreen(
+        maxPaperHeight: CGFloat,
+        availablePaperHeight: CGFloat,
+        paperBottomClearance: CGFloat
+    ) -> some View {
         let sheetCount = libraryStore.recipes.count
 
         return HoverSplitView(
@@ -180,7 +209,7 @@ struct FrameworkDetailView: View {
             strategicLeadingWidth: { totalWidth, totalHeight in
                 FrameworkBuildScreenLayout.strategicLeadingWidth(
                     totalWidth: totalWidth,
-                    availablePaperHeight: totalHeight,
+                    availablePaperHeight: max(totalHeight - paperBottomClearance, 180),
                     maxPaperHeight: maxPaperHeight,
                     sheetCount: sheetCount
                 )
@@ -190,18 +219,24 @@ struct FrameworkDetailView: View {
             FrameworkBuilderPanel(
                 framework: activeFramework,
                 viewModel: viewModel,
-                openVariantMenu: $openVariantMenu
+                openVariantMenu: $openVariantMenu,
+                bottomScrollClearance: paperBottomClearance + 14
             )
         } trailing: {
-            previewPanel(maxPaperHeight: maxPaperHeight)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(.trailing, FrameworkBuildScreenLayout.paperStackTrailingMargin)
-                .padding(.bottom, -FrameworkBuildScreenLayout.paperOverlapIntoBar)
-                .zIndex(1)
+            previewPanel(
+                maxPaperHeight: maxPaperHeight,
+                bottomClearance: paperBottomClearance
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            .padding(.trailing, FrameworkBuildScreenLayout.paperStackTrailingMargin)
+            .zIndex(1)
         }
     }
 
-    private func previewPanel(maxPaperHeight: CGFloat) -> some View {
+    private func previewPanel(
+        maxPaperHeight: CGFloat,
+        bottomClearance: CGFloat
+    ) -> some View {
         StackedPaperPreview(
             sheets: session.paperSheets(
                 libraryStore: libraryStore,
@@ -212,6 +247,7 @@ struct FrameworkDetailView: View {
             maxPaperHeight: maxPaperHeight,
             hasStaleSelections: viewModel.hasStaleSelections,
             pendingDiff: viewModel.pendingRecipeEdit,
+            menuOverlap: bottomClearance,
             containerWidth: previewPanelWidth,
             onMarkdownChange: { recipeID, markdown in
                 updateMarkdown(markdown, for: recipeID)
@@ -240,13 +276,17 @@ struct FrameworkDetailView: View {
     private var screenModePicker: some View {
         Picker("View Mode", selection: $screenMode) {
             ForEach(FrameworkDetailScreenMode.allCases) { mode in
-                Label(mode.title, systemImage: mode.icon)
-                    .tag(mode)
+                Label {
+                    Text(mode.title)
+                } icon: {
+                    Image(mode.solarIcon)
+                }
+                .tag(mode)
             }
         }
         .labelsHidden()
         .pickerStyle(.segmented)
-        .frame(width: 210)
+        .frame(width: 196)
     }
 
     private func updateMarkdown(_ markdown: String, for recipeID: UUID) {
@@ -282,6 +322,8 @@ struct FrameworkDetailView: View {
         FileSystemSection(
             recipes: libraryStore.recipes,
             selectedRecipeID: session.selectedRecipe?.id,
+            activeModelDisplayName: viewModel.activeModelDisplayName,
+            isModelReady: viewModel.mlxSetup.modelAvailability == nil,
             recipeMarkdown: { recipe in
                 session.recipeMarkdown(for: recipe, libraryStore: libraryStore)
             },
@@ -300,9 +342,12 @@ struct FrameworkDetailView: View {
                 handleRecipeDeleted(affectedCurrentRecipe: affectedCurrentRecipe)
             },
             onAddMore: {
-                withAnimation(.easeInOut(duration: 0.18)) {
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                     showFrameworkPicker = true
                 }
+            },
+            onOpenModelSetup: {
+                viewModel.mlxSetup.presentModelSetup()
             },
             allowsKeyboardNavigation: !showFrameworkPicker && !viewModel.mlxSetup.showModelSetupSheet
         )
@@ -385,6 +430,9 @@ struct FrameworkDetailView: View {
 
         withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08)) {
             session.selectedRecipe = recipe
+            if screenMode != .editor {
+                screenMode = .editor
+            }
         }
 
         if isNewSelection {
@@ -491,10 +539,10 @@ private enum FrameworkDetailScreenMode: String, CaseIterable, Identifiable {
         }
     }
 
-    var icon: String {
+    var solarIcon: String {
         switch self {
-        case .editor: "doc.richtext"
-        case .graph: "point.3.connected.trianglepath.dotted"
+        case .editor: "solar-document-text"
+        case .graph: "solar-graph"
         }
     }
 }
@@ -502,17 +550,15 @@ private enum FrameworkDetailScreenMode: String, CaseIterable, Identifiable {
 #Preview {
     @Previewable @State var libraryStore = RecipeLibraryStore()
 
-    NavigationStack {
-        FrameworkDetailView(
-            framework: .bowls,
-            sessionRecipeID: UUID(),
-            libraryStore: libraryStore
-        )
-            .frame(
-                width: AppWindowMetrics.builderMinimumSize.width,
-                height: AppWindowMetrics.builderMinimumSize.height
-            )
-    }
+    FrameworkDetailView(
+        framework: .bowls,
+        sessionRecipeID: UUID(),
+        libraryStore: libraryStore
+    )
+    .frame(
+        width: AppWindowMetrics.builderMinimumSize.width,
+        height: AppWindowMetrics.builderMinimumSize.height
+    )
     .environment(libraryStore)
     .environment(IngredientCatalogStore())
 }

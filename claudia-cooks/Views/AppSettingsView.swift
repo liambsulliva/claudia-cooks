@@ -331,7 +331,7 @@ private struct GeneralSettingsView: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     @State private var preferredMeasurementSystem = CookingMeasurementPreferenceStore.preferredSystem
     @State private var preferredGenerationLanguage = RecipeGenerationLanguagePreferenceStore.preferredLanguage
-    @State private var macroCalculationsEnabled = MacroCalculationsPreferenceStore.isEnabled
+    @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
     @State private var savedPreferences: [String] = RecipePreferenceCache.cachedPreferenceBullets()
     @State private var showClearPreferencesConfirm = false
     @State private var preferenceError: String?
@@ -389,9 +389,6 @@ private struct GeneralSettingsView: View {
                     .foregroundStyle(.secondary)
 
                 Toggle("Macro calculations", isOn: $macroCalculationsEnabled)
-                    .onChange(of: macroCalculationsEnabled) { _, newValue in
-                        MacroCalculationsPreferenceStore.isEnabled = newValue
-                    }
             }
 
             Section("Recipe Language") {

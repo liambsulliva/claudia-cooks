@@ -18,16 +18,14 @@ struct ContentView: View {
     var body: some View {
         Group {
             if let activeFramework, let activeSessionRecipeID {
-                NavigationStack {
-                    FrameworkDetailView(
-                        framework: activeFramework,
-                        sessionRecipeID: activeSessionRecipeID,
-                        libraryStore: libraryStore,
-                        initialSelectedRecipeID: initialSelectedRecipeID
-                    ) { selectedFramework in
-                        initialSelectedRecipeID = nil
-                        activateBuilder(for: selectedFramework)
-                    }
+                FrameworkDetailView(
+                    framework: activeFramework,
+                    sessionRecipeID: activeSessionRecipeID,
+                    libraryStore: libraryStore,
+                    initialSelectedRecipeID: initialSelectedRecipeID
+                ) { selectedFramework in
+                    initialSelectedRecipeID = nil
+                    activateBuilder(for: selectedFramework)
                 }
                 .id(activeSessionRecipeID)
             } else {

@@ -6,7 +6,7 @@
 import Foundation
 
 enum MacroCalculationsPreferenceStore: Sendable {
-    private static let userDefaultsKey = "macroCalculationsEnabled"
+    static let userDefaultsKey = "macroCalculationsEnabled"
 
     static var isEnabled: Bool {
         get {

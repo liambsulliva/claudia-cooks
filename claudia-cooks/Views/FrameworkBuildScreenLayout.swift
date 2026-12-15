@@ -20,10 +20,10 @@ enum FrameworkBuildScreenLayout {
     static let centerStageHorizontalInset: CGFloat = 24
     static let centerStageTopInset: CGFloat = 24
     static let builderPaperSpacing: CGFloat = 32
-    static let defaultBuilderPanelWidth: CGFloat = 640
-    static let maxBuilderPanelWidth: CGFloat = 800
-    static let minBuilderPanelWidth: CGFloat = 500
-    static let defaultPreviewPanelWidth: CGFloat = 520
+    static let defaultBuilderPanelWidth: CGFloat = 560
+    static let maxBuilderPanelWidth: CGFloat = 780
+    static let minBuilderPanelWidth: CGFloat = 400
+    static let defaultPreviewPanelWidth: CGFloat = 480
     static let paperStackTrailingMargin: CGFloat = 24
     static let paperAspectRatio: CGFloat = 0.77
     static let paperStackInternalTrailingPadding: CGFloat = 42
