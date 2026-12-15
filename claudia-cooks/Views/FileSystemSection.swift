@@ -38,6 +38,7 @@ struct FileSystemSection: View {
     let onOpenModelSetup: () -> Void
     var allowsKeyboardNavigation = true
     var recipeHover = RecipeHover()
+    var onVisibleRecipesChange: ([UUID]) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
@@ -96,6 +97,9 @@ struct FileSystemSection: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .scrollContentBackground(.hidden)
+        .onChange(of: filteredRecipes.map(\.id), initial: true) { _, recipeIDs in
+            onVisibleRecipesChange(recipeIDs)
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             sidebarFooter
         }

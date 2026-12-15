@@ -21,6 +21,8 @@ struct FrameworkDetailView: View {
     @State private var lastSplitWidth: CGFloat?
     @State private var dockHeight: CGFloat = 108
     @State private var showFrameworkPicker = false
+    //* the sidebar's recipes in the order it shows them, nil until the sidebar first reports
+    @State private var visibleRecipeIDs: [UUID]?
     @State private var recipeHover = RecipeHover()
     @State private var screenMode: FrameworkDetailScreenMode = .editor
     @State private var openVariantMenu: (category: IngredientCategory, option: String)?
@@ -102,6 +104,7 @@ struct FrameworkDetailView: View {
                 }
             }
         }
+        .background { recipeNumberShortcuts }
         .overlay {
             if showFrameworkPicker {
                 FrameworkPickerOverlay(
@@ -304,8 +307,31 @@ struct FrameworkDetailView: View {
                 viewModel.mlxSetup.presentModelSetup()
             },
             allowsKeyboardNavigation: !showFrameworkPicker && !viewModel.mlxSetup.showModelSetupSheet,
-            recipeHover: recipeHover
+            recipeHover: recipeHover,
+            onVisibleRecipesChange: { visibleRecipeIDs = $0 }
         )
+    }
+
+    //* ⌘1 to ⌘9 open the first nine recipes the sidebar lists, and work while it is closed
+    private var recipeNumberShortcuts: some View {
+        ForEach(1...9, id: \.self) { number in
+            Button("") {
+                selectRecipe(atSidebarPosition: number - 1)
+            }
+            .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
+        }
+        .disabled(showFrameworkPicker || viewModel.mlxSetup.showModelSetupSheet)
+        .hidden()
+    }
+
+    private func selectRecipe(atSidebarPosition position: Int) {
+        let order = visibleRecipeIDs ?? libraryStore.recipes.map(\.id)
+        guard order.indices.contains(position),
+              let recipe = libraryStore.recipes.first(where: { $0.id == order[position] }) else {
+            return
+        }
+
+        selectRecipe(recipe)
     }
 
     private var editingRecipeID: UUID {
