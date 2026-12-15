@@ -16,7 +16,7 @@ struct FrameworkCardButton: View {
             Image(systemName: framework.icon)
                 .font(.system(size: compact ? 24 : 36, weight: .semibold))
                 .symbolRenderingMode(.palette)
-                .foregroundStyle(.primary, .secondary)
+                .foregroundStyle(.primary, Color.appSecondaryText)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Spacer(minLength: 8)
@@ -29,7 +29,7 @@ struct FrameworkCardButton: View {
 
                 Text(framework.tagline)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 Text(framework.dishExamples)
                     .font(.caption)

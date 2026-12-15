@@ -177,7 +177,7 @@ struct FileSystemSection: View {
 
         return HStack(spacing: 7) {
             SolarIcon("solar-magnifer", size: 14)
-                .foregroundStyle(isSearchFocused ? Color.primary : Color.secondary)
+                .foregroundStyle(isSearchFocused ? Color.primary : Color.appSecondaryText)
 
             TextField("Search recipes, ingredients…", text: $searchQuery)
                 .textFieldStyle(.plain)
@@ -197,7 +197,7 @@ struct FileSystemSection: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.appSecondaryText)
                 }
                 .buttonStyle(.plain)
                 .clickablePointer()
@@ -230,11 +230,11 @@ struct FileSystemSection: View {
             Spacer(minLength: 24)
 
             SolarIcon(searchQuery.isEmpty ? "solar-document-text" : "solar-magnifer", size: 22)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
 
             Text(searchQuery.isEmpty ? "No recipes yet" : "No matching recipes")
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
 
             Text(
                 searchQuery.isEmpty
@@ -275,11 +275,11 @@ struct FileSystemSection: View {
                     Image(systemName: recipe.framework.icon)
                         .font(.system(size: 10, weight: .semibold))
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(.primary, .secondary)
+                        .foregroundStyle(.primary, Color.appSecondaryText)
 
                     Text(recipe.framework.title)
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.appSecondaryText)
                         .lineLimit(1)
 
                     Spacer(minLength: 4)
@@ -409,7 +409,7 @@ struct FileSystemSection: View {
 
             SidebarIconButton(
                 iconName: "solar-fire",
-                iconTint: macroCalculationsEnabled ? .primary : .secondary,
+                iconTint: macroCalculationsEnabled ? .primary : .appSecondaryText,
                 isActive: macroCalculationsEnabled,
                 activeTint: accentColor,
                 helpText: macroCalculationsEnabled ? "Macros: On (click to turn off)" : "Macros: Off (click to turn on)",
@@ -551,7 +551,7 @@ struct FileSystemSection: View {
 
 private struct SidebarIconButton: View {
     let iconName: String
-    var iconTint: Color = .secondary
+    var iconTint: Color = .appSecondaryText
     var isActive: Bool = false
     var activeTint: Color = .accentColor
     let helpText: String
@@ -600,7 +600,7 @@ private struct MarkdownThumbnailView: View {
             } else {
                 Image(systemName: "doc.richtext")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.white)
             }

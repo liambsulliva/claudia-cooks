@@ -187,7 +187,7 @@ struct IngredientOptionChip: View {
                 if !selectionState.variants.isEmpty {
                     Text(selectionState.variants.joined(separator: ", "))
                         .font(.system(size: ChipLabelMetrics.variantFontSize, weight: .medium))
-                        .foregroundStyle(isActive ? category.accentColor : .secondary)
+                        .foregroundStyle(isActive ? category.accentColor : Color.appSecondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -198,7 +198,7 @@ struct IngredientOptionChip: View {
             if variants != nil {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(isActive ? category.accentColor.opacity(0.9) : .secondary)
+                    .foregroundStyle(isActive ? category.accentColor.opacity(0.9) : Color.appSecondaryText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -10,13 +10,13 @@ struct ThemeSettingsView: View {
         Form {
             Section("Theme") {
                 Text("Each theme has a light and a dark half, and your Mac's appearance picks which one shows.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 ThemePicker()
 
                 Text("Point at a theme or use the arrow keys to try it. Click or press Return to keep it, and press Escape to go back.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
             }
         }
         .formStyle(.grouped)

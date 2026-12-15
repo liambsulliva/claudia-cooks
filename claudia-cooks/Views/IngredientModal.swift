@@ -206,7 +206,7 @@ private struct IngredientModal: View {
                 if !details.isEmpty {
                     Text(details.joined(separator: " · "))
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.appSecondaryText)
                 }
             }
 
@@ -215,7 +215,7 @@ private struct IngredientModal: View {
             Button(action: inspector.close) {
                 Image(systemName: "xmark")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
                     .frame(width: 26, height: 26)
             }
             .buttonStyle(GhostButtonStyle())
@@ -368,7 +368,7 @@ private struct IngredientModal: View {
 
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
             }
             .padding(.leading, 10)
             .padding(.trailing, 8)
@@ -383,7 +383,7 @@ private struct IngredientModal: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
                 .accessibilityAddTraits(.isHeader)
 
             content()
@@ -505,7 +505,7 @@ private struct IngredientFactsBlock: View {
                 GridRow {
                     Text(row.label)
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.appSecondaryText)
                         .gridColumnAlignment(.leading)
 
                     Text(row.text)

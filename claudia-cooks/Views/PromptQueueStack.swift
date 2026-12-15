@@ -38,7 +38,7 @@ struct PromptQueueStack: View {
         HStack(spacing: 2) {
             Text(prompt.text.replacingOccurrences(of: "\n", with: " "))
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -49,7 +49,7 @@ struct PromptQueueStack: View {
             } label: {
                 Image(systemName: "pencil")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
                     .frame(width: 22, height: 22)
             }
             .buttonStyle(GhostButtonStyle())
@@ -61,7 +61,7 @@ struct PromptQueueStack: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
                     .frame(width: 22, height: 22)
             }
             .buttonStyle(GhostButtonStyle())

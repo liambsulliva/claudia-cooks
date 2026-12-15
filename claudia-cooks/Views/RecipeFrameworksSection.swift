@@ -35,7 +35,7 @@ struct RecipeFrameworksSection: View {
 
                 Text("Pick a framework to start building. Each one gives you a flexible structure for creating your own recipes.")
                     .font(.title3)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)

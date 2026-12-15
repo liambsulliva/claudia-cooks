@@ -55,7 +55,7 @@ struct IngredientCategorySection: View {
                     VStack(alignment: .leading, spacing: 7) {
                         Text(group.subgroup)
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.appSecondaryText)
 
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
                             ForEach(group.options, id: \.self) { option in
@@ -132,7 +132,7 @@ struct IngredientCategorySection: View {
             Image(systemName: category.icon)
                 .font(.subheadline.weight(.semibold))
                 .symbolRenderingMode(.palette)
-                .foregroundStyle(.primary, .secondary)
+                .foregroundStyle(.primary, Color.appSecondaryText)
 
             Text(category.title)
                 .font(.headline)
@@ -143,7 +143,7 @@ struct IngredientCategorySection: View {
             if selectionCount > 0 {
                 Text("\(selectionCount) / \(category.maxSelectionCount)")
                     .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(isAtCategoryCap ? Color.red.opacity(0.9) : .secondary)
+                    .foregroundStyle(isAtCategoryCap ? Color.red.opacity(0.9) : Color.appSecondaryText)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
@@ -191,7 +191,7 @@ struct IngredientCategorySection: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
                     .frame(width: 16, height: 16)
             }
             .buttonStyle(.plain)
@@ -218,7 +218,7 @@ struct IngredientCategorySection: View {
         } label: {
             Label("Custom", systemImage: "plus")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
                 .frame(maxWidth: .infinity, minHeight: 30)
                 .overlay {
                     shape.strokeBorder(

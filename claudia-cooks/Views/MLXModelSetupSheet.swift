@@ -19,7 +19,7 @@ struct MLXModelSetupSheet: View {
 
             Text("Claudia writes recipes on this Mac with Gemma 4 26B, which streams from the SSD in about 2 GB of RAM.")
                 .font(.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
                 .fixedSize(horizontal: false, vertical: true)
 
             if isDownloading {
@@ -62,7 +62,7 @@ struct MLXModelSetupSheet: View {
         Label {
             Text("The download is about 14.3 GB, and you can pause and resume it anytime.")
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "clock.badge.exclamationmark")
@@ -79,7 +79,7 @@ struct MLXModelSetupSheet: View {
             Label {
                 Text("Streaming Gemma 4 26B directly into local .gturbo storage for on-device generation.")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "arrow.down.circle")
@@ -95,7 +95,7 @@ struct MLXModelSetupSheet: View {
                         if let percent = downloadProgress.percentComplete {
                             Text("\(percent)%")
                                 .font(.callout.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.appSecondaryText)
                         }
                     }
                     .progressViewStyle(.linear)
@@ -107,7 +107,7 @@ struct MLXModelSetupSheet: View {
                 HStack {
                     Text(downloadProgress.detailLine)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.appSecondaryText)
 
                     Spacer()
 

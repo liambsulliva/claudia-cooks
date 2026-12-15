@@ -74,7 +74,7 @@ struct MiseEnPlaceDock: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(showsModelMenuHover ? .primary : .secondary)
+                        .foregroundStyle(showsModelMenuHover ? Color.primary : Color.appSecondaryText)
                         .padding(.horizontal, 12)
                         .frame(height: 32)
                         .contentShape(modelMenuShape)
@@ -158,7 +158,7 @@ struct MiseEnPlaceDock: View {
             if viewModel.showsNoChangesNotice {
                 Text("No changes")
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
                     .padding(.horizontal, 12)
                     .frame(height: 28)
                     .background(Self.fill(for: colorScheme), in: Capsule())
@@ -329,7 +329,7 @@ struct MiseEnPlaceDock: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
             }
             .buttonStyle(.plain)
             .clickablePointer()

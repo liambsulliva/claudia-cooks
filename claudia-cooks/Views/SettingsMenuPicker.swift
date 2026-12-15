@@ -26,7 +26,7 @@ struct SettingsMenuPicker<Value: Hashable>: View {
 
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.appSecondaryText)
                 }
                 .padding(.leading, 8)
                 .padding(.trailing, 6)

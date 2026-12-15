@@ -19,7 +19,7 @@ struct MeasurementUnitToggle: View {
                 } label: {
                     Text(option.toggleTitle)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(option == system ? .primary : .secondary)
+                        .foregroundStyle(option == system ? Color.primary : Color.appSecondaryText)
                         .padding(.horizontal, 8)
                         .frame(height: 28)
                 }

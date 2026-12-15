@@ -41,11 +41,11 @@ private struct GeneralSettingsView: View {
         Form {
             Section("Saved Preferences") {
                 Text("Claudia learns up to \(RecipePreferenceCache.maxPromptBullets) cooking notes from your recipe edits and includes them in future generations.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 if savedPreferences.isEmpty {
                     Text("No saved preferences yet.")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.appSecondaryText)
                 } else {
                     ForEach(Array(savedPreferences.enumerated()), id: \.offset) { index, bullet in
                         HStack(alignment: .top, spacing: 10) {
@@ -60,7 +60,7 @@ private struct GeneralSettingsView: View {
                             }
                             .buttonStyle(.borderless)
                             .clickablePointer()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.appSecondaryText)
                             .help("Remove this preference note")
                         }
                     }
@@ -68,7 +68,7 @@ private struct GeneralSettingsView: View {
                     HStack {
                         Text("\(savedPreferences.count) / \(RecipePreferenceCache.maxPromptBullets) cached notes")
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.appSecondaryText)
 
                         Spacer()
 
@@ -89,14 +89,14 @@ private struct GeneralSettingsView: View {
 
             Section("Nutrition") {
                 Text("When enabled, Claudia estimates per-serving calories, protein, carbs, and fat after generating the recipe.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 Toggle("Macro calculations", isOn: $macroCalculationsEnabled)
             }
 
             Section("Recipe Language") {
                 Text("Choose the language Claudia uses for titles, ingredients, steps, and tips.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 SettingsMenuPicker(
                     title: "Generation language",
@@ -110,7 +110,7 @@ private struct GeneralSettingsView: View {
 
             Section("Recipe Measurements") {
                 Text("Choose the units for new recipes and for the recipe open in the editor.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 Picker("Measurement units", selection: $preferredMeasurementSystem) {
                     Text("No preference").tag(Optional<CookingMeasurementSystem>.none)
@@ -124,13 +124,13 @@ private struct GeneralSettingsView: View {
                 if let preferredMeasurementSystem {
                     Text(preferredMeasurementSystem.settingsDetail)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.appSecondaryText)
                 }
             }
 
             Section("Ingredient Catalog") {
                 Text("Catalog edits are saved locally and update the builder, variant menus, recipe prompts, and ingredient graph matching.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 Button("Reset Entire Catalog", role: .destructive) {
                     ingredientCatalog.resetCatalog()

@@ -14,7 +14,7 @@ struct ModelSettingsView: View {
         Form {
             Section("Active Model") {
                 Text("Choose the local model Claudia uses for on-device recipe generation.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 SettingsMenuPicker(
                     title: "Use model",
@@ -31,7 +31,7 @@ struct ModelSettingsView: View {
 
             Section("Installed Models") {
                 Text("Download missing models or remove local model files. Claudia keeps at least one downloaded model available.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 if viewModel.isRefreshing && viewModel.modelItems.isEmpty {
                     ProgressView("Checking installed models...")
@@ -44,7 +44,7 @@ struct ModelSettingsView: View {
 
             Section("Custom Hugging Face Models") {
                 Text("Add MLX-compatible Hugging Face repositories, then download and select them like the built-in models.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 HStack(spacing: 10) {
                     TextField("organization/model-name", text: $viewModel.customModelDraft)
@@ -85,7 +85,7 @@ struct ModelSettingsView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(item.modelName)
                 .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
                 .textSelection(.enabled)
 
             if item.isDownloaded {
@@ -123,13 +123,13 @@ struct ModelSettingsView: View {
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
                                 .background(.secondary.opacity(0.12), in: Capsule())
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(Color.appSecondaryText)
                         }
                     }
 
                     Text(item.detail)
                         .font(.callout)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.appSecondaryText)
 
                     Text(item.modelName)
                         .font(.caption.monospaced())
@@ -160,7 +160,7 @@ struct ModelSettingsView: View {
         } else {
             Label("Not downloaded", systemImage: "icloud.and.arrow.down")
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
         }
     }
 
@@ -206,7 +206,7 @@ struct ModelSettingsView: View {
                     if let percent = downloadProgress.percentComplete {
                         Text("\(percent)%")
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.appSecondaryText)
                     }
                 }
             } else {
@@ -215,7 +215,7 @@ struct ModelSettingsView: View {
 
             Text(downloadProgress.detailLine)
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
         } else {
             ProgressView("Starting download...")
         }

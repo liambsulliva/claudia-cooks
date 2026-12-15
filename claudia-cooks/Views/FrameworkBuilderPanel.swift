@@ -52,7 +52,7 @@ struct FrameworkBuilderPanel: View {
             Image(systemName: framework.icon)
                 .font(.system(size: 16, weight: .semibold))
                 .symbolRenderingMode(.palette)
-                .foregroundStyle(.primary, .secondary)
+                .foregroundStyle(.primary, Color.appSecondaryText)
                 .frame(width: 34, height: 34)
                 .background(
                     framework.surfaceTint.opacity(0.14),
@@ -66,7 +66,7 @@ struct FrameworkBuilderPanel: View {
 
                 Text(framework.tagline)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -82,7 +82,7 @@ struct FrameworkBuilderPanel: View {
             HStack(alignment: .center, spacing: 10) {
                 Label(message, systemImage: "info.circle")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.appSecondaryText)
 
                 Spacer(minLength: 8)
 

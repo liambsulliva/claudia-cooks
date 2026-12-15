@@ -37,9 +37,9 @@ func contrast(_ first: RGBA, _ second: RGBA) -> Double {
     return (lighter + 0.05) / (darker + 0.05)
 }
 
-// the system label colours the app draws its text in
+// the system label colours, the app draws its main text in the first and no longer draws the second
 let primaryText = (light: RGBA(red: 0, green: 0, blue: 0, alpha: 0.85), dark: RGBA(red: 1, green: 1, blue: 1, alpha: 0.85))
-let secondaryText = (light: RGBA(red: 0, green: 0, blue: 0, alpha: 0.5), dark: RGBA(red: 1, green: 1, blue: 1, alpha: 0.55))
+let systemSecondaryText = (light: RGBA(red: 0, green: 0, blue: 0, alpha: 0.5), dark: RGBA(red: 1, green: 1, blue: 1, alpha: 0.55))
 
 //* every opaque colour text can sit on, the see-through fills laid over the window colour
 func surfaces(_ palette: ThemePalette) -> [(name: String, color: RGBA)] {
@@ -72,23 +72,31 @@ precondition(
         background: .system(.windowBackground), surface: .system(.controlBackground),
         inset: .system(.textBackground), raised: .system(.windowBackground),
         sidebarTint: .rgb(red: 0, green: 0, blue: 0, alpha: 0),
-        dock: .rgb(red: 0.955, green: 0.955, blue: 0.955, alpha: 0.97)
+        dock: .rgb(red: 0.955, green: 0.955, blue: 0.955, alpha: 0.97),
+        secondaryText: .rgb(red: 0, green: 0, blue: 0, alpha: 0.6)
     )
 )
 precondition(
     ThemeCatalog.standard.dark == ThemePalette(
         background: .hex(0x111111), surface: .hex(0x222222), inset: .hex(0x0C0C0C), raised: .hex(0x1C1C1C),
-        sidebarTint: .hex(0x111111, alpha: 0.7), dock: .hex(0x1C1C1C, alpha: 0.97)
+        sidebarTint: .hex(0x111111, alpha: 0.7), dock: .hex(0x1C1C1C, alpha: 0.97),
+        secondaryText: .rgb(red: 1, green: 1, blue: 1, alpha: 0.55)
     )
 )
 
 let slots: [(name: String, path: KeyPath<ThemePalette, ThemeColor>, opaque: Bool)] = [
     ("background", \.background, true), ("surface", \.surface, true), ("inset", \.inset, true),
     ("raised", \.raised, true), ("sidebarTint", \.sidebarTint, false), ("dock", \.dock, false),
+    ("secondaryText", \.secondaryText, false),
 ]
-// black at half strength reaches 3.98 to 1 on white, so no light surface can give it 4.5, and a theme may lose 0.2 of that
+// the system's light secondary label is black at half strength, which stops at 3.98 to 1 on white
 let white = RGBA(red: 1, green: 1, blue: 1, alpha: 1)
-let lightSecondaryFloor = contrast(over(secondaryText.light, white), white) - 0.2
+precondition(contrast(over(systemSecondaryText.light, white), white) < 4.5)
+
+//* a warm off-white, red over green over blue with a clear gap from red to blue
+func isCream(_ color: RGBA) -> Bool {
+    color.red >= color.green && color.green >= color.blue && color.red - color.blue > 0.03
+}
 var lowestPrimary = Double.infinity
 var lowestDarkSecondary = Double.infinity
 var lowestLightSecondary = Double.infinity
@@ -120,15 +128,17 @@ for theme in themes {
         precondition(primary.ratio >= 4.5, "\(label) text on \(primary.name) is \(primary.ratio) to 1")
         lowestPrimary = min(lowestPrimary, primary.ratio)
 
-        let secondary = lowestContrast(isDark ? secondaryText.dark : secondaryText.light, on: palette)
+        let secondary = lowestContrast(resolved(palette.secondaryText), on: palette)
+        precondition(secondary.ratio >= 4.5, "\(label) secondary text on \(secondary.name) is \(secondary.ratio) to 1")
+        precondition(secondary.ratio < primary.ratio, "\(label) secondary text is as strong as the main text")
         if isDark {
-            precondition(secondary.ratio >= 4.5, "\(label) secondary text on \(secondary.name) is \(secondary.ratio) to 1")
+            // the dark halves keep the strength the system label had
+            precondition(palette.secondaryText == .rgb(red: 1, green: 1, blue: 1, alpha: 0.55), "\(label) secondary text moved")
             lowestDarkSecondary = min(lowestDarkSecondary, secondary.ratio)
         } else {
-            precondition(
-                secondary.ratio >= lightSecondaryFloor,
-                "\(label) secondary text on \(secondary.name) is \(secondary.ratio) to 1, under \(lightSecondaryFloor)"
-            )
+            for surface in surfaces(palette) {
+                precondition(!isCream(surface.color), "\(label) \(surface.name) is a cream")
+            }
             lowestLightSecondary = min(lowestLightSecondary, secondary.ratio)
         }
     }

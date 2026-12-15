@@ -28,6 +28,7 @@ struct ThemeColors {
     let inset: NSColor
     let raised: NSColor
     let sidebarTint: NSColor
+    let secondaryText: NSColor
 
     init(theme: AppTheme) {
         background = Self.color(\.background, in: theme)
@@ -35,6 +36,7 @@ struct ThemeColors {
         inset = Self.color(\.inset, in: theme)
         raised = Self.color(\.raised, in: theme)
         sidebarTint = Self.color(\.sidebarTint, in: theme)
+        secondaryText = Self.color(\.secondaryText, in: theme)
     }
 
     private static func color(_ slot: KeyPath<ThemePalette, ThemeColor>, in theme: AppTheme) -> NSColor {
@@ -53,6 +55,7 @@ extension NSColor {
     static var appInset: NSColor { ThemeStore.shared.colors.inset }
     static var appRaised: NSColor { ThemeStore.shared.colors.raised }
     static var appSidebarTint: NSColor { ThemeStore.shared.colors.sidebarTint }
+    static var appSecondaryText: NSColor { ThemeStore.shared.colors.secondaryText }
 }
 
 extension Color {
@@ -61,4 +64,5 @@ extension Color {
     static var appInset: Color { Color(nsColor: .appInset) }
     static var appRaised: Color { Color(nsColor: .appRaised) }
     static var appSidebarTint: Color { Color(nsColor: .appSidebarTint) }
+    static var appSecondaryText: Color { Color(nsColor: .appSecondaryText) }
 }
