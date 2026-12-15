@@ -45,15 +45,24 @@ struct FileSystemSection: View {
     @FocusState private var isSearchFocused: Bool
     @State private var searchQuery = ""
     @State private var recipePendingDeletion: SavedRecipe?
-    @State private var dropTarget: UUID?
+    @State private var draggedRecipeID: UUID?
+    @State private var dropPlacement: SidebarRecipeReorder.DropPlacement?
+    @State private var rowHeights: [UUID: CGFloat] = [:]
 
-    private var filteredRecipes: [SavedRecipe] {
-        let terms = searchQuery
+    private var searchTerms: [String] {
+        searchQuery
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
             .split(whereSeparator: \.isWhitespace)
             .map(String.init)
+    }
 
+    private var isSearchActive: Bool {
+        !searchTerms.isEmpty
+    }
+
+    private var filteredRecipes: [SavedRecipe] {
+        let terms = searchTerms
         guard !terms.isEmpty else {
             return recipes
         }
@@ -73,14 +82,31 @@ struct FileSystemSection: View {
             } else {
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(spacing: 3) {
+                        LazyVStack(spacing: 0) {
                             ForEach(filteredRecipes) { recipe in
                                 recipeRow(recipe)
                                     .id(recipe.id)
                             }
+
+                            if !isSearchActive, let lastRecipe = recipes.last, recipes.count > 1 {
+                                Color.clear
+                                    .frame(height: 36)
+                                    .contentShape(Rectangle())
+                                    .onDrop(
+                                        of: [Self.dragType],
+                                        delegate: SidebarTrailingDropDelegate(
+                                            lastRecipeID: lastRecipe.id,
+                                            recipeIDs: recipes.map(\.id),
+                                            isFiltering: isSearchActive,
+                                            draggedRecipeID: $draggedRecipeID,
+                                            dropPlacement: $dropPlacement,
+                                            onMove: move
+                                        )
+                                    )
+                            }
                         }
                         .padding(.horizontal, 10)
-                        .padding(.top, 4)
+                        .padding(.top, 2.5)
                         .padding(.bottom, 12)
                     }
                     .onChange(of: selectedRecipeID) { _, recipeID in
@@ -99,6 +125,12 @@ struct FileSystemSection: View {
         .scrollContentBackground(.hidden)
         .onChange(of: filteredRecipes.map(\.id), initial: true) { _, recipeIDs in
             onVisibleRecipesChange(recipeIDs)
+        }
+        .onChange(of: isSearchActive) { _, active in
+            if active {
+                dropPlacement = nil
+                draggedRecipeID = nil
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             sidebarFooter
@@ -254,6 +286,8 @@ struct FileSystemSection: View {
     private func recipeRow(_ recipe: SavedRecipe) -> some View {
         let isSelected = selectedRecipeID == recipe.id
         let isHovered = recipeHover.recipeID == recipe.id
+        let isDraggedInList = draggedRecipeID == recipe.id && dropPlacement != nil
+        let rowDropEdge = dropPlacement?.recipeID == recipe.id ? dropPlacement?.edge : nil
         let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let thumbShape = RoundedRectangle(cornerRadius: 4, style: .continuous)
 
@@ -312,7 +346,22 @@ struct FileSystemSection: View {
                 lineWidth: 1.25
             )
         }
-        .contentShape(rowShape)
+        .opacity(isDraggedInList ? 0.45 : 1)
+        .padding(.vertical, 1.5)
+        .contentShape(Rectangle())
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+            rowHeights[recipe.id] = height
+        }
+        .overlay(alignment: .top) {
+            if rowDropEdge == .before {
+                dropIndicator
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if rowDropEdge == .after {
+                dropIndicator
+            }
+        }
         .onHover { hovering in
             if hovering {
                 recipeHover.recipeID = recipe.id
@@ -320,9 +369,14 @@ struct FileSystemSection: View {
                 clearHover(for: recipe)
             }
         }
-        .onDisappear { clearHover(for: recipe) }
+        .onDisappear {
+            clearHover(for: recipe)
+            rowHeights.removeValue(forKey: recipe.id)
+        }
         .pointerStyle(.link)
         .onTapGesture {
+            draggedRecipeID = nil
+            dropPlacement = nil
             NSApp.keyWindow?.makeFirstResponder(nil)
             onSelectRecipe(recipe)
         }
@@ -330,34 +384,34 @@ struct FileSystemSection: View {
         .accessibilityLabel("\(recipe.title), \(recipe.framework.title)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .onDrag {
+            clearHover(for: recipe)
             let provider = fileURL(recipe).flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider()
-            let data = Data(recipe.id.uuidString.utf8)
-            provider.registerDataRepresentation(forTypeIdentifier: Self.dragType, visibility: .ownProcess) { completion in
-                completion(data, nil)
-                return nil
+            // keep Finder file drag working during search, while turning off list reorder
+            if !isSearchActive {
+                draggedRecipeID = recipe.id
+                let data = Data(recipe.id.uuidString.utf8)
+                provider.registerDataRepresentation(forTypeIdentifier: Self.dragType, visibility: .ownProcess) { completion in
+                    completion(data, nil)
+                    return nil
+                }
+            } else {
+                draggedRecipeID = nil
+                dropPlacement = nil
             }
             return provider
         }
-        .overlay {
-            if dropTarget == recipe.id {
-                rowShape.strokeBorder(Color.primary.opacity(0.5), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onDrop(of: [Self.dragType], isTargeted: Binding(
-            get: { dropTarget == recipe.id },
-            set: { targeted in
-                if targeted { dropTarget = recipe.id }
-                else if dropTarget == recipe.id { dropTarget = nil }
-            }
-        )) { providers in
-            guard let provider = providers.first else { return false }
-            provider.loadDataRepresentation(forTypeIdentifier: Self.dragType) { data, _ in
-                guard let data, let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else { return }
-                Task { @MainActor in move(id, to: recipe.id) }
-            }
-            return true
-        }
+        .onDrop(
+            of: [Self.dragType],
+            delegate: SidebarRecipeDropDelegate(
+                targetRecipeID: recipe.id,
+                rowHeight: rowHeights[recipe.id] ?? 53,
+                recipeIDs: recipes.map(\.id),
+                isFiltering: isSearchActive,
+                draggedRecipeID: $draggedRecipeID,
+                dropPlacement: $dropPlacement,
+                onMove: move
+            )
+        )
         .contextMenu {
             Button("Copy Recipe", systemImage: "doc.on.doc") { _ = copyRecipe(recipe) }
                 .disabled(isBlank(recipe))
@@ -379,6 +433,22 @@ struct FileSystemSection: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isSelected)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: rowDropEdge)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: isDraggedInList)
+    }
+
+    private var dropIndicator: some View {
+        HStack(spacing: 0) {
+            Circle()
+                .fill(accentColor)
+                .frame(width: 6, height: 6)
+
+            Capsule()
+                .fill(accentColor)
+                .frame(height: 2)
+        }
+        .padding(.horizontal, 4)
+        .allowsHitTesting(false)
     }
 
     private func clearHover(for recipe: SavedRecipe) {
@@ -470,7 +540,7 @@ struct FileSystemSection: View {
         return parts.joined(separator: " ").lowercased()
     }
 
-    private static let dragType = "com.claudia-cooks.recipe-id"
+    fileprivate static let dragType = "com.claudia-cooks.recipe-id"
     @Observable
     fileprivate final class RecipeClipboard {
         var contents: (recipe: SavedRecipe, markdown: String, change: Int)?
@@ -507,13 +577,11 @@ struct FileSystemSection: View {
     }
 
     private func moveButton(_ recipe: SavedRecipe, offset: Int) -> some View {
-        let visible = filteredRecipes
-        let index = visible.firstIndex { $0.id == recipe.id }.map { $0 + offset }
-        let target = index.flatMap { visible.indices.contains($0) ? visible[$0] : nil }
+        let targetID = SidebarRecipeReorder.stepTarget(for: recipe.id, offset: offset, in: filteredRecipes.map(\.id))
         return Button(offset < 0 ? "Move Up" : "Move Down", systemImage: offset < 0 ? "arrow.up" : "arrow.down") {
-            if let target { move(recipe.id, to: target.id) }
+            if let targetID { move(recipe.id, to: targetID) }
         }
-        .disabled(target == nil)
+        .disabled(targetID == nil)
     }
 
     private func move(_ id: UUID, to target: UUID) {
@@ -546,6 +614,201 @@ struct FileSystemSection: View {
 
     private func relativeDate(for date: Date) -> String {
         Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+private struct SidebarRecipeDropDelegate: DropDelegate {
+    let targetRecipeID: UUID
+    let rowHeight: CGFloat
+    let recipeIDs: [UUID]
+    let isFiltering: Bool
+    @Binding var draggedRecipeID: UUID?
+    @Binding var dropPlacement: SidebarRecipeReorder.DropPlacement?
+    let onMove: (UUID, UUID) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        !isFiltering && info.hasItemsConforming(to: [FileSystemSection.dragType])
+    }
+
+    func dropEntered(info: DropInfo) {
+        updatePlacement(for: info)
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard !isFiltering else {
+            dropPlacement = nil
+            return DropProposal(operation: .cancel)
+        }
+        updatePlacement(for: info)
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if dropPlacement?.recipeID == targetRecipeID {
+            dropPlacement = nil
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard !isFiltering else {
+            dropPlacement = nil
+            draggedRecipeID = nil
+            return false
+        }
+
+        let edge = SidebarRecipeReorder.edge(forLocationY: info.location.y, rowHeight: rowHeight)
+        let sourceID = draggedRecipeID
+        dropPlacement = nil
+        draggedRecipeID = nil
+
+        if let sourceID {
+            guard let destinationID = SidebarRecipeReorder.targetRecipeID(
+                moving: sourceID,
+                toHovered: targetRecipeID,
+                edge: edge,
+                in: recipeIDs,
+                isFiltering: isFiltering
+            ) else {
+                return false
+            }
+            onMove(sourceID, destinationID)
+            return true
+        }
+
+        guard let provider = info.itemProviders(for: [FileSystemSection.dragType]).first else {
+            return false
+        }
+        let ids = recipeIDs
+        let targetID = targetRecipeID
+        let move = onMove
+        provider.loadDataRepresentation(forTypeIdentifier: FileSystemSection.dragType) { data, _ in
+            guard let data, let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else {
+                return
+            }
+            Task { @MainActor in
+                if let destinationID = SidebarRecipeReorder.targetRecipeID(
+                    moving: id,
+                    toHovered: targetID,
+                    edge: edge,
+                    in: ids,
+                    isFiltering: false
+                ) {
+                    move(id, destinationID)
+                }
+            }
+        }
+        return true
+    }
+
+    private func updatePlacement(for info: DropInfo) {
+        guard !isFiltering, let sourceID = draggedRecipeID else {
+            dropPlacement = nil
+            return
+        }
+        let edge = SidebarRecipeReorder.edge(forLocationY: info.location.y, rowHeight: rowHeight)
+        dropPlacement = SidebarRecipeReorder.dropPlacement(
+            moving: sourceID,
+            toHovered: targetRecipeID,
+            edge: edge,
+            in: recipeIDs,
+            isFiltering: isFiltering
+        )
+    }
+}
+
+private struct SidebarTrailingDropDelegate: DropDelegate {
+    let lastRecipeID: UUID
+    let recipeIDs: [UUID]
+    let isFiltering: Bool
+    @Binding var draggedRecipeID: UUID?
+    @Binding var dropPlacement: SidebarRecipeReorder.DropPlacement?
+    let onMove: (UUID, UUID) -> Void
+
+    func validateDrop(info: DropInfo) -> Bool {
+        !isFiltering && info.hasItemsConforming(to: [FileSystemSection.dragType])
+    }
+
+    func dropEntered(info: DropInfo) {
+        updatePlacement()
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        guard !isFiltering else {
+            dropPlacement = nil
+            return DropProposal(operation: .cancel)
+        }
+        updatePlacement()
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if dropPlacement == SidebarRecipeReorder.DropPlacement(recipeID: lastRecipeID, edge: .after) {
+            dropPlacement = nil
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard !isFiltering else {
+            dropPlacement = nil
+            draggedRecipeID = nil
+            return false
+        }
+
+        let sourceID = draggedRecipeID
+        dropPlacement = nil
+        draggedRecipeID = nil
+
+        if let sourceID {
+            guard let destinationID = SidebarRecipeReorder.targetRecipeID(
+                moving: sourceID,
+                toHovered: lastRecipeID,
+                edge: .after,
+                in: recipeIDs,
+                isFiltering: isFiltering
+            ) else {
+                return false
+            }
+            onMove(sourceID, destinationID)
+            return true
+        }
+
+        guard let provider = info.itemProviders(for: [FileSystemSection.dragType]).first else {
+            return false
+        }
+        let ids = recipeIDs
+        let lastID = lastRecipeID
+        let move = onMove
+        provider.loadDataRepresentation(forTypeIdentifier: FileSystemSection.dragType) { data, _ in
+            guard let data, let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else {
+                return
+            }
+            Task { @MainActor in
+                if let destinationID = SidebarRecipeReorder.targetRecipeID(
+                    moving: id,
+                    toHovered: lastID,
+                    edge: .after,
+                    in: ids,
+                    isFiltering: false
+                ) {
+                    move(id, destinationID)
+                }
+            }
+        }
+        return true
+    }
+
+    private func updatePlacement() {
+        guard !isFiltering, let sourceID = draggedRecipeID else {
+            dropPlacement = nil
+            return
+        }
+        dropPlacement = SidebarRecipeReorder.dropPlacement(
+            moving: sourceID,
+            toHovered: lastRecipeID,
+            edge: .after,
+            in: recipeIDs,
+            isFiltering: isFiltering
+        )
     }
 }
 

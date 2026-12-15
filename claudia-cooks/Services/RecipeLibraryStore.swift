@@ -6,6 +6,108 @@
 import Foundation
 import Observation
 
+//* pure ordering and drop-target calculations shared by the sidebar list and recipe library store
+enum SidebarRecipeReorder {
+    enum Edge: Equatable, Sendable {
+        case before
+        case after
+    }
+
+    struct DropPlacement: Equatable, Sendable {
+        let recipeID: UUID
+        let edge: Edge
+    }
+
+    //* picks the top or bottom half of a row from the pointer's local y coordinate
+    static func edge(forLocationY y: CGFloat, rowHeight: CGFloat) -> Edge {
+        guard rowHeight > 0 else {
+            return .before
+        }
+        return y < rowHeight / 2 ? .before : .after
+    }
+
+    //* maps a dragged row and a hovered edge to the target id expected by moveRecipe, or nil for a no-op
+    static func targetRecipeID(
+        moving draggedID: UUID,
+        toHovered hoveredID: UUID,
+        edge: Edge,
+        in ids: [UUID],
+        isFiltering: Bool = false
+    ) -> UUID? {
+        guard !isFiltering,
+              draggedID != hoveredID,
+              let from = ids.firstIndex(of: draggedID),
+              let hoveredIndex = ids.firstIndex(of: hoveredID) else {
+            return nil
+        }
+
+        let gap = edge == .before ? hoveredIndex : hoveredIndex + 1
+        if gap == from || gap == from + 1 {
+            return nil
+        }
+
+        let targetIndex = gap < from ? gap : gap - 1
+        return ids.indices.contains(targetIndex) ? ids[targetIndex] : nil
+    }
+
+    //* returns the insertion indicator only when dropping at that edge would change the order
+    static func dropPlacement(
+        moving draggedID: UUID,
+        toHovered hoveredID: UUID,
+        edge: Edge,
+        in ids: [UUID],
+        isFiltering: Bool = false
+    ) -> DropPlacement? {
+        guard targetRecipeID(
+            moving: draggedID,
+            toHovered: hoveredID,
+            edge: edge,
+            in: ids,
+            isFiltering: isFiltering
+        ) != nil else {
+            return nil
+        }
+
+        return DropPlacement(recipeID: hoveredID, edge: edge)
+    }
+
+    //* target id for Move Up (-1) and Move Down (+1) in the visible list
+    static func stepTarget(for id: UUID, offset: Int, in ids: [UUID]) -> UUID? {
+        guard offset != 0, let current = ids.firstIndex(of: id) else {
+            return nil
+        }
+        let targetIndex = current + offset
+        return ids.indices.contains(targetIndex) ? ids[targetIndex] : nil
+    }
+
+    //* removes the moved item and inserts it at the target's index, keeping unknown or self moves unchanged
+    static func moved<Item: Identifiable>(_ items: [Item], id: Item.ID, to target: Item.ID) -> [Item] {
+        guard id != target,
+              let from = items.firstIndex(where: { $0.id == id }),
+              let to = items.firstIndex(where: { $0.id == target }) else {
+            return items
+        }
+
+        var copy = items
+        let item = copy.remove(at: from)
+        copy.insert(item, at: to)
+        return copy
+    }
+
+    //* puts newly added recipes first by creation date, then preserves the saved manual order
+    static func ordered(_ items: [SavedRecipe], savedOrder: [String]) -> [SavedRecipe] {
+        var ranks: [String: Int] = [:]
+        for (index, id) in savedOrder.enumerated() where ranks[id] == nil {
+            ranks[id] = index
+        }
+        return items.sorted {
+            let lhs = ranks[$0.id.uuidString] ?? -1
+            let rhs = ranks[$1.id.uuidString] ?? -1
+            return lhs == rhs ? $0.createdAt > $1.createdAt : lhs < rhs
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class RecipeLibraryStore {
@@ -13,6 +115,7 @@ final class RecipeLibraryStore {
     var errorMessage: String?
 
     @ObservationIgnored private let fileManager: FileManager
+    @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let libraryURL: URL
     @ObservationIgnored private let manifestURL: URL
     @ObservationIgnored private let preferenceCache: RecipePreferenceCache
@@ -21,14 +124,22 @@ final class RecipeLibraryStore {
     @ObservationIgnored private var syncDebounceTask: Task<Void, Never>?
     @ObservationIgnored private var isSyncingFromDisk = false
 
-    init(fileManager: FileManager = .default) {
+    init(
+        fileManager: FileManager = .default,
+        libraryURL: URL? = nil,
+        userDefaults: UserDefaults = .standard,
+        watchDirectory: Bool = true
+    ) {
         self.fileManager = fileManager
-        self.libraryURL = RecipePreferenceCache.defaultLibraryURL(fileManager: fileManager)
-        self.manifestURL = libraryURL.appendingPathComponent("manifest.json")
-        self.preferenceCache = RecipePreferenceCache(libraryURL: libraryURL, fileManager: fileManager)
+        self.userDefaults = userDefaults
+        self.libraryURL = libraryURL ?? RecipePreferenceCache.defaultLibraryURL(fileManager: fileManager)
+        self.manifestURL = self.libraryURL.appendingPathComponent("manifest.json")
+        self.preferenceCache = RecipePreferenceCache(libraryURL: self.libraryURL, fileManager: fileManager)
 
         load()
-        startWatchingLibraryDirectory()
+        if watchDirectory {
+            startWatchingLibraryDirectory()
+        }
     }
 
     deinit {
@@ -47,23 +158,17 @@ final class RecipeLibraryStore {
     private let orderKey = "recipeLibraryOrder"
 
     func moveRecipe(_ id: UUID, to target: UUID) {
-        guard id != target,
-              let from = recipes.firstIndex(where: { $0.id == id }),
-              let to = recipes.firstIndex(where: { $0.id == target }) else { return }
-        let recipe = recipes.remove(at: from)
-        recipes.insert(recipe, at: to)
-        UserDefaults.standard.set(recipes.map { $0.id.uuidString }, forKey: orderKey)
+        let reordered = SidebarRecipeReorder.moved(recipes, id: id, to: target)
+        guard reordered.map(\.id) != recipes.map(\.id) else {
+            return
+        }
+        recipes = reordered
+        userDefaults.set(recipes.map { $0.id.uuidString }, forKey: orderKey)
     }
 
     private func ordered(_ items: [SavedRecipe]) -> [SavedRecipe] {
-        let ids = UserDefaults.standard.stringArray(forKey: orderKey) ?? []
-        var ranks: [String: Int] = [:]
-        for (index, id) in ids.enumerated() { ranks[id] = index }
-        return items.sorted {
-            let lhs = ranks[$0.id.uuidString] ?? -1
-            let rhs = ranks[$1.id.uuidString] ?? -1
-            return lhs == rhs ? $0.createdAt > $1.createdAt : lhs < rhs
-        }
+        let ids = userDefaults.stringArray(forKey: orderKey) ?? []
+        return SidebarRecipeReorder.ordered(items, savedOrder: ids)
     }
 
     func ensureBlankSession(
@@ -251,6 +356,9 @@ final class RecipeLibraryStore {
 
             markdownCache.removeValue(forKey: recipe.id)
             recipes.removeAll { $0.id == recipe.id }
+            if userDefaults.stringArray(forKey: orderKey) != nil {
+                userDefaults.set(recipes.map { $0.id.uuidString }, forKey: orderKey)
+            }
             errorMessage = nil
         } catch {
             errorMessage = "Recipe library could not delete this file."
