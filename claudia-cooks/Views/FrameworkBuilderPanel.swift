@@ -11,6 +11,7 @@ struct FrameworkBuilderPanel: View {
     @Bindable var viewModel: RecipeBuilderViewModel
     @Binding var openVariantMenu: (category: IngredientCategory, option: String)?
     let singleColumn: Bool
+    let bottomClearance: CGFloat
 
     var body: some View {
         ScrollView {
@@ -41,6 +42,7 @@ struct FrameworkBuilderPanel: View {
             .padding(.top, 12)
             .padding(.bottom, 16)
         }
+        .contentMargins(.bottom, bottomClearance)
         .clipped()
         .background(Color(nsColor: .windowBackgroundColor))
     }

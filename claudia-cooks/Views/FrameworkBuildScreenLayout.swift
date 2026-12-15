@@ -16,6 +16,11 @@ struct FrameworkBuildScreenLayout {
     //* below 500, half-width cards fit only one ingredient chip per row
     var singleColumn: Bool { builder.width < 500 }
 
+    //* the builder scrolls under the floating dock, so its last card needs this much room to clear it
+    static func builderBottomClearance(dockHeight: CGFloat) -> CGFloat {
+        dockHeight + dockBottomMargin + 12
+    }
+
     init(size: CGSize, dockHeight: CGFloat) {
         let inner = CGSize(
             width: max(size.width - 24, 0),
@@ -28,7 +33,7 @@ struct FrameworkBuildScreenLayout {
         let ideal = (inner.height - 142) * 0.77 + 40
         let paper = min(max(ideal, available * 0.43, 300), available * 0.54, available - 340)
         let x = (size.width - width) / 2
-        builder = CGRect(x: x, y: 8, width: available - paper, height: height)
+        builder = CGRect(x: x, y: 8, width: available - paper, height: max(size.height - 8, 0))
         preview = CGRect(x: x + width - paper, y: 8, width: paper, height: height)
     }
 

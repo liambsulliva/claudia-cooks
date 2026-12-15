@@ -154,7 +154,8 @@ struct FrameworkDetailView: View {
                     framework: activeFramework,
                     viewModel: viewModel,
                     openVariantMenu: $openVariantMenu,
-                    singleColumn: layout.singleColumn
+                    singleColumn: layout.singleColumn,
+                    bottomClearance: FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: dockHeight)
                 )
                 .zIndex(-1)
 

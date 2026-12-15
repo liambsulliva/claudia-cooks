@@ -42,8 +42,7 @@ for w in stride(from: 780, through: 2580, by: 50) {
                 let dockTop = size.height - 14 - CGFloat(dock)
 
                 if let first {
-                    precondition(first.builder.width == b.width && first.builder.minY == b.minY
-                        && first.preview.width == p.width, "dock height moves the panels")
+                    precondition(first.builder == b && first.preview.width == p.width, "dock height moves the panels")
                 }
                 first = first ?? layout
 
@@ -52,7 +51,10 @@ for w in stride(from: 780, through: 2580, by: 50) {
                 precondition(p.minX >= 12 && p.maxX <= width - 12 + 0.001)
                 precondition(b.width >= 340 && b.height >= 290, "builder is too small")
                 precondition(p.width >= 300, "paper column is too narrow")
-                precondition(b.maxX <= p.minX && max(b.maxY, p.maxY) <= dockTop - 12 + 0.001)
+                precondition(b.maxX <= p.minX && p.maxY <= dockTop - 12 + 0.001)
+                precondition(b.maxY == size.height, "builder stops short of the window's bottom edge")
+                let clearance = FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: CGFloat(dock))
+                precondition(b.maxY - clearance <= dockTop - 12 + 0.001, "the last card can't scroll clear of the dock")
                 sizes += 1
 
                 for depth in 0...7 {
