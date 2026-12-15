@@ -22,6 +22,11 @@ struct AppSettingsView: View {
                 .tabItem {
                     Label("General", systemImage: "gearshape")
                 }
+
+            ThemeSettingsView()
+                .tabItem {
+                    Label("Themes", systemImage: "paintpalette")
+                }
         }
         .frame(width: 780, height: 620)
     }
