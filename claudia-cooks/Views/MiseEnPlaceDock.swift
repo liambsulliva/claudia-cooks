@@ -9,13 +9,15 @@ import SwiftUI
 struct MiseEnPlaceDock: View {
     let framework: RecipeFramework
     @Bindable var viewModel: RecipeBuilderViewModel
+    //* true while any recipe is generating, not only the open one
+    var isModelInUse = false
     var heightLimit: CGFloat = .infinity
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(IngredientInspector.self) private var inspector: IngredientInspector?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let models = MLXModelSettingsViewModel.shared
-    @State private var draftPrompt = ""
+    @State private var rejectionCount = 0
     @State private var baseHeight: CGFloat = 108
     @State private var isModelMenuHovered = false
     @State private var isModelMenuOpen = false
@@ -26,7 +28,7 @@ struct MiseEnPlaceDock: View {
         let dockShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         let ingredients = viewModel.selections.activeIngredients(for: framework.applicableCategories)
-        let isModelMenuDisabled = viewModel.isGenerating || models.isBusy || models.modelItems.isEmpty
+        let isModelMenuDisabled = isModelInUse || viewModel.isGenerating || models.isBusy || models.modelItems.isEmpty
         let showsModelMenuHover = (isModelMenuHovered || isModelMenuOpen) && !isModelMenuDisabled
         let modelMenuShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         let queuedPrompts = viewModel.editQueue.items
@@ -125,7 +127,7 @@ struct MiseEnPlaceDock: View {
                 .strokeBorder(Color.primary.opacity(0.17), lineWidth: 1)
                 .overlay {
                     dockShape.strokeBorder(Color.red, lineWidth: 2)
-                        .keyframeAnimator(initialValue: 0.0, trigger: viewModel.rejectedTag) { border, opacity in
+                        .keyframeAnimator(initialValue: 0.0, trigger: rejectionCount) { border, opacity in
                             border.opacity(opacity)
                         } keyframes: { _ in
                             LinearKeyframe(1.0, duration: 0.04)
@@ -173,7 +175,7 @@ struct MiseEnPlaceDock: View {
         .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.16), value: ingredients)
         .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.16), value: queuedPrompts.map(\.id))
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: viewModel.showsNoChangesNotice)
-        .keyframeAnimator(initialValue: CGFloat(1), trigger: viewModel.rejectedTag) { content, stretch in
+        .keyframeAnimator(initialValue: CGFloat(1), trigger: rejectionCount) { content, stretch in
             content.scaleEffect(x: shouldReduceMotion ? 1 : stretch, y: 1, anchor: .bottom)
         } keyframes: { _ in
             CubicKeyframe(1.024, duration: 0.09)
@@ -182,24 +184,39 @@ struct MiseEnPlaceDock: View {
             SpringKeyframe(1, spring: Spring(duration: 0.2, bounce: 0.3))
         }
         .shadow(color: .black.opacity(0.22), radius: 20, x: 0, y: 8)
-        .onAppear {
-            draftPrompt = String(viewModel.selections.customPrompt.prefix(RecipeSelections.maxGenerationPromptLength))
-        }
-        .onChange(of: viewModel.selections.customPrompt) { _, newValue in
-            draftPrompt = String(newValue.prefix(RecipeSelections.maxGenerationPromptLength))
-        }
-        .onChange(of: draftPrompt) { _, newValue in
-            viewModel.promptError = nil
-            if newValue.count > RecipeSelections.maxGenerationPromptLength {
-                draftPrompt = String(newValue.prefix(RecipeSelections.maxGenerationPromptLength))
+        .onChange(of: current(viewModel.rejectedTag)) { old, new in
+            if old.builder == new.builder {
+                rejectionCount += 1
             }
         }
-        .onChange(of: viewModel.editPromptDraft) { _, newValue in
+        .onChange(of: current(viewModel.promptDraft)) { old, new in
+            guard old.builder == new.builder else {
+                return
+            }
             viewModel.promptError = nil
-            if newValue.count > RecipeSelections.maxEditPromptLength {
-                viewModel.editPromptDraft = String(newValue.prefix(RecipeSelections.maxEditPromptLength))
+            if new.value.count > RecipeSelections.maxGenerationPromptLength {
+                viewModel.promptDraft = String(new.value.prefix(RecipeSelections.maxGenerationPromptLength))
             }
         }
+        .onChange(of: current(viewModel.editPromptDraft)) { old, new in
+            guard old.builder == new.builder else {
+                return
+            }
+            viewModel.promptError = nil
+            if new.value.count > RecipeSelections.maxEditPromptLength {
+                viewModel.editPromptDraft = String(new.value.prefix(RecipeSelections.maxEditPromptLength))
+            }
+        }
+    }
+
+    //* a value with the recipe it belongs to, so opening another recipe doesn't count as a change
+    private struct Current<Value: Equatable>: Equatable {
+        let builder: ObjectIdentifier
+        let value: Value
+    }
+
+    private func current<Value: Equatable>(_ value: Value) -> Current<Value> {
+        Current(builder: ObjectIdentifier(viewModel), value: value)
     }
 
     static func fill(for colorScheme: ColorScheme) -> Color {
@@ -370,7 +387,7 @@ struct MiseEnPlaceDock: View {
             return $viewModel.editPromptDraft
         }
 
-        return $draftPrompt
+        return $viewModel.promptDraft
     }
 
     private var canSubmitPrompt: Bool {
@@ -378,7 +395,7 @@ struct MiseEnPlaceDock: View {
             return hasEditText && viewModel.canSendEditPrompt
         }
 
-        return !draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return !viewModel.promptDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || viewModel.selections.hasGenerationInput
     }
 
@@ -392,7 +409,7 @@ struct MiseEnPlaceDock: View {
             return
         }
 
-        viewModel.submitRecipePrompt(draftPrompt)
+        viewModel.submitRecipePrompt(viewModel.promptDraft)
     }
 }
 

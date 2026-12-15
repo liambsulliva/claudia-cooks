@@ -329,6 +329,9 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             state.recipeHash == currentHash && state.editTurnCount < Self.maxContinuationEditTurns
         } ?? false
 
+        //* read before the request, since the state may belong to another recipe once it returns
+        let continuedTurnCount = continuationState?.editTurnCount ?? 0
+
         let requestMessages: [ChatMessage]
         if canContinue, let state = continuationState {
             let userTurn = continuationEditUserPrompt(
@@ -407,7 +410,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             throw TurboFieldfareError.invalidRecipeEditPayload
         }
 
-        let nextTurnCount = canContinue ? (continuationState?.editTurnCount ?? 0) + 1 : 1
+        let nextTurnCount = canContinue ? continuedTurnCount + 1 : 1
         continuationState = ContinuationState(
             messages: requestMessages + [ChatMessage(role: "assistant", content: completion.content)],
             recipeHash: Self.recipeHash(for: patch.recipe),

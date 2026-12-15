@@ -6,14 +6,10 @@
 import SwiftUI
 
 struct FrameworkDetailView: View {
-    let framework: RecipeFramework
-    let initialSelectedRecipeID: UUID?
-    let onSelectFramework: (RecipeFramework) -> Void
+    let session: RecipeSessionController
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var viewModel: RecipeBuilderViewModel
-    @State private var session: RecipeSessionController
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var didAutoCollapseSidebar = false
     @State private var isProgrammaticallyUpdatingSidebar = false
@@ -25,45 +21,20 @@ struct FrameworkDetailView: View {
     @State private var recipeHover = RecipeHover()
     @State private var screenMode: FrameworkDetailScreenMode = .editor
     @State private var openVariantMenu: (category: IngredientCategory, option: String)?
-    @State private var didConfigureSession = false
-    //* true when another app changed the open recipe while a prompt was running on it
-    @State private var hasDeferredExternalEdit = false
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var preferredMeasurementSystem: CookingMeasurementSystem?
 
-    init(
-        framework: RecipeFramework,
-        sessionRecipeID: UUID,
-        libraryStore: RecipeLibraryStore,
-        initialSelectedRecipeID: UUID? = nil,
-        onSelectFramework: @escaping (RecipeFramework) -> Void = { _ in }
-    ) {
-        self.framework = framework
-        self.initialSelectedRecipeID = initialSelectedRecipeID
-        self.onSelectFramework = onSelectFramework
+    private var viewModel: RecipeBuilderViewModel {
+        session.activeBuilder
+    }
 
-        let savedRecipe = libraryStore.recipe(for: sessionRecipeID)
-        let initialSelections = RecipeSelections(stored: savedRecipe?.selections ?? StoredRecipeSelections())
-        let hadPersistedGeneratedRecipe = savedRecipe.map { !$0.isBlank && !$0.fileName.isEmpty } ?? false
-        let initialMarkdown = savedRecipe.flatMap { libraryStore.recipeMarkdown(for: $0) }
-
-        let viewModel = RecipeBuilderViewModel(
-            framework: framework,
-            initialSelections: initialSelections,
-            initialMarkdown: initialMarkdown,
-            hadPersistedGeneratedRecipe: hadPersistedGeneratedRecipe
-        )
-        _viewModel = State(initialValue: viewModel)
-        _session = State(
-            initialValue: RecipeSessionController(
-                sessionID: sessionRecipeID,
-                framework: framework,
-                liveRecipeMarkdown: viewModel.recipeMarkdown
-            )
-        )
+    private var mlxSetup: MLXSetupViewModel {
+        session.mlxSetup
     }
 
     var body: some View {
+        @Bindable var mlxSetup = session.mlxSetup
+
         NavigationSplitView(columnVisibility: $columnVisibility) {
             fileSystemSection
                 .background { Color.appSidebarTint.ignoresSafeArea() }
@@ -124,31 +95,25 @@ struct FrameworkDetailView: View {
                 .transition(.opacity)
             }
         }
-        .sheet(isPresented: $viewModel.mlxSetup.showModelSetupSheet) {
+        .sheet(isPresented: $mlxSetup.showModelSetupSheet) {
             MLXModelSetupSheet(
-                isDownloading: viewModel.mlxSetup.isPullingModel,
-                downloadProgress: viewModel.mlxSetup.modelPullProgress,
-                downloadError: viewModel.mlxSetup.modelPullError,
-                onDownload: viewModel.mlxSetup.downloadModel,
-                onCancel: viewModel.mlxSetup.cancelModelSetup
+                isDownloading: mlxSetup.isPullingModel,
+                downloadProgress: mlxSetup.modelPullProgress,
+                downloadError: mlxSetup.modelPullError,
+                onDownload: mlxSetup.downloadModel,
+                onCancel: mlxSetup.cancelModelSetup
             )
         }
-        .interactiveDismissDisabled(viewModel.mlxSetup.isPullingModel)
-        .onAppear(perform: configureSession)
-        .onChange(of: activeFramework) { _, newFramework in
-            viewModel.prewarmActiveFramework(newFramework)
-        }
+        .interactiveDismissDisabled(mlxSetup.isPullingModel)
         .onDisappear(perform: libraryStore.flushPendingMarkdownSave)
         .onChange(of: libraryStore.recipes) { previousRecipes, _ in
-            reconcileWithLibraryOnDisk(previousRecipes: previousRecipes)
+            session.libraryDidChange(from: previousRecipes)
         }
         .onChange(of: libraryStore.externalEditRevisions) { previous, current in
-            loadExternalEdits(to: Set(current.keys.filter { previous[$0] != current[$0] }))
+            session.loadExternalEdits(to: Set(current.keys.filter { previous[$0] != current[$0] }))
         }
-        .onChange(of: viewModel.isGenerating) { _, isGenerating in
-            if !isGenerating, hasDeferredExternalEdit {
-                loadExternalEdits(to: [editingRecipeID])
-            }
+        .onChange(of: session.generatingRecipeIDs) {
+            session.loadDeferredExternalEdits()
         }
         .task(id: ingredientContextKey) {
             settleIngredientContext()
@@ -200,6 +165,7 @@ struct FrameworkDetailView: View {
                     MiseEnPlaceDock(
                         framework: activeFramework,
                         viewModel: viewModel,
+                        isModelInUse: !session.generatingRecipeIDs.isEmpty,
                         heightLimit: FrameworkBuildScreenLayout.dockHeightLimit(editorHeight: editor.size.height)
                     )
                     .fixedSize(horizontal: false, vertical: true)
@@ -217,7 +183,7 @@ struct FrameworkDetailView: View {
             },
             onDismiss: { openVariantMenu = nil }
         )
-        .onChange(of: session.activeSheetID) { _, _ in
+        .onChange(of: session.activeRecipeID) { _, _ in
             openVariantMenu = nil
         }
         .onChange(of: screenMode) { _, _ in
@@ -227,15 +193,15 @@ struct FrameworkDetailView: View {
 
     private var previewPanel: some View {
         StackedPaperPreview(
-            sheets: paperSheets,
-            selectedSheetID: session.activeSheetID,
-            isGenerating: (session.selectedRecipe == nil && viewModel.isGenerating) || viewModel.activeEditPrompt != nil,
+            sheets: session.paperSheets,
+            selectedSheetID: session.activeRecipeID,
+            isGenerating: viewModel.isGenerating,
             hasStaleSelections: viewModel.promptError == nil && viewModel.hasStaleSelections
                 && !viewModel.isEditSessionActive,
             promptError: viewModel.promptError,
             pendingDiff: viewModel.promptError == nil ? viewModel.pendingRecipeEdit : nil,
             onMarkdownChange: { recipeID, markdown in
-                updateMarkdown(markdown, for: recipeID)
+                session.updateMarkdown(markdown, for: recipeID)
             },
             onAcceptPendingChange: { changeID in
                 viewModel.acceptPendingRecipeEditChange(changeID)
@@ -245,7 +211,7 @@ struct FrameworkDetailView: View {
             },
             isReviewEnabled: viewModel.canReviewPendingRecipeEdit,
             recipeEditUndoManager: viewModel.recipeEditUndoManagerForPreview,
-            recipeEditReviewUndoRevision: viewModel.recipeEditReviewUndoRevision,
+            recipeEditReviewUndoRevision: session.reviewUndoRevision,
             onResetStaleSelections: {
                 viewModel.resetSelectionsToGeneratedRecipe()
             },
@@ -262,46 +228,6 @@ struct FrameworkDetailView: View {
             }
         )
         .background(Color.appBackground)
-    }
-
-    //* the open recipe's sheet shows the live text, which runs ahead of the saved one while typing
-    private var paperSheets: [PaperSheet] {
-        let isSessionRecipeOpen = editingRecipeID == session.sessionID
-        let sheets = session.paperSheets(
-            libraryStore: libraryStore,
-            sessionMarkdown: isSessionRecipeOpen ? viewModel.recipeMarkdown : session.liveRecipeMarkdown
-        )
-        guard !isSessionRecipeOpen, !viewModel.recipeMarkdown.isEmpty else {
-            return sheets
-        }
-
-        return sheets.map { sheet in
-            guard sheet.id == editingRecipeID else {
-                return sheet
-            }
-            return PaperSheet(
-                id: sheet.id,
-                markdown: viewModel.recipeMarkdown,
-                isBlank: false,
-                framework: sheet.framework
-            )
-        }
-    }
-
-    private func updateMarkdown(_ markdown: String, for recipeID: UUID) {
-        let isOpen = recipeID == editingRecipeID
-        if isOpen {
-            viewModel.updateRecipeMarkdown(markdown)
-        }
-        if recipeID == session.sessionID {
-            session.liveRecipeMarkdown = markdown
-        }
-
-        libraryStore.scheduleMarkdownSave(
-            markdown,
-            for: recipeID,
-            ingredientEntries: isOpen ? viewModel.currentRecipe?.ingredientEntries : nil
-        )
     }
 
     //* the units the paper is in, then the stored setting, then the ones the Mac's region uses
@@ -325,16 +251,12 @@ struct FrameworkDetailView: View {
         FileSystemSection(
             recipes: libraryStore.recipes,
             selectedRecipeID: editingRecipeID,
-            generatingRecipeID: viewModel.isGenerating ? editingRecipeID : nil,
+            generatingRecipeIDs: session.generatingRecipeIDs,
             accentColor: activeFramework.accentColor,
             activeModelDisplayName: viewModel.activeModelDisplayName,
-            isModelReady: viewModel.mlxSetup.modelAvailability == nil,
-            recipeMarkdown: { recipe in
-                session.recipeMarkdown(for: recipe, libraryStore: libraryStore)
-            },
-            isBlank: { recipe in
-                session.isBlankSheet(recipe, libraryStore: libraryStore)
-            },
+            isModelReady: mlxSetup.modelAvailability == nil,
+            recipeMarkdown: session.markdown,
+            isBlank: session.isBlankSheet,
             fileURL: { recipe in
                 libraryStore.fileURL(for: recipe)
             },
@@ -355,13 +277,7 @@ struct FrameworkDetailView: View {
                     selectRecipe(copy)
                 }
             },
-            canPasteRecipe: !viewModel.isGenerating,
-            onDeleteRecipe: { recipe in
-                let affectedCurrentRecipe = recipe.id == editingRecipeID
-                libraryStore.updateSelections(viewModel.selections, for: editingRecipeID)
-                session.deleteRecipe(recipe, libraryStore: libraryStore)
-                handleRecipeDeleted(affectedCurrentRecipe: affectedCurrentRecipe)
-            },
+            onDeleteRecipe: session.delete,
             onAddMore: {
                 recipeHover.recipeID = nil
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
@@ -369,9 +285,9 @@ struct FrameworkDetailView: View {
                 }
             },
             onOpenModelSetup: {
-                viewModel.mlxSetup.presentModelSetup()
+                mlxSetup.presentModelSetup()
             },
-            allowsKeyboardNavigation: !showFrameworkPicker && !viewModel.mlxSetup.showModelSetupSheet,
+            allowsKeyboardNavigation: !showFrameworkPicker && !mlxSetup.showModelSetupSheet,
             recipeHover: recipeHover,
             onVisibleRecipesChange: { visibleRecipeIDs = $0 }
         )
@@ -385,7 +301,7 @@ struct FrameworkDetailView: View {
             }
             .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
         }
-        .disabled(showFrameworkPicker || viewModel.mlxSetup.showModelSetupSheet)
+        .disabled(showFrameworkPicker || mlxSetup.showModelSetupSheet)
         .hidden()
     }
 
@@ -400,11 +316,11 @@ struct FrameworkDetailView: View {
     }
 
     private var editingRecipeID: UUID {
-        session.selectedRecipe?.id ?? session.sessionID
+        session.activeRecipeID
     }
 
     private var activeFramework: RecipeFramework {
-        libraryStore.recipe(for: editingRecipeID)?.framework ?? framework
+        viewModel.framework
     }
 
     //* changes when the open recipe is saved, which a streaming generation never does until it finishes
@@ -438,185 +354,24 @@ struct FrameworkDetailView: View {
         contextStore.recipeDidSettle(subject)
     }
 
-    private func reconcileWithLibraryOnDisk(previousRecipes: [SavedRecipe]) {
-        guard let selectedID = session.selectedRecipe?.id else {
-            return
-        }
-
-        guard let updatedRecipe = libraryStore.recipe(for: selectedID) else {
-            session.selectedRecipe = nil
-            handleRecipeDeleted(affectedCurrentRecipe: true)
-            return
-        }
-
-        session.selectedRecipe = updatedRecipe
-
-        // only a change in the file counts, since a prompt being typed in the dock isn't saved yet
-        let previousSelections = previousRecipes.first { $0.id == selectedID }?.selections
-        if previousSelections != updatedRecipe.selections,
-           RecipeSelections(stored: updatedRecipe.selections) != viewModel.selections {
-            applyBuilderState(for: updatedRecipe)
-        }
-    }
-
-    private func loadExternalEdits(to recipeIDs: Set<UUID>) {
-        if recipeIDs.contains(session.sessionID), editingRecipeID != session.sessionID,
-           let sessionRecipe = libraryStore.recipe(for: session.sessionID) {
-            session.liveRecipeMarkdown = libraryStore.recipeMarkdown(for: sessionRecipe) ?? ""
-        }
-
-        guard recipeIDs.contains(editingRecipeID),
-              let recipe = libraryStore.recipe(for: editingRecipeID) else {
-            return
-        }
-
-        guard !viewModel.isGenerating else {
-            hasDeferredExternalEdit = true
-            return
-        }
-        hasDeferredExternalEdit = false
-
-        let markdown = libraryStore.recipeMarkdown(for: recipe) ?? ""
-        guard !RecipeMarkdownFrontmatter.hasSameBody(markdown, viewModel.recipeMarkdown) else {
-            return
-        }
-
-        // changes in review were made to the old text, so they go with it
-        if markdown.isEmpty || viewModel.isEditSessionActive {
-            applyBuilderState(for: recipe)
-        } else {
-            viewModel.updateRecipeMarkdown(markdown, preservedIngredientEntries: recipe.ingredientEntries)
-        }
-    }
-
-    private func handleRecipeDeleted(affectedCurrentRecipe: Bool) {
-        guard affectedCurrentRecipe else {
-            return
-        }
-
-        if libraryStore.recipes.isEmpty {
-            resetBuilderToEmptyState()
-            return
-        }
-
-        if let sessionRecipe = libraryStore.recipe(for: session.sessionID) {
-            applyBuilderState(for: sessionRecipe)
-            return
-        }
-
-        if let nextRecipe = libraryStore.recipes.first {
-            selectRecipe(nextRecipe)
-        }
-    }
-
-    private func resetBuilderToEmptyState() {
-        session.selectedRecipe = nil
-        session.liveRecipeMarkdown = ""
-        viewModel.loadRecipeState(
-            selections: RecipeSelections(),
-            hadPersistedGeneratedRecipe: false
-        )
-    }
-
     private func selectRecipe(_ recipe: SavedRecipe) {
-        let isNewSelection = session.selectedRecipe?.id != recipe.id
-
-        if isNewSelection {
-            libraryStore.updateSelections(viewModel.selections, for: editingRecipeID)
+        showEditor {
+            session.open(recipe.id)
         }
+    }
 
+    private func showEditor(after change: () -> Void) {
         withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08)) {
-            session.selectedRecipe = recipe
+            change()
             if screenMode != .editor {
                 screenMode = .editor
             }
-        }
-
-        if isNewSelection {
-            applyBuilderState(for: recipe)
         }
     }
 
     private func showGraph() {
         withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08)) {
             screenMode = .graph
-        }
-    }
-
-    private func applyBuilderState(for recipe: SavedRecipe) {
-        let hadPersistedGeneratedRecipe = !recipe.isBlank && !recipe.fileName.isEmpty
-        hasDeferredExternalEdit = false
-
-        viewModel.loadRecipeState(
-            selections: RecipeSelections(stored: recipe.selections),
-            hadPersistedGeneratedRecipe: hadPersistedGeneratedRecipe
-        )
-
-        if let markdown = libraryStore.recipeMarkdown(for: recipe), !markdown.isEmpty {
-            viewModel.updateRecipeMarkdown(
-                markdown,
-                preservedIngredientEntries: recipe.ingredientEntries
-            )
-
-            if recipe.id == session.sessionID {
-                session.liveRecipeMarkdown = markdown
-            }
-        } else {
-            viewModel.updateRecipeMarkdown("")
-        }
-    }
-
-    private func configureSession() {
-        guard !didConfigureSession else {
-            return
-        }
-        didConfigureSession = true
-
-        if session.selectedRecipe == nil,
-           let initialSelectedRecipeID,
-           let recipe = libraryStore.recipe(for: initialSelectedRecipeID) {
-            session.selectedRecipe = recipe
-        }
-
-        session.ensureBlankSession(
-            libraryStore: libraryStore,
-            selections: viewModel.selections
-        )
-        session.liveRecipeMarkdown = viewModel.recipeMarkdown
-
-        if let selectedRecipe = session.selectedRecipe {
-            applyBuilderState(for: selectedRecipe)
-        }
-
-        viewModel.onRecipeMarkdownChanged = { markdown in
-            guard editingRecipeID == session.sessionID else {
-                return
-            }
-
-            session.liveRecipeMarkdown = markdown
-        }
-
-        viewModel.onSelectionsChanged = { selections in
-            libraryStore.updateSelections(selections, for: editingRecipeID)
-        }
-
-        viewModel.onRecipeDocumentCleared = {
-            let recipeID = session.selectedRecipe?.id ?? session.sessionID
-            libraryStore.clearRecipeDocument(for: recipeID)
-            if recipeID == session.sessionID {
-                session.liveRecipeMarkdown = ""
-            }
-        }
-
-        viewModel.onRecipeGenerated = { recipe, recipeMarkdown in
-            session.upsertGeneratedRecipe(
-                recipe,
-                recipeMarkdown: recipeMarkdown,
-                selections: viewModel.selections,
-                recipeID: editingRecipeID,
-                framework: activeFramework,
-                libraryStore: libraryStore
-            )
         }
     }
 
@@ -662,7 +417,9 @@ struct FrameworkDetailView: View {
 
     private func selectFrameworkFromOverlay(_ selectedFramework: RecipeFramework) {
         closeFrameworkPicker()
-        onSelectFramework(selectedFramework)
+        showEditor {
+            session.startRecipe(with: selectedFramework)
+        }
     }
 
     private func closeFrameworkPicker() {
@@ -676,9 +433,7 @@ struct FrameworkDetailView: View {
     @Previewable @State var libraryStore = RecipeLibraryStore()
 
     FrameworkDetailView(
-        framework: .bowls,
-        sessionRecipeID: UUID(),
-        libraryStore: libraryStore
+        session: RecipeSessionController(recipeID: UUID(), framework: .bowls, libraryStore: libraryStore)
     )
     .frame(
         width: AppWindowMetrics.builderMinimumSize.width,

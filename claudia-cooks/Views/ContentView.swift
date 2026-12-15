@@ -7,27 +7,17 @@ import SwiftUI
 
 struct ContentView: View {
     @Environment(RecipeLibraryStore.self) private var libraryStore
-    @State private var activeFramework: RecipeFramework?
-    @State private var activeSessionRecipeID: UUID?
-    @State private var initialSelectedRecipeID: UUID?
+    //* lives as long as the window, so a recipe goes on generating while others are opened or added
+    @State private var session: RecipeSessionController?
 
     private var windowMode: AppWindowMode {
-        activeFramework == nil ? .frameworkPicker : .builder
+        session == nil ? .frameworkPicker : .builder
     }
 
     var body: some View {
         Group {
-            if let activeFramework, let activeSessionRecipeID {
-                FrameworkDetailView(
-                    framework: activeFramework,
-                    sessionRecipeID: activeSessionRecipeID,
-                    libraryStore: libraryStore,
-                    initialSelectedRecipeID: initialSelectedRecipeID
-                ) { selectedFramework in
-                    initialSelectedRecipeID = nil
-                    activateBuilder(for: selectedFramework)
-                }
-                .id(activeSessionRecipeID)
+            if let session {
+                FrameworkDetailView(session: session)
             } else {
                 frameworkPickerRoot
             }
@@ -38,29 +28,24 @@ struct ContentView: View {
     }
 
     private func openBuilderIfRecipesExist() {
-        guard activeFramework == nil, let mostRecent = libraryStore.recipes.first else {
+        guard session == nil, let mostRecent = libraryStore.recipes.first else {
             return
         }
 
-        activateBuilder(for: mostRecent.framework, preferredRecipeID: mostRecent.id)
+        openBuilder(for: mostRecent.id, framework: mostRecent.framework)
     }
 
-    private func activateBuilder(
-        for framework: RecipeFramework,
-        preferredRecipeID: UUID? = nil
-    ) {
-        let recipeID = preferredRecipeID
-            ?? libraryStore.recipes.first(where: { $0.framework == framework })?.id
-            ?? UUID()
-
-        activeFramework = framework
-        activeSessionRecipeID = recipeID
-        initialSelectedRecipeID = preferredRecipeID
+    private func openBuilder(for recipeID: UUID, framework: RecipeFramework) {
+        session = RecipeSessionController(
+            recipeID: recipeID,
+            framework: framework,
+            libraryStore: libraryStore
+        )
     }
 
     private var frameworkPickerRoot: some View {
         RecipeFrameworksSection { framework in
-            activateBuilder(for: framework)
+            openBuilder(for: UUID(), framework: framework)
         }
         .padding(32)
         .frame(

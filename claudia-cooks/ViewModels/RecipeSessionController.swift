@@ -6,111 +6,308 @@
 import Foundation
 import Observation
 
+/// Keeps a builder for every recipe opened since launch, so one can go on writing while another is on screen.
 @MainActor
 @Observable
 final class RecipeSessionController {
-    let sessionID: UUID
-    let framework: RecipeFramework
+    let mlxSetup: MLXSetupViewModel
+    private(set) var activeRecipeID: UUID
+    private(set) var activeBuilder: RecipeBuilderViewModel
 
-    var selectedRecipe: SavedRecipe?
-    var liveRecipeMarkdown: String
-
-    var activeSheetID: UUID {
-        selectedRecipe?.id ?? sessionID
-    }
+    private var builders: [UUID: RecipeBuilderViewModel]
+    @ObservationIgnored private let libraryStore: RecipeLibraryStore
+    @ObservationIgnored private let generationService: RecipeGenerationService
+    //* recipes another app changed while a prompt was running on them
+    @ObservationIgnored private var deferredExternalEditIDs: Set<UUID> = []
 
     init(
-        sessionID: UUID,
+        recipeID: UUID,
         framework: RecipeFramework,
-        liveRecipeMarkdown: String = ""
+        libraryStore: RecipeLibraryStore,
+        generationService: RecipeGenerationService? = nil,
+        mlxSetup: MLXSetupViewModel? = nil
     ) {
-        self.sessionID = sessionID
-        self.framework = framework
-        self.liveRecipeMarkdown = liveRecipeMarkdown
+        let service = generationService ?? RecipeGenerationService()
+        let setup = mlxSetup ?? MLXSetupViewModel(generationService: service)
+        libraryStore.ensureBlankSession(sessionID: recipeID, framework: framework)
+
+        let builder = Self.makeBuilder(
+            for: recipeID,
+            framework: framework,
+            libraryStore: libraryStore,
+            generationService: service,
+            mlxSetup: setup
+        )
+        self.libraryStore = libraryStore
+        self.generationService = service
+        self.mlxSetup = setup
+        activeRecipeID = recipeID
+        activeBuilder = builder
+        builders = [recipeID: builder]
     }
 
-    func paperSheets(
-        libraryStore: RecipeLibraryStore,
-        sessionMarkdown: String
-    ) -> [PaperSheet] {
-        libraryStore.recipes.map { recipe in
-            let markdown: String?
-            if recipe.id == sessionID {
-                markdown = sessionMarkdown.isEmpty ? nil : sessionMarkdown
-            } else {
-                markdown = libraryStore.recipeMarkdown(for: recipe)
-            }
+    //* every recipe with a generation or an edit prompt running or waiting for its turn
+    var generatingRecipeIDs: Set<UUID> {
+        Set(builders.filter { $0.value.isGenerating }.keys)
+    }
 
-            return PaperSheet(
+    //* one count over all builders, so switching recipes doesn't look like an undo
+    var reviewUndoRevision: Int {
+        builders.values.reduce(0) { $0 + $1.recipeEditReviewUndoRevision }
+    }
+
+    func builder(for recipeID: UUID) -> RecipeBuilderViewModel? {
+        builders[recipeID]
+    }
+
+    // MARK: - Opening recipes
+
+    func open(_ recipeID: UUID) {
+        guard recipeID != activeRecipeID, let recipe = libraryStore.recipe(for: recipeID) else {
+            return
+        }
+
+        closeActiveRecipe()
+        activate(currentBuilder(for: recipe), for: recipeID)
+    }
+
+    //* opens an untouched blank page of this framework if the library has one, and adds a page otherwise
+    func startRecipe(with framework: RecipeFramework) {
+        let untouched = libraryStore.recipes.first { recipe in
+            recipe.framework == framework
+                && isBlankSheet(recipe)
+                && builders[recipe.id]?.isBusy != true
+                && !RecipeSelections(stored: recipe.selections).hasGenerationInput
+        }
+        if let untouched {
+            open(untouched.id)
+            return
+        }
+
+        closeActiveRecipe()
+        let recipeID = UUID()
+        libraryStore.ensureBlankSession(sessionID: recipeID, framework: framework)
+        activate(makeBuilder(for: recipeID, framework: framework), for: recipeID)
+    }
+
+    private func closeActiveRecipe() {
+        libraryStore.flushPendingMarkdownSave()
+        if let saved = libraryStore.recipe(for: activeRecipeID),
+           RecipeSelections(stored: saved.selections) != activeBuilder.selections {
+            libraryStore.updateSelections(activeBuilder.selections, for: activeRecipeID)
+        }
+        activeBuilder.didClose()
+    }
+
+    private func activate(_ builder: RecipeBuilderViewModel, for recipeID: UUID) {
+        builders[recipeID] = builder
+        activeBuilder = builder
+        activeRecipeID = recipeID
+        mlxSetup.onModelReady = { [weak builder] in
+            builder?.modelDidBecomeReady()
+        }
+        builder.didOpen()
+    }
+
+    private func currentBuilder(for recipe: SavedRecipe) -> RecipeBuilderViewModel {
+        if let builder = builders[recipe.id], builder.isBusy || builder.framework == recipe.framework {
+            return builder
+        }
+        builders[recipe.id]?.discard()
+        return makeBuilder(for: recipe.id, framework: recipe.framework)
+    }
+
+    private func makeBuilder(for recipeID: UUID, framework: RecipeFramework) -> RecipeBuilderViewModel {
+        Self.makeBuilder(
+            for: recipeID,
+            framework: framework,
+            libraryStore: libraryStore,
+            generationService: generationService,
+            mlxSetup: mlxSetup
+        )
+    }
+
+    private static func makeBuilder(
+        for recipeID: UUID,
+        framework: RecipeFramework,
+        libraryStore: RecipeLibraryStore,
+        generationService: RecipeGenerationService,
+        mlxSetup: MLXSetupViewModel
+    ) -> RecipeBuilderViewModel {
+        let saved = libraryStore.recipe(for: recipeID)
+        let builder = RecipeBuilderViewModel(
+            framework: framework,
+            initialSelections: RecipeSelections(stored: saved?.selections ?? StoredRecipeSelections()),
+            hadPersistedGeneratedRecipe: saved.map(isGenerated) ?? false,
+            generationService: generationService,
+            mlxSetup: mlxSetup
+        )
+        if let saved, let markdown = libraryStore.recipeMarkdown(for: saved) {
+            builder.updateRecipeMarkdown(markdown, preservedIngredientEntries: saved.ingredientEntries)
+        }
+
+        // each builder saves to its own recipe, whichever one is open when its work finishes
+        builder.onSelectionsChanged = { selections in
+            libraryStore.updateSelections(selections, for: recipeID)
+        }
+        builder.onRecipeDocumentCleared = {
+            libraryStore.clearRecipeDocument(for: recipeID)
+        }
+        builder.onRecipeGenerated = { [weak builder] recipe, markdown in
+            guard let builder else {
+                return
+            }
+            libraryStore.upsert(
+                sessionID: recipeID,
+                title: recipe.title,
+                framework: builder.framework,
+                recipeMarkdown: markdown,
+                selections: builder.selections,
+                ingredientEntries: GeneratedIngredient.sanitized(recipe.ingredientEntries)
+            )
+        }
+        return builder
+    }
+
+    private static func isGenerated(_ recipe: SavedRecipe) -> Bool {
+        !recipe.isBlank && !recipe.fileName.isEmpty
+    }
+
+    // MARK: - Deleting
+
+    func delete(_ recipe: SavedRecipe) {
+        libraryStore.delete(recipe: recipe)
+        guard libraryStore.recipe(for: recipe.id) == nil else {
+            return
+        }
+        drop(recipe.id)
+    }
+
+    private func drop(_ recipeID: UUID) {
+        deferredExternalEditIDs.remove(recipeID)
+        let dropped = builders.removeValue(forKey: recipeID)
+        dropped?.discard()
+
+        guard recipeID == activeRecipeID else {
+            return
+        }
+        if let next = libraryStore.recipes.first {
+            activate(currentBuilder(for: next), for: next.id)
+        } else {
+            let nextID = UUID()
+            activate(makeBuilder(for: nextID, framework: activeBuilder.framework), for: nextID)
+        }
+    }
+
+    // MARK: - What the paper and sidebar show
+
+    //* the open recipe's sheet shows the live text, which runs ahead of the saved one while typing or streaming
+    var paperSheets: [PaperSheet] {
+        libraryStore.recipes.map { recipe in
+            PaperSheet(
                 id: recipe.id,
-                markdown: markdown,
-                isBlank: isBlankSheet(recipe, libraryStore: libraryStore),
+                markdown: markdown(for: recipe),
+                isBlank: isBlankSheet(recipe),
                 framework: recipe.framework
             )
         }
     }
 
-    func recipeMarkdown(for recipe: SavedRecipe, libraryStore: RecipeLibraryStore) -> String? {
-        if recipe.id == sessionID {
-            return liveRecipeMarkdown.isEmpty ? nil : liveRecipeMarkdown
+    func markdown(for recipe: SavedRecipe) -> String? {
+        guard recipe.id == activeRecipeID else {
+            return libraryStore.recipeMarkdown(for: recipe)
         }
-
-        return libraryStore.recipeMarkdown(for: recipe)
+        return activeBuilder.recipeMarkdown.isEmpty ? nil : activeBuilder.recipeMarkdown
     }
 
-    func isBlankSheet(_ recipe: SavedRecipe, libraryStore: RecipeLibraryStore) -> Bool {
-        if recipe.id == sessionID {
-            return liveRecipeMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    func isBlankSheet(_ recipe: SavedRecipe) -> Bool {
+        guard recipe.id == activeRecipeID else {
+            return recipe.isBlank
         }
-
-        return recipe.isBlank
+        return activeBuilder.recipeMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    func ensureBlankSession(
-        libraryStore: RecipeLibraryStore
-    ) {
-        ensureBlankSession(
-            libraryStore: libraryStore,
-            selections: RecipeSelections()
+    // MARK: - Changes from typing and from disk
+
+    func updateMarkdown(_ markdown: String, for recipeID: UUID) {
+        let builder = builders[recipeID]
+        // a sheet left behind can report late, when its recipe is being rewritten or reviewed
+        guard builder?.isGenerating != true, builder?.hasPendingRecipeEdit != true else {
+            return
+        }
+
+        builder?.updateRecipeMarkdown(markdown)
+        libraryStore.scheduleMarkdownSave(
+            markdown,
+            for: recipeID,
+            ingredientEntries: builder?.currentRecipe?.ingredientEntries
         )
     }
 
-    func ensureBlankSession(
-        libraryStore: RecipeLibraryStore,
-        selections: RecipeSelections
-    ) {
-        libraryStore.ensureBlankSession(
-            sessionID: sessionID,
-            framework: framework,
-            selections: selections
-        )
-    }
+    func libraryDidChange(from previousRecipes: [SavedRecipe]) {
+        for previous in previousRecipes where builders[previous.id] != nil {
+            guard let updated = libraryStore.recipe(for: previous.id) else {
+                drop(previous.id)
+                continue
+            }
 
-    func upsertGeneratedRecipe(
-        _ recipe: GeneratedRecipe,
-        recipeMarkdown: String,
-        selections: RecipeSelections,
-        recipeID: UUID? = nil,
-        framework activeFramework: RecipeFramework? = nil,
-        libraryStore: RecipeLibraryStore
-    ) {
-        let destinationRecipeID = recipeID ?? sessionID
-
-        libraryStore.upsert(
-            sessionID: destinationRecipeID,
-            title: recipe.title,
-            framework: activeFramework ?? framework,
-            recipeMarkdown: recipeMarkdown,
-            selections: selections,
-            ingredientEntries: GeneratedIngredient.sanitized(recipe.ingredientEntries)
-        )
-    }
-
-    func deleteRecipe(_ recipe: SavedRecipe, libraryStore: RecipeLibraryStore) {
-        libraryStore.delete(recipe: recipe)
-
-        if selectedRecipe?.id == recipe.id {
-            selectedRecipe = nil
+            // only a change in the file counts, and never over a prompt that is running or in review
+            guard let builder = builders[previous.id], !builder.isBusy else {
+                continue
+            }
+            if updated.framework != builder.framework {
+                let rebuilt = currentBuilder(for: updated)
+                if updated.id == activeRecipeID {
+                    activate(rebuilt, for: updated.id)
+                } else {
+                    rebuilt.didClose()
+                    builders[updated.id] = rebuilt
+                }
+            } else if previous.selections != updated.selections,
+                      RecipeSelections(stored: updated.selections) != builder.selections {
+                reload(builder, from: updated)
+            }
         }
+    }
+
+    func loadExternalEdits(to recipeIDs: Set<UUID>) {
+        for recipeID in recipeIDs {
+            guard let builder = builders[recipeID], let recipe = libraryStore.recipe(for: recipeID) else {
+                continue
+            }
+            guard !builder.isGenerating else {
+                deferredExternalEditIDs.insert(recipeID)
+                continue
+            }
+
+            let markdown = libraryStore.recipeMarkdown(for: recipe) ?? ""
+            guard !RecipeMarkdownFrontmatter.hasSameBody(markdown, builder.recipeMarkdown) else {
+                continue
+            }
+
+            // changes in review were made to the old text, so they go with it
+            if markdown.isEmpty || builder.isEditSessionActive {
+                reload(builder, from: recipe)
+            } else {
+                builder.updateRecipeMarkdown(markdown, preservedIngredientEntries: recipe.ingredientEntries)
+            }
+        }
+    }
+
+    func loadDeferredExternalEdits() {
+        let ready = deferredExternalEditIDs.subtracting(generatingRecipeIDs)
+        deferredExternalEditIDs.subtract(ready)
+        loadExternalEdits(to: ready)
+    }
+
+    private func reload(_ builder: RecipeBuilderViewModel, from recipe: SavedRecipe) {
+        builder.loadRecipeState(
+            selections: RecipeSelections(stored: recipe.selections),
+            hadPersistedGeneratedRecipe: Self.isGenerated(recipe)
+        )
+        builder.updateRecipeMarkdown(
+            libraryStore.recipeMarkdown(for: recipe) ?? "",
+            preservedIngredientEntries: recipe.ingredientEntries
+        )
     }
 }

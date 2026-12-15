@@ -25,7 +25,13 @@ protocol RecipeIngredientPrewarmProviding: AnyObject {
 @Observable
 final class RecipeBuilderViewModel {
     let framework: RecipeFramework
-    var selections: RecipeSelections
+    var selections: RecipeSelections {
+        didSet {
+            if selections.customPrompt != oldValue.customPrompt {
+                promptDraft = Self.promptDraft(from: selections)
+            }
+        }
+    }
     var recipeMarkdown: String
     var currentRecipe: GeneratedRecipe?
     var pendingRecipeEdit: RecipeEditPendingDiff?
@@ -38,6 +44,8 @@ final class RecipeBuilderViewModel {
     var errorMessage: String?
     var promptError: RecipePromptError?
     private(set) var rejectedTag: UUID?
+    //* what the dock's field holds before it is sent, kept here so each recipe has its own
+    var promptDraft: String
     var editPromptDraft = ""
     private(set) var editQueue = RecipeEditPromptQueue()
     private(set) var activeEditPrompt: String?
@@ -114,6 +122,9 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private var hasEditRestorePendingDiff = false
     @ObservationIgnored private var noChangesNoticeTask: Task<Void, Never>?
     private var unitSwitch: UnitSwitch?
+    //* false while another recipe is on screen, when only the model work already asked for goes on
+    @ObservationIgnored private var isOpen = true
+    @ObservationIgnored private var shownAvailabilityMessage: String?
     @ObservationIgnored private let recipeEditUndoManager = UndoManager()
 
     var usesExplicitGenerateTrigger: Bool {
@@ -141,6 +152,7 @@ final class RecipeBuilderViewModel {
 
         self.framework = framework
         self.selections = initialSelections
+        self.promptDraft = Self.promptDraft(from: initialSelections)
         self.generationService = service
         self.mlxSetup = setup
         self.recipeMarkdown = initialMarkdown ?? ""
@@ -150,12 +162,7 @@ final class RecipeBuilderViewModel {
         self.lastGeneratedSelections = hadPersistedGeneratedRecipe ? initialSelections : nil
 
         setup.onModelReady = { [weak self] in
-            guard let self,
-                  !self.generationService.usesExplicitGenerateTrigger,
-                  !self.selections.ingredientMakeup.isEmpty else {
-                return
-            }
-            self.scheduleGenerationIfMakeupChanged()
+            self?.modelDidBecomeReady()
         }
 
         modelChangeObserver = NotificationCenter.default.addObserver(
@@ -164,7 +171,7 @@ final class RecipeBuilderViewModel {
             queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else {
+                guard let self, self.isOpen else {
                     return
                 }
                 Task { @MainActor in
@@ -194,12 +201,47 @@ final class RecipeBuilderViewModel {
         }
     }
 
-    func prewarmActiveFramework(_ activeFramework: RecipeFramework) {
-        prewarmSelectionsIfNeeded(for: activeFramework)
+    var isBusy: Bool {
+        isGenerating || isEditSessionActive
+    }
+
+    func modelDidBecomeReady() {
+        guard !generationService.usesExplicitGenerateTrigger, !selections.ingredientMakeup.isEmpty else {
+            return
+        }
+        scheduleGenerationIfMakeupChanged()
+    }
+
+    func didOpen() {
+        isOpen = true
+        // an error from work that ran in the background stays up, and only an old setup message is refreshed
+        if errorMessage == shownAvailabilityMessage {
+            syncPreviewMessage()
+        }
+        prewarmSelectionsIfNeeded()
+    }
+
+    func didClose() {
+        isOpen = false
+    }
+
+    //* stops everything for a recipe that is gone, and lets no late result save it again
+    func discard() {
+        onRecipeGenerated = nil
+        onRecipeMarkdownChanged = nil
+        onRecipeDocumentCleared = nil
+        onSelectionsChanged = nil
+        isOpen = false
+        cancelActiveGeneration()
+        noChangesNoticeTask?.cancel()
+    }
+
+    private static func promptDraft(from selections: RecipeSelections) -> String {
+        String(selections.customPrompt.prefix(RecipeSelections.maxGenerationPromptLength))
     }
 
     private func prewarmSelectionsIfNeeded(for targetFramework: RecipeFramework? = nil) {
-        guard mlxSetup.modelAvailability == nil, !isGenerating, !isEditSessionActive else {
+        guard isOpen, mlxSetup.modelAvailability == nil, !isBusy else {
             return
         }
         let resolvedFramework = targetFramework ?? framework
@@ -416,7 +458,7 @@ final class RecipeBuilderViewModel {
             return false
         }
 
-        errorMessage = mlxSetup.modelAvailability
+        syncPreviewMessage()
         startRecipeEdit(editPrompt)
         return true
     }
@@ -863,7 +905,7 @@ final class RecipeBuilderViewModel {
         }
 
         guard mlxSetup.modelAvailability == nil, let recipe = currentRecipe else {
-            errorMessage = mlxSetup.modelAvailability
+            syncPreviewMessage()
             returnEditPromptToDraft(editPrompt)
             runNextQueuedEdit()
             return
@@ -1039,7 +1081,8 @@ final class RecipeBuilderViewModel {
     }
 
     private func syncPreviewMessage() {
-        errorMessage = mlxSetup.modelAvailability
+        shownAvailabilityMessage = mlxSetup.modelAvailability
+        errorMessage = shownAvailabilityMessage
     }
 
     private func renderStreamingPreview(

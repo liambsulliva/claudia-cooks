@@ -21,7 +21,7 @@ struct FileSystemSection: View {
 
     let recipes: [SavedRecipe]
     let selectedRecipeID: UUID?
-    let generatingRecipeID: UUID?
+    let generatingRecipeIDs: Set<UUID>
     let accentColor: Color
     let activeModelDisplayName: String
     let isModelReady: Bool
@@ -32,7 +32,6 @@ struct FileSystemSection: View {
     let onSelectRecipe: (SavedRecipe) -> Void
     let onMoveRecipe: (UUID, UUID) -> Void
     let onPasteRecipe: (SavedRecipe, String) -> Void
-    let canPasteRecipe: Bool
     let onDeleteRecipe: (SavedRecipe) -> Void
     let onAddMore: () -> Void
     let onOpenModelSetup: () -> Void
@@ -318,7 +317,7 @@ struct FileSystemSection: View {
 
                     Spacer(minLength: 4)
 
-                    if generatingRecipeID == recipe.id {
+                    if generatingRecipeIDs.contains(recipe.id) {
                         Text("Working...")
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.blue)
@@ -550,7 +549,7 @@ struct FileSystemSection: View {
 
     private var pasteButton: some View {
         Button("Paste Recipe", systemImage: "doc.on.clipboard") { _ = pasteRecipe() }
-            .disabled(!canPasteRecipe || Self.clipboard.contents?.change != NSPasteboard.general.changeCount)
+            .disabled(Self.clipboard.contents?.change != NSPasteboard.general.changeCount)
     }
 
     private func handleRecipeCommand(_ key: String) -> Bool {
@@ -569,7 +568,7 @@ struct FileSystemSection: View {
     }
 
     private func pasteRecipe() -> Bool {
-        guard canPasteRecipe, let copy = Self.clipboard.contents,
+        guard let copy = Self.clipboard.contents,
               copy.change == NSPasteboard.general.changeCount else { return false }
         searchQuery = ""
         onPasteRecipe(copy.recipe, copy.markdown)
@@ -875,7 +874,7 @@ private struct MarkdownThumbnailView: View {
     FileSystemSection(
         recipes: [],
         selectedRecipeID: nil,
-        generatingRecipeID: nil,
+        generatingRecipeIDs: [],
         accentColor: RecipeFramework.bowls.accentColor,
         activeModelDisplayName: "Gemma 4 26B",
         isModelReady: true,
@@ -886,7 +885,6 @@ private struct MarkdownThumbnailView: View {
         onSelectRecipe: { _ in },
         onMoveRecipe: { _, _ in },
         onPasteRecipe: { _, _ in },
-        canPasteRecipe: true,
         onDeleteRecipe: { _ in },
         onAddMore: {},
         onOpenModelSetup: {}

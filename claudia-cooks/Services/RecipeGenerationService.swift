@@ -5,6 +5,60 @@
 
 import Foundation
 
+//* hands the model to one request at a time in the order they came, so recipes writing at once never stop each other
+@MainActor
+final class ModelTurnQueue {
+    static let shared = ModelTurnQueue()
+
+    private var isTaken = false
+    private var waiting: [(id: UUID, turn: CheckedContinuation<Void, Error>)] = []
+
+    func run<Result>(_ work: () async throws -> Result) async throws -> Result {
+        try await takeTurn()
+        defer { passTurn() }
+        try Task.checkCancellation()
+        return try await work()
+    }
+
+    private func takeTurn() async throws {
+        try Task.checkCancellation()
+        guard isTaken else {
+            isTaken = true
+            return
+        }
+
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (turn: CheckedContinuation<Void, Error>) in
+                if Task.isCancelled {
+                    turn.resume(throwing: CancellationError())
+                } else {
+                    waiting.append((id: id, turn: turn))
+                }
+            }
+        } onCancel: {
+            Task { @MainActor in
+                self.leave(id)
+            }
+        }
+    }
+
+    private func passTurn() {
+        guard !waiting.isEmpty else {
+            isTaken = false
+            return
+        }
+        waiting.removeFirst().turn.resume()
+    }
+
+    private func leave(_ id: UUID) {
+        guard let index = waiting.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        waiting.remove(at: index).turn.resume(throwing: CancellationError())
+    }
+}
+
 @MainActor
 final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredientPrewarmProviding {
     private let mlx = MLXClient()
@@ -102,23 +156,15 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
         IngredientContextStore.shared.userWorkDidBegin()
         defer { IngredientContextStore.shared.userWorkDidEnd() }
 
-        let status = await refreshAvailability()
-
-        switch status {
-        case .ready:
-            break
-        case .modelNotDownloaded:
-            if let message = lastAvailabilityMessage {
-                throw RecipeGenerationError.unavailable(message)
-            }
-        }
-
         do {
-            return try await activeBackend.generateRecipe(
-                framework: framework,
-                selections: selections,
-                onPartialResponse: onPartialResponse
-            )
+            return try await ModelTurnQueue.shared.run {
+                try await requireModel()
+                return try await activeBackend.generateRecipe(
+                    framework: framework,
+                    selections: selections,
+                    onPartialResponse: onPartialResponse
+                )
+            }
         } catch let error as MLXClientError {
             throw RecipeGenerationError.mlx(error)
         } catch let error as TurboFieldfareError {
@@ -143,24 +189,16 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
         IngredientContextStore.shared.userWorkDidBegin()
         defer { IngredientContextStore.shared.userWorkDidEnd() }
 
-        let status = await refreshAvailability()
-
-        switch status {
-        case .ready:
-            break
-        case .modelNotDownloaded:
-            if let message = lastAvailabilityMessage {
-                throw RecipeGenerationError.unavailable(message)
-            }
-        }
-
         do {
-            return try await activeBackend.editRecipe(
-                recipe,
-                framework: framework,
-                editPrompt: editPrompt,
-                onPartialPatch: onPartialPatch
-            )
+            return try await ModelTurnQueue.shared.run {
+                try await requireModel()
+                return try await activeBackend.editRecipe(
+                    recipe,
+                    framework: framework,
+                    editPrompt: editPrompt,
+                    onPartialPatch: onPartialPatch
+                )
+            }
         } catch let error as MLXClientError {
             throw RecipeGenerationError.mlx(error)
         } catch let error as TurboFieldfareError {
@@ -168,13 +206,20 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
         }
     }
 
-    static func summarizePreferenceCache(_ cacheText: String) async throws -> String {
-        let activeModel = MLXClient().activeModel
-        if TurboFieldfareModelStore.isTurboFieldfareModel(activeModel) {
-            return try await TurboFieldfareBackend.shared.summarizePreferenceCache(cacheText)
+    private func requireModel() async throws {
+        if await refreshAvailability() != .ready, let message = lastAvailabilityMessage {
+            throw RecipeGenerationError.unavailable(message)
         }
+    }
 
-        return try await MLXClient().summarizeRecipePreferenceCache(cacheText)
+    static func summarizePreferenceCache(_ cacheText: String) async throws -> String {
+        try await ModelTurnQueue.shared.run {
+            if TurboFieldfareModelStore.isTurboFieldfareModel(MLXClient().activeModel) {
+                return try await TurboFieldfareBackend.shared.summarizePreferenceCache(cacheText)
+            }
+
+            return try await MLXClient().summarizeRecipePreferenceCache(cacheText)
+        }
     }
 
     static func writeIdleText(
