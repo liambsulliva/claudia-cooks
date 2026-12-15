@@ -12,6 +12,7 @@ struct FrameworkDetailView: View {
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var modeSwitcherNamespace
     @State private var viewModel: RecipeBuilderViewModel
     @State private var session: RecipeSessionController
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -288,19 +289,39 @@ struct FrameworkDetailView: View {
     }
 
     private var screenModePicker: some View {
-        Picker("View Mode", selection: $screenMode) {
+        let accent = activeFramework.accentColor
+
+        return HStack(spacing: 2) {
             ForEach(FrameworkDetailScreenMode.allCases) { mode in
-                Label {
-                    Text(mode.title)
-                } icon: {
-                    Image(mode.solarIcon)
+                let isSelected = screenMode == mode
+
+                Button {
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.2, bounce: 0.08)) {
+                        screenMode = mode
+                    }
+                } label: {
+                    SolarIcon(mode.solarIcon, size: 16)
+                        .foregroundStyle(isSelected ? accent : accent.opacity(0.48))
+                        .frame(width: 30, height: 24)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(accent.opacity(0.18))
+                                    .matchedGeometryEffect(id: "modeSelection", in: modeSwitcherNamespace)
+                            }
+                        }
                 }
-                .tag(mode)
+                .buttonStyle(.plain)
+                .contentShape(Capsule())
+                .help(mode.title)
+                .accessibilityLabel(mode.title)
+                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             }
         }
-        .labelsHidden()
-        .pickerStyle(.segmented)
+        .padding(3)
+        .glassEffect(.regular, in: Capsule())
         .fixedSize()
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: accent)
     }
 
     private func updateMarkdown(_ markdown: String, for recipeID: UUID) {
@@ -336,6 +357,7 @@ struct FrameworkDetailView: View {
         FileSystemSection(
             recipes: libraryStore.recipes,
             selectedRecipeID: session.selectedRecipe?.id,
+            accentColor: activeFramework.accentColor,
             activeModelDisplayName: viewModel.activeModelDisplayName,
             isModelReady: viewModel.mlxSetup.modelAvailability == nil,
             recipeMarkdown: { recipe in

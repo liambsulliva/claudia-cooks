@@ -16,6 +16,7 @@ struct FileSystemSection: View {
 
     let recipes: [SavedRecipe]
     let selectedRecipeID: UUID?
+    let accentColor: Color
     let activeModelDisplayName: String
     let isModelReady: Bool
     let recipeMarkdown: (SavedRecipe) -> String?
@@ -139,6 +140,7 @@ struct FileSystemSection: View {
 
                 SidebarIconButton(
                     iconName: "solar-add-circle",
+                    iconTint: accentColor,
                     helpText: "New Recipe (⌘N)",
                     accessibilityLabel: "New Recipe",
                     action: onAddMore
@@ -157,8 +159,8 @@ struct FileSystemSection: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
         return HStack(spacing: 7) {
-            SolarIcon("solar-magnifer", size: 13.5)
-                .foregroundStyle(isSearchFocused ? .primary : .secondary)
+            SolarIcon("solar-magnifer", size: 14)
+                .foregroundStyle(isSearchFocused ? accentColor : accentColor.opacity(0.72))
 
             TextField("Search recipes, ingredients…", text: $searchQuery)
                 .textFieldStyle(.plain)
@@ -189,7 +191,7 @@ struct FileSystemSection: View {
         .background(Color.primary.opacity(isSearchFocused ? 0.09 : 0.055), in: shape)
         .overlay {
             shape.strokeBorder(
-                isSearchFocused ? Color.accentColor.opacity(0.85) : Color.primary.opacity(0.09),
+                isSearchFocused ? accentColor.opacity(0.85) : Color.primary.opacity(0.09),
                 lineWidth: isSearchFocused ? 1 : 0.5
             )
         }
@@ -207,7 +209,7 @@ struct FileSystemSection: View {
             Spacer(minLength: 24)
 
             SolarIcon(searchQuery.isEmpty ? "solar-document-text" : "solar-magnifer", size: 22)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(accentColor.opacity(0.65))
 
             Text(searchQuery.isEmpty ? "No recipes yet" : "No matching recipes")
                 .font(.subheadline.weight(.medium))
@@ -316,16 +318,17 @@ struct FileSystemSection: View {
     private var sidebarFooter: some View {
         HStack(spacing: 4) {
             SettingsLink {
-                SolarIcon("solar-settings", size: 16)
-                    .foregroundStyle(.secondary)
+                SolarIcon("solar-settings", size: 17)
+                    .foregroundStyle(accentColor)
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(SidebarFooterButtonStyle())
+            .buttonStyle(SidebarFooterButtonStyle(activeTint: accentColor))
             .help("Settings (⌘,)")
             .accessibilityLabel("Settings")
 
             SidebarIconButton(
                 iconName: "solar-cpu",
+                iconTint: accentColor,
                 helpText: "Model: \(activeModelDisplayName)",
                 accessibilityLabel: "Model Setup",
                 statusDotColor: isModelReady ? .green : .orange,
@@ -334,8 +337,9 @@ struct FileSystemSection: View {
 
             SidebarIconButton(
                 iconName: "solar-fire",
+                iconTint: macroCalculationsEnabled ? accentColor : accentColor.opacity(0.38),
                 isActive: macroCalculationsEnabled,
-                activeTint: .orange,
+                activeTint: accentColor,
                 helpText: macroCalculationsEnabled ? "Macros: On (click to turn off)" : "Macros: Off (click to turn on)",
                 accessibilityLabel: "Macro Calculations",
                 action: {
@@ -423,6 +427,7 @@ struct FileSystemSection: View {
 
 private struct SidebarIconButton: View {
     let iconName: String
+    var iconTint: Color = .secondary
     var isActive: Bool = false
     var activeTint: Color = .accentColor
     let helpText: String
@@ -433,8 +438,8 @@ private struct SidebarIconButton: View {
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .topTrailing) {
-                SolarIcon(iconName, size: 16)
-                    .foregroundStyle(isActive ? activeTint : .secondary)
+                SolarIcon(iconName, size: 17)
+                    .foregroundStyle(iconTint)
                     .frame(width: 28, height: 28)
 
                 if let statusDotColor {
@@ -526,6 +531,7 @@ private extension View {
     FileSystemSection(
         recipes: [],
         selectedRecipeID: nil,
+        accentColor: RecipeFramework.bowls.accentColor,
         activeModelDisplayName: "Gemma 4 26B",
         isModelReady: true,
         recipeMarkdown: { _ in nil },
