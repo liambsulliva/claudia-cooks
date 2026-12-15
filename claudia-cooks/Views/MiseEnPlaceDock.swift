@@ -10,79 +10,88 @@ struct MiseEnPlaceDock: View {
     let framework: RecipeFramework
     @Bindable var viewModel: RecipeBuilderViewModel
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var activeTrayNamespace
-    @FocusState private var isPromptFocused: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    private let models = MLXModelSettingsViewModel.shared
     @State private var draftPrompt = ""
     @State private var draftEditPrompt = ""
 
-    private var activeIngredients: [ActiveIngredientItem] {
-        viewModel.selections.activeIngredients(for: framework.applicableCategories)
-    }
-
     var body: some View {
         let dockShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let promptWellShape = RoundedRectangle(cornerRadius: 17, style: .continuous)
 
-        VStack(alignment: .leading, spacing: 7) {
-            if !activeIngredients.isEmpty {
-                activeIngredientTray
-            }
-
-            HStack(alignment: .bottom, spacing: 6) {
-                TextField(
-                    promptPlaceholder,
-                    text: promptBinding,
-                    axis: .vertical
-                )
+        VStack(spacing: 12) {
+            TextField(promptPlaceholder, text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.callout)
-                .lineLimit(1...3)
-                .focused($isPromptFocused)
-                .onSubmit(submitPrompt)
+                .font(.body)
+                .lineLimit(1...4)
+                .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
+                .padding(.horizontal, 7)
+                .padding(.top, 6)
+                .disabled(viewModel.isGenerating)
                 .onKeyPress(.return, phases: .down) { _ in
                     submitPrompt()
                     return .handled
                 }
-                .padding(.leading, 12)
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                .disabled(viewModel.isGenerating)
+
+            HStack(spacing: 12) {
+                Spacer(minLength: 0)
+                Menu {
+                    Picker("Model", selection: Binding(
+                        get: { models.selectedModelName },
+                        set: { models.selectModel(named: $0) }
+                    )) {
+                        ForEach(models.modelItems) { item in
+                            Text(item.displayName).tag(item.modelName)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Text(models.selectedItem?.displayName ?? models.selectedModelName)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.secondary)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 240, alignment: .trailing)
+                .disabled(viewModel.isGenerating || models.isBusy || models.modelItems.isEmpty)
+                .accessibilityLabel("Model")
+                .accessibilityValue(models.selectedModelName)
+                .help(models.selectedModelName)
 
                 Button(action: submitPrompt) {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 12, weight: .bold))
-                        .frame(width: 24, height: 24)
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(framework.accentColor, in: Circle())
+                        .opacity(canSubmitPrompt ? 1 : 0.45)
                 }
-                .buttonStyle(.glassProminent)
-                .tint(framework.accentColor)
-                .buttonBorderShape(.circle)
-                .controlSize(.small)
-                .padding(.trailing, 4)
-                .padding(.bottom, 4)
+                .buttonStyle(.plain)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!canSubmitPrompt)
                 .accessibilityLabel(promptButtonTitle)
                 .help("\(promptButtonTitle) (⌘↩)")
             }
-            .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: promptWellShape)
-            .overlay {
-                promptWellShape.strokeBorder(
-                    isPromptFocused ? framework.accentColor : Color.primary.opacity(0.12),
-                    lineWidth: isPromptFocused ? 1.5 : 0.5
-                )
-            }
-
-            dockFooterRow
-                .padding(.horizontal, 4)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 9)
+        .padding(10)
         .frame(maxWidth: 460)
-        .glassEffect(.regular, in: dockShape)
+        .background {
+            dockShape.fill((colorScheme == .dark
+                ? Color(red: 0.16, green: 0.155, blue: 0.15)
+                : Color(red: 0.99, green: 0.97, blue: 0.92)).opacity(0.97))
+        }
+        .task { await models.refreshAvailability() }
+        .onReceive(NotificationCenter.default.publisher(for: .activeModelSelectionDidChange)) { notification in
+            if let name = notification.object as? String {
+                models.selectedModelName = name
+            }
+        }
         .overlay {
             dockShape
-                .strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5)
+                .strokeBorder(Color.primary.opacity(0.17), lineWidth: 1)
                 .allowsHitTesting(false)
         }
         .shadow(color: .black.opacity(0.22), radius: 20, x: 0, y: 8)
@@ -104,119 +113,6 @@ struct MiseEnPlaceDock: View {
         }
     }
 
-    private var activeIngredientTray: some View {
-        HStack(spacing: 8) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(activeIngredients) { item in
-                        activeIngredientPill(item)
-                            .matchedGeometryEffect(id: item.id, in: activeTrayNamespace)
-                            .transition(.scale(scale: 0.92).combined(with: .opacity))
-                    }
-                }
-                .padding(.vertical, 1)
-            }
-
-            Button("Clear") {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                    viewModel.clearAllIngredients()
-                }
-            }
-            .buttonStyle(.plain)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
-            .help("Clear all selected ingredients")
-        }
-        .animation(reduceMotion ? nil : .spring(duration: 0.22, bounce: 0.06), value: activeIngredients)
-    }
-
-    private func activeIngredientPill(_ item: ActiveIngredientItem) -> some View {
-        HStack(spacing: 4) {
-            Text(item.label)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-
-            Button {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                    viewModel.removeActiveIngredient(item)
-                }
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove \(item.label)")
-        }
-        .padding(.leading, 8)
-        .padding(.trailing, 6)
-        .padding(.vertical, 4)
-        .background(item.category.accentColor.opacity(0.16), in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(item.category.accentColor.opacity(0.45), lineWidth: 0.5)
-        }
-    }
-
-    private var dockFooterRow: some View {
-        let selections = viewModel.selections
-        let loadColor = dishLoadColor(for: selections.dishFocusState)
-
-        return VStack(alignment: .leading, spacing: 5) {
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(Color.primary.opacity(0.10))
-
-                    Capsule()
-                        .fill(loadColor)
-                        .frame(
-                            width: max(
-                                proxy.size.width * selections.dishLoadFraction,
-                                selections.totalSelectionCount > 0 ? 4 : 0
-                            )
-                        )
-                }
-            }
-            .frame(height: 2.5)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: selections.dishLoadFraction)
-            .accessibilityHidden(true)
-
-            HStack(spacing: 8) {
-                Text(selections.dishFocusState.label)
-                    .font(.caption2)
-                    .foregroundStyle(selections.dishFocusState == .comfortable ? .secondary : loadColor)
-
-                if selections.totalSelectionCount > 0 {
-                    Text("\(selections.totalSelectionCount) / \(RecipeSelections.maxTotalIngredients)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-
-                Spacer(minLength: 8)
-
-                if shouldShowCharacterCounter {
-                    Text("\(currentPromptLength) / \(currentPromptLimit)")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(currentPromptLength >= currentPromptLimit ? Color.orange : .secondary)
-                } else if viewModel.hasPendingRecipeEdit {
-                    Text("Pending edits visible on sheet")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-        }
-    }
-
-    private func dishLoadColor(for state: DishFocusState) -> Color {
-        switch state {
-        case .comfortable: .green
-        case .busy: .orange
-        case .atLimit: .red
-        }
-    }
-
     private var isEditingGeneratedRecipe: Bool {
         viewModel.canEditGeneratedRecipe && !viewModel.hasStaleSelections
     }
@@ -233,21 +129,7 @@ struct MiseEnPlaceDock: View {
             return "Describe a change to the recipe…"
         }
 
-        return "Add a note or style (optional), or pick ingredients above…"
-    }
-
-    private var currentPromptLimit: Int {
-        isEditingGeneratedRecipe
-            ? RecipeSelections.maxEditPromptLength
-            : RecipeSelections.maxGenerationPromptLength
-    }
-
-    private var currentPromptLength: Int {
-        (isEditingGeneratedRecipe ? draftEditPrompt : draftPrompt).count
-    }
-
-    private var shouldShowCharacterCounter: Bool {
-        Double(currentPromptLength) >= Double(currentPromptLimit) * 0.75
+        return "What would you like to cook?"
     }
 
     private var promptBinding: Binding<String> {

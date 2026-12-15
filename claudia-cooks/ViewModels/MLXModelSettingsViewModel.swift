@@ -21,6 +21,8 @@ struct MLXModelSettingsItem: Identifiable, Equatable {
 @MainActor
 @Observable
 final class MLXModelSettingsViewModel {
+    static let shared = MLXModelSettingsViewModel()
+
     var modelItems: [MLXModelSettingsItem] = []
     var selectedModelName: String
     var customModelDraft = ""

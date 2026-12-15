@@ -6,7 +6,7 @@
 import SwiftUI
 
 struct ModelSettingsView: View {
-    @State private var viewModel = MLXModelSettingsViewModel()
+    @State private var viewModel = MLXModelSettingsViewModel.shared
 
     var body: some View {
         @Bindable var viewModel = viewModel
