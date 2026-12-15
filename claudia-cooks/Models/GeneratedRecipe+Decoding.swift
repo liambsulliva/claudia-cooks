@@ -82,7 +82,7 @@ extension GeneratedRecipe {
             ingredientEntries: ingredientEntries,
             steps: steps,
             tips: tips,
-            extras: extractJSONStringArrayField("extras", from: trimmed)
+            extras: RecipeFigure.generated(extractJSONStringArrayField("extras", from: trimmed))
         )
 
         if allowPartial {
@@ -292,7 +292,7 @@ extension GeneratedRecipe {
             ingredientEntries: ingredientEntries,
             steps: steps,
             tips: tips,
-            extras: stringArray(from: object["extras"])
+            extras: RecipeFigure.generated(stringArray(from: object["extras"]))
         )
     }
 

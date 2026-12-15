@@ -127,6 +127,16 @@ let parsed = RecipeMarkdownRecipeParser.parse(markdown, framework: .bowls)!
 precondition(parsed.layersLine == "Rice > Salmon > Avocado" && parsed.summary == "A quick dinner.")
 precondition(parsed.extras == ["Layers: Rice > Salmon > Avocado", "Storage: Chill overnight"])
 precondition(RecipeMarkdownRenderer.render(recipe: parsed, framework: .bowls) == markdown)
+// a generated recipe keeps its other sections and loses a timing section or a table
+precondition(!RecipeFigure.guidance(for: .bowls).localizedCaseInsensitiveContains("timing"))
+precondition(RecipeFigure.generated([
+    "Timing: Stage | Minutes; Prep | 5; Cook | 15", "Timing: 20 minutes in all", "Yield: Size | Count; Small | 4",
+    "Storage: Chill overnight", "Layers: Rice > Salmon", "Serve warm"
+]) == ["Storage: Chill overnight", "Layers: Rice > Salmon", "Serve warm"])
+let timed = RecipeLineFormatParser.parseRecipe(
+    "T: Dinner\nS: A quick dinner.\nI:\n- 1 cup | rice\nP:\n1. Cook it.\nX: Timing: Stage | Minutes; Prep | 5\nX: Storage: Chill overnight"
+)!
+precondition(timed.extras == ["Storage: Chill overnight"])
 // a recipe saved when the line was a figure still gives up its line
 let old = markdown.replacingOccurrences(of: "Layers: Rice > Salmon > Avocado\n\n", with: "")
     + "\n\n<figure data-recipe=\"\(Data("Layers: Rice > Salmon".utf8).base64EncodedString())\" contenteditable=\"false\"><h2>Layers</h2></figure>"

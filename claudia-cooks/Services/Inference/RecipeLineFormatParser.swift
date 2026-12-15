@@ -120,7 +120,7 @@ enum RecipeLineFormatParser {
             ingredientEntries: sanitizedEntries,
             steps: steps,
             tips: tips,
-            extras: extras
+            extras: RecipeFigure.generated(extras)
         )
     }
 

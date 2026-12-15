@@ -4,8 +4,18 @@ enum RecipeFigure {
     static func guidance(for framework: RecipeFramework) -> String {
         """
         Add optional sections only when useful for this dish or request. Give each a specific heading.
-        Use one line per section, like "Storage: Chill overnight" or "Timing: Stage | Minutes; Prep | 5; Cook | 15" for a table. Use plain text.
+        Use one line per section, like "Storage: Chill overnight". Use plain text, with no tables.
         """
+    }
+
+    //* the optional sections a model wrote, without a timing section or any table
+    static func generated(_ extras: [String]) -> [String] {
+        extras.filter { line in
+            let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2 else { return true }
+            let isTable = parts[1].contains("|") && parts[1].contains(";")
+            return !isTable && !parts[0].localizedCaseInsensitiveContains("timing")
+        }
     }
 
     private static let prefix = "<figure data-recipe=\""
