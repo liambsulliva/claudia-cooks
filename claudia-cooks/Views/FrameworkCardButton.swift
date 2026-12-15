@@ -10,16 +10,16 @@ struct FrameworkCardButton: View {
     var compact: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: compact ? 6 : 12) {
+        VStack(alignment: .leading, spacing: 12) {
             Image(systemName: framework.icon)
                 .font(.system(size: compact ? 24 : 36, weight: .semibold))
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(.primary, .secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Spacer(minLength: compact ? 0 : 8)
+            Spacer(minLength: 8)
 
-            VStack(alignment: .leading, spacing: compact ? 6 : 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 Text(framework.title)
                     .font(.title2)
                     .fontWeight(.semibold)
