@@ -34,7 +34,7 @@ struct FrameworkPickerOverlay: View {
             .frame(maxWidth: 900)
             .background {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color(nsColor: .windowBackgroundColor))
+                    .fill(Color.appRaised)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)

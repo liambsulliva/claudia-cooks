@@ -121,7 +121,7 @@ struct MiseEnPlaceDock: View {
         .padding(10)
         .background {
             dockShape.fill((colorScheme == .dark
-                ? Color(red: 0.16, green: 0.155, blue: 0.15)
+                ? Color.appRaised
                 : Color(red: 0.99, green: 0.97, blue: 0.92)).opacity(0.97))
                 .onTapGesture { isPromptFocused = true }
         }

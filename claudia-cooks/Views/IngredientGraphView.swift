@@ -30,7 +30,7 @@ struct IngredientGraphView: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             ZStack {
-                Color(nsColor: .windowBackgroundColor)
+                Color.appBackground
 
                 if graph.nodes.isEmpty {
                     emptyState
@@ -742,7 +742,7 @@ private struct IngredientGraphNodeBubble: View {
     private var shadowOpacity: Double { isDimmed ? 0.06 : (isDragging ? 0.35 : (isConnected ? 0.14 : 0.18)) }
 
     private var edgeOcclusionColor: Color {
-        Color(nsColor: .windowBackgroundColor)
+        Color.appBackground
     }
 
     var body: some View {

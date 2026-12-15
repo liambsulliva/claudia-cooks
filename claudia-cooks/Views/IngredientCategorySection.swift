@@ -96,7 +96,7 @@ struct IngredientCategorySection: View {
         .background {
             let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
             ZStack {
-                shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+                shape.fill(Color.appSurface.opacity(0.45))
                 shape.fill(
                     LinearGradient(
                         colors: [
@@ -249,7 +249,7 @@ struct IngredientCategorySection: View {
             .contentShape(shape)
             .simultaneousGesture(TapGesture().onEnded { isCustomFieldFocused = true })
             .keepsTextFocus()
-            .background(Color(nsColor: .textBackgroundColor).opacity(0.75), in: shape)
+            .background(Color.appInset.opacity(0.75), in: shape)
             .overlay {
                 shape.strokeBorder(category.accentColor, lineWidth: 1.5)
             }

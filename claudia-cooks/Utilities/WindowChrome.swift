@@ -71,6 +71,8 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
     }
 
     private func apply(mode: AppWindowMode, to window: NSWindow, animateTransition: Bool) {
+        window.backgroundColor = .appBackground
+
         switch mode {
         case .frameworkPicker:
             var styleMask = window.styleMask

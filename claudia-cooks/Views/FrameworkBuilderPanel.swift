@@ -44,7 +44,7 @@ struct FrameworkBuilderPanel: View {
         }
         .contentMargins(.bottom, bottomClearance)
         .clipped()
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.appBackground)
     }
 
     private var header: some View {
@@ -96,7 +96,7 @@ struct FrameworkBuilderPanel: View {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                Color(nsColor: .controlBackgroundColor).opacity(0.6),
+                Color.appSurface.opacity(0.6),
                 in: RoundedRectangle(cornerRadius: 10, style: .continuous)
             )
             .overlay {

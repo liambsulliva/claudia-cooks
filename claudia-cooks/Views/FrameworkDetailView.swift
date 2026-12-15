@@ -73,7 +73,7 @@ struct FrameworkDetailView: View {
         } detail: {
             detailContent
                 .overlay(alignment: .top) {
-                    Color(nsColor: .windowBackgroundColor)
+                    Color.appBackground
                         .ignoresSafeArea(edges: .top)
                         .frame(height: 0)
                         .allowsHitTesting(false)
@@ -170,7 +170,7 @@ struct FrameworkDetailView: View {
                 .zIndex(2)
             }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.appBackground)
         .backgroundExtensionEffect(isEnabled: columnVisibility != .detailOnly)
         .ingredientVariantMenuHost(
             selectionState: { option, category in
@@ -221,7 +221,7 @@ struct FrameworkDetailView: View {
                 viewModel.resetSelectionsToGeneratedRecipe()
             }
         )
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.appBackground)
     }
 
     private func updateMarkdown(_ markdown: String, for recipeID: UUID) {

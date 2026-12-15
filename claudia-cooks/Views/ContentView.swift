@@ -69,7 +69,7 @@ struct ContentView: View {
             alignment: .top
         )
         .fixedSize()
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color.appBackground)
     }
 }
 
