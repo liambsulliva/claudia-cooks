@@ -28,18 +28,20 @@ struct IngredientGraphView: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            Color(nsColor: .windowBackgroundColor)
-                .ignoresSafeArea()
+            ZStack {
+                Color(nsColor: .windowBackgroundColor)
 
-            if graph.nodes.isEmpty {
-                emptyState
-            } else if !graph.nodes.isEmpty {
-                InteractiveIngredientGraphCanvas(
-                    graph: graph,
-                    highlightedCategory: highlightedCategory
-                )
-                .ignoresSafeArea()
+                if graph.nodes.isEmpty {
+                    emptyState
+                } else {
+                    InteractiveIngredientGraphCanvas(
+                        graph: graph,
+                        highlightedCategory: highlightedCategory
+                    )
+                }
             }
+            .ignoresSafeArea()
+            .backgroundExtensionEffect()
 
             graphHUD
                 .zIndex(1)

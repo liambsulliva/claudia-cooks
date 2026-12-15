@@ -12,5 +12,6 @@ enum AppWindowMode: Equatable {
 
 enum AppWindowMetrics {
     static let pickerSize = CGSize(width: 900, height: 680)
-    static let builderMinimumSize = CGSize(width: 1040, height: 620)
+    static let builderDefaultSize = CGSize(width: 1120, height: 720)
+    static let builderMinimumSize = CGSize(width: 780, height: 620)
 }

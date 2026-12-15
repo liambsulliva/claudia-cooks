@@ -102,8 +102,15 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
             )
 
             let contentSize = window.contentLayoutRect.size
-            if contentSize.width < minimum.width || contentSize.height < minimum.height {
-                animateWindow(window, toContentSize: minimum)
+            let targetSize = animateTransition ? AppWindowMetrics.builderDefaultSize : minSize
+            if contentSize.width < targetSize.width || contentSize.height < targetSize.height {
+                animateWindow(
+                    window,
+                    toContentSize: NSSize(
+                        width: max(contentSize.width, targetSize.width),
+                        height: max(contentSize.height, targetSize.height)
+                    )
+                )
             }
         }
     }

@@ -31,6 +31,11 @@ enum FrameworkBuildScreenLayout {
     static let paperStackDepthOffset: CGFloat = 18
     static let splitDividerHitWidth: CGFloat = 6
     static let minPreviewPanelWidth: CGFloat = 300
+    static let sidebarMinWidth: CGFloat = 215
+    static let sidebarIdealWidth: CGFloat = 248
+    static let sidebarMaxWidth: CGFloat = 300
+    static let sidebarAutoCollapseWidth: CGFloat = 1000
+    static let sidebarAutoExpandWidth: CGFloat = 1040
 
     /// Leading builder width that gives the paper preview enough room at the current window size.
     static func strategicLeadingWidth(

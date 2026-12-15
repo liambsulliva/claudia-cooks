@@ -16,6 +16,11 @@ struct FrameworkDetailView: View {
     @State private var viewModel: RecipeBuilderViewModel
     @State private var session: RecipeSessionController
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @State private var didAutoCollapseSidebar = false
+    @State private var isProgrammaticallyUpdatingSidebar = false
+    @State private var lastSplitWidth: CGFloat?
+    @State private var sidebarManualOpenWidth: CGFloat?
+    @State private var detailSize = CGSize(width: 960, height: 680)
     @State private var showFrameworkPicker = false
     @State private var builderPanelWidth = FrameworkBuildScreenLayout.defaultBuilderPanelWidth
     @State private var previewPanelWidth = FrameworkBuildScreenLayout.defaultPreviewPanelWidth
@@ -59,28 +64,44 @@ struct FrameworkDetailView: View {
     }
 
     var body: some View {
-        ZStack {
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-                fileSystemSection
-                    .navigationSplitViewColumnWidth(min: 215, ideal: 248, max: 300)
-            } detail: {
-                detailContent
-                    .navigationTitle(activeFramework.title)
-                    .toolbar {
-                        ToolbarItem(placement: .primaryAction) {
-                            screenModePicker
-                        }
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            fileSystemSection
+                .navigationSplitViewColumnWidth(
+                    min: FrameworkBuildScreenLayout.sidebarMinWidth,
+                    ideal: FrameworkBuildScreenLayout.sidebarIdealWidth,
+                    max: FrameworkBuildScreenLayout.sidebarMaxWidth
+                )
+                .disabled(showFrameworkPicker)
+        } detail: {
+            detailContent
+                .navigationTitle(activeFramework.title)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        screenModePicker
                     }
+                }
+                .disabled(showFrameworkPicker)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { newWidth in
+            handleSplitWidthChange(newWidth)
+        }
+        .onChange(of: columnVisibility) { _, newValue in
+            if isProgrammaticallyUpdatingSidebar {
+                isProgrammaticallyUpdatingSidebar = false
+            } else {
+                didAutoCollapseSidebar = false
+                sidebarManualOpenWidth = newValue == .detailOnly ? nil : lastSplitWidth
             }
-            .disabled(showFrameworkPicker)
-
+        }
+        .overlay {
             if showFrameworkPicker {
                 FrameworkPickerOverlay(
                     onSelect: selectFrameworkFromOverlay,
                     onClose: closeFrameworkPicker
                 )
                 .transition(.opacity)
-                .zIndex(30)
             }
         }
         .sheet(isPresented: $viewModel.mlxSetup.showModelSetupSheet) {
@@ -104,48 +125,52 @@ struct FrameworkDetailView: View {
     }
 
     private var detailContent: some View {
-        GeometryReader { detailGeometry in
-            let useCenterStage = detailGeometry.size.width > FrameworkBuildScreenLayout.centerStageBreakpoint
-            let dockScrollClearance = dockHeight + 34
-            let topInset = FrameworkBuildScreenLayout.editorContentTopInset
-                + (useCenterStage ? FrameworkBuildScreenLayout.centerStageTopInset : 0)
-            let paperSink: CGFloat = 18
-            let availablePreviewHeight = max(detailGeometry.size.height - topInset + paperSink, 180)
-            let maxPaperHeight = max(
-                min(
-                    detailGeometry.size.height * 0.96,
-                    availablePreviewHeight - FrameworkBuildScreenLayout.paperStackTopInset
-                ),
-                180
-            )
+        let useCenterStage = detailSize.width > FrameworkBuildScreenLayout.centerStageBreakpoint
+        let dockScrollClearance = dockHeight + 34
+        let topInset = FrameworkBuildScreenLayout.editorContentTopInset
+            + (useCenterStage ? FrameworkBuildScreenLayout.centerStageTopInset : 0)
+        let paperSink: CGFloat = 18
+        let availablePreviewHeight = max(detailSize.height - topInset + paperSink, 180)
+        let maxPaperHeight = max(
+            min(
+                detailSize.height * 0.96,
+                availablePreviewHeight - FrameworkBuildScreenLayout.paperStackTopInset
+            ),
+            180
+        )
 
-            Group {
-                switch screenMode {
-                case .editor:
-                    editorScreen(
-                        maxPaperHeight: maxPaperHeight,
-                        availablePreviewHeight: availablePreviewHeight,
-                        dockScrollClearance: dockScrollClearance,
-                        topInset: topInset,
-                        paperSink: paperSink,
-                        useCenterStage: useCenterStage
-                    )
-                    .transition(.opacity)
+        return Group {
+            switch screenMode {
+            case .editor:
+                editorScreen(
+                    maxPaperHeight: maxPaperHeight,
+                    availablePreviewHeight: availablePreviewHeight,
+                    dockScrollClearance: dockScrollClearance,
+                    topInset: topInset,
+                    paperSink: paperSink,
+                    useCenterStage: useCenterStage
+                )
+                .transition(.opacity)
 
-                case .graph:
-                    IngredientGraphView(
-                        recipes: libraryStore.recipes,
-                        contentRefreshKey: viewModel.recipeMarkdown
-                    )
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color(nsColor: .windowBackgroundColor))
-                    .transition(.opacity)
-                }
+            case .graph:
+                IngredientGraphView(
+                    recipes: libraryStore.recipes,
+                    contentRefreshKey: viewModel.recipeMarkdown
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
             }
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: useCenterStage)
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: screenMode)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGSize.self) { proxy in
+            proxy.size
+        } action: { newSize in
+            if abs(detailSize.width - newSize.width) > 1 || abs(detailSize.height - newSize.height) > 1 {
+                detailSize = newSize
+            }
+        }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: useCenterStage)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: screenMode)
     }
 
     private func editorScreen(
@@ -168,6 +193,7 @@ struct FrameworkDetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, useCenterStage ? FrameworkBuildScreenLayout.centerStageHorizontalInset : 0)
             .background(Color(nsColor: .windowBackgroundColor))
+            .backgroundExtensionEffect()
 
             MiseEnPlaceDock(
                 framework: activeFramework,
@@ -559,6 +585,37 @@ struct FrameworkDetailView: View {
                 framework: activeFramework,
                 libraryStore: libraryStore
             )
+        }
+    }
+
+    private func handleSplitWidthChange(_ newWidth: CGFloat) {
+        guard newWidth > 0 else { return }
+        let previousWidth = lastSplitWidth
+        lastSplitWidth = newWidth
+
+        let isTooNarrow = newWidth < FrameworkBuildScreenLayout.sidebarAutoCollapseWidth
+        let crossedBelowCollapse = isTooNarrow
+            && (previousWidth == nil || previousWidth! >= FrameworkBuildScreenLayout.sidebarAutoCollapseWidth)
+        let shrankPastManualOpen = isTooNarrow
+            && sidebarManualOpenWidth.map { newWidth <= $0 - 40 } == true
+
+        if (crossedBelowCollapse || shrankPastManualOpen), columnVisibility != .detailOnly {
+            sidebarManualOpenWidth = nil
+            didAutoCollapseSidebar = true
+            setSidebarVisibilityProgrammatically(.detailOnly)
+        } else if newWidth >= FrameworkBuildScreenLayout.sidebarAutoExpandWidth,
+                  didAutoCollapseSidebar,
+                  columnVisibility == .detailOnly {
+            didAutoCollapseSidebar = false
+            setSidebarVisibilityProgrammatically(.all)
+        }
+    }
+
+    private func setSidebarVisibilityProgrammatically(_ visibility: NavigationSplitViewVisibility) {
+        guard columnVisibility != visibility else { return }
+        isProgrammaticallyUpdatingSidebar = true
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+            columnVisibility = visibility
         }
     }
 
