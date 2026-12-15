@@ -19,9 +19,7 @@ struct FramedMarkdownPreview: View {
     var recipeEditUndoManager: UndoManager? = nil
     var recipeEditReviewUndoRevision: Int = 0
     var scene: RecipeSceneMode = .off
-    //* nil on a sheet that never plays the intro, such as one behind the active sheet
-    var sceneIntroRevision: Int? = nil
-    var onConsumeSceneIntro: (() -> Bool)? = nil
+    var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
 
     var body: some View {
         MarkdownRecipePreview(
@@ -36,8 +34,7 @@ struct FramedMarkdownPreview: View {
             recipeEditUndoManager: recipeEditUndoManager,
             recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
             scene: scene,
-            sceneIntroRevision: sceneIntroRevision,
-            onConsumeSceneIntro: onConsumeSceneIntro
+            onInspectIngredient: onInspectIngredient
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
@@ -63,15 +60,14 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     var recipeEditUndoManager: UndoManager? = nil
     var recipeEditReviewUndoRevision: Int = 0
     var scene: RecipeSceneMode = .off
-    //* nil on a sheet that never plays the intro, such as one behind the active sheet
-    var sceneIntroRevision: Int? = nil
-    var onConsumeSceneIntro: (() -> Bool)? = nil
+    var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
             onMarkdownChange: onMarkdownChange,
             onAcceptPendingChange: onAcceptPendingChange,
-            onDenyPendingChange: onDenyPendingChange
+            onDenyPendingChange: onDenyPendingChange,
+            onInspectIngredient: onInspectIngredient
         )
     }
 
@@ -80,7 +76,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         webView.recipeEditUndoManager = recipeEditUndoManager
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
-        load(into: webView, coordinator: context.coordinator, playsIntro: consumeIntro())
+        load(into: webView, coordinator: context.coordinator)
         return webView
     }
 
@@ -88,13 +84,13 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         context.coordinator.onMarkdownChange = onMarkdownChange
         context.coordinator.onAcceptPendingChange = onAcceptPendingChange
         context.coordinator.onDenyPendingChange = onDenyPendingChange
+        context.coordinator.onInspectIngredient = onInspectIngredient
         webView.recipeEditUndoManager = recipeEditUndoManager
 
         let shouldReload: Bool
 
         let undoRevisionChanged = context.coordinator.lastRecipeEditReviewUndoRevision != recipeEditReviewUndoRevision
-        let playsIntro = consumeIntro()
-        let sceneChanged = playsIntro || context.coordinator.lastScene != scene
+        let sceneChanged = context.coordinator.lastScene != scene
 
         if let shownDiff {
             shouldReload = undoRevisionChanged || sceneChanged
@@ -110,7 +106,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         }
 
         if shouldReload {
-            load(into: webView, coordinator: context.coordinator, playsIntro: playsIntro)
+            load(into: webView, coordinator: context.coordinator)
         } else {
             webView.prepareInlineScrolling()
             webView.syncTypographyToViewport()
@@ -129,15 +125,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         pendingDiff?.hasChanges == true ? pendingDiff : nil
     }
 
-    //* consumes the pending intro only once streaming is done, and plays it only on an active settled sheet
-    private func consumeIntro() -> Bool {
-        guard scene != .hidden, let onConsumeSceneIntro, onConsumeSceneIntro() else {
-            return false
-        }
-        return scene == .settled && shownDiff == nil
-    }
-
-    private func load(into webView: RecipePreviewWebView, coordinator: Coordinator, playsIntro: Bool) {
+    private func load(into webView: RecipePreviewWebView, coordinator: Coordinator) {
         let isStreamingSameRecipe = shownDiff == nil
             && !isInteractive
             && !coordinator.lastIsInteractive
@@ -165,7 +153,6 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         coordinator.lastScene = scene
 
         let effectiveInteractive = shownDiff == nil && isInteractive
-        let effectiveScene = playsIntro ? .intro : scene
         let bodyHTML: String
         let fullHTML: () -> String
         if let shownDiff {
@@ -186,7 +173,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             bodyHTML = RecipeMarkdownDocument.bodyHTML(
                 markdown: markdown,
                 framework: framework,
-                scene: effectiveScene
+                scene: scene
             )
             fullHTML = {
                 RecipeMarkdownDocument.html(
@@ -194,7 +181,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
                     framework: framework,
                     isInteractive: isInteractive,
                     scroll: scroll,
-                    scene: effectiveScene
+                    scene: scene
                 )
             }
         }
@@ -250,15 +237,18 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         var onMarkdownChange: ((String) -> Void)?
         var onAcceptPendingChange: ((UUID) -> Void)?
         var onDenyPendingChange: ((UUID) -> Void)?
+        var onInspectIngredient: ((String, IngredientCategory?) -> Void)?
 
         init(
             onMarkdownChange: ((String) -> Void)?,
             onAcceptPendingChange: ((UUID) -> Void)?,
-            onDenyPendingChange: ((UUID) -> Void)?
+            onDenyPendingChange: ((UUID) -> Void)?,
+            onInspectIngredient: ((String, IngredientCategory?) -> Void)?
         ) {
             self.onMarkdownChange = onMarkdownChange
             self.onAcceptPendingChange = onAcceptPendingChange
             self.onDenyPendingChange = onDenyPendingChange
+            self.onInspectIngredient = onInspectIngredient
         }
 
         func applyDOMPatch(
@@ -302,6 +292,10 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             didReceive message: WKScriptMessage
         ) {
             switch message.name {
+            case "inspectIngredient":
+                guard let payload = message.body as? [String: String],
+                      let name = payload["name"], !name.isEmpty else { return }
+                onInspectIngredient?(name, payload["category"].flatMap(IngredientCategory.init(rawValue:)))
             case "markdownChange":
                 guard let payload = message.body as? String else {
                     return
@@ -376,6 +370,7 @@ final class RecipePreviewWebView: WKWebView {
     init(messageHandler: WKScriptMessageHandler) {
         let configuration = WKWebViewConfiguration()
         configuration.suppressesIncrementalRendering = false
+        configuration.userContentController.add(messageHandler, name: "inspectIngredient")
         configuration.userContentController.add(messageHandler, name: "markdownChange")
         configuration.userContentController.add(messageHandler, name: "scrollChange")
         configuration.userContentController.add(messageHandler, name: "acceptChange")

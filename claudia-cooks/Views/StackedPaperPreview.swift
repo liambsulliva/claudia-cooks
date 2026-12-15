@@ -34,6 +34,7 @@ struct StackedPaperPreview: View {
     var sceneIntroRevision: Int = 0
     var onConsumeSceneIntro: (() -> Bool)? = nil
 
+    @Environment(IngredientInspector.self) private var ingredientInspector: IngredientInspector?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(RecipeAnimationsPreferenceStore.userDefaultsKey) private var showsRecipeAnimations = true
     @State private var hasRaisedStack = false
@@ -163,8 +164,7 @@ struct StackedPaperPreview: View {
                     recipeEditUndoManager: isActive ? recipeEditUndoManager : nil,
                     recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
                     scene: scene(isActive: isActive),
-                    sceneIntroRevision: isActive ? sceneIntroRevision : nil,
-                    onConsumeSceneIntro: isActive ? onConsumeSceneIntro : nil
+                    onInspectIngredient: ingredientInspector?.inspect
                 )
             } else if isActive, let pendingDiff, pendingDiff.hasChanges {
                 FramedMarkdownPreview(
@@ -182,8 +182,7 @@ struct StackedPaperPreview: View {
                     recipeEditUndoManager: recipeEditUndoManager,
                     recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
                     scene: scene(isActive: true),
-                    sceneIntroRevision: sceneIntroRevision,
-                    onConsumeSceneIntro: onConsumeSceneIntro
+                    onInspectIngredient: ingredientInspector?.inspect
                 )
             } else {
                 FramedBlankPagePreview(framework: sheet.framework)

@@ -108,9 +108,14 @@ enum RecipeMarkdownDocument {
         }
 
         guard let firstSection else { return markdown }
-        let parts = RecipeMarkdownRecipeParser.parse(markdown, framework: framework)
-            .map { RecipeLayers.parts(for: $0, framework: framework) } ?? []
-        let scene = RecipeMarkdownScene.html(parts: parts, framework: framework, mode: mode, layersMarkdown: layers)
+        let recipe = mode == .settled ? RecipeMarkdownRecipeParser.parse(markdown, framework: framework) : nil
+        let scene = RecipeMarkdownScene.html(
+            parts: recipe.map { RecipeLayers.parts(for: $0, framework: framework) } ?? [],
+            framework: framework,
+            mode: mode,
+            layersMarkdown: layers,
+            ingredients: recipe?.ingredientEntries ?? []
+        )
         if !scene.isEmpty {
             kept.insert(contentsOf: [scene, ""], at: firstSection)
         }

@@ -4,7 +4,16 @@ cd "$(dirname "$0")/../claudia-cooks"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 cat > "$out/main.swift" <<'SWIFT'
-import Foundation
+import WebKit
+
+_ = NSApplication.shared
+let foods = ["rice", "salmon", "onion", "carrots", "tomatoes", "lime", "house blend"]
+let images = Set(foods.map(IngredientIcon.name)).map { asset in
+    let file = "Assets.xcassets/FoodIcons/\(asset).imageset/\(asset).svg"
+    let image = NSImage(contentsOfFile: file)!
+    precondition(image.setName(asset))
+    return image
+}
 
 func recipe(_ names: [String], layers: String? = nil) -> GeneratedRecipe {
     var recipe = GeneratedRecipe(
@@ -63,7 +72,7 @@ let stack = RecipeLayers.parts(for: burger, framework: .handhelds)
 precondition(stack.map(\.name) == ["Bun", "Patty", "Cheddar", "Special sauce", "Bun"])
 precondition(stack.map(\.ingredientIndex) == [0, 1, 2, nil, 0])
 precondition(stack[1].category == .protein && stack[2].category == .dairy)
-// a part that matches no ingredient has no category, which the scene draws in grey
+// a part that matches no ingredient has no category
 precondition(stack[3].category == nil && stack[3].ingredientIndex == nil)
 
 // only a handheld or a bake keeps its first part as its last
@@ -121,27 +130,27 @@ precondition(RecipeMarkdownRecipeParser.parse(old, framework: .bowls)!.layersLin
 let page = RecipeMarkdownDocument.html(markdown: markdown, framework: .bowls, scene: .settled)
 let body = page.components(separatedBy: "<body")[1]
 precondition(body.contains("data-scene=\"bowls\" data-mode=\"settled\"") && !body.contains("<p>Layers"))
-precondition(count("<i data-name", in: body) == 3 && body.contains("data-layers=\"Rice &gt; Salmon &gt; Avocado\""))
+precondition(count("<button data-name", in: body) == 3 && body.contains("data-layers=\"Rice &gt; Salmon &gt; Avocado\""))
 precondition(body.contains("data-name=\"Salmon\" data-line=\"1\" data-category=\"protein\""))
 precondition(body.range(of: "class=\"scene\"")!.lowerBound < body.range(of: "<h2>Ingredients")!.lowerBound)
 precondition(body.range(of: "A quick dinner.")!.lowerBound < body.range(of: "class=\"scene\"")!.lowerBound)
-for outside in ["http", "src=", "href=", "url(", "@import"] {
+precondition(count("src=\"data:image/png;base64,", in: body) == 3 && count("src=", in: body) == 3)
+for outside in ["http", "href=", "url(", "@import"] {
     precondition(!page.contains(outside), "the page reaches outside with \(outside)")
 }
 precondition(RecipeMarkdownDocument.html(markdown: old, framework: .bowls, scene: .settled).contains("data-layers=\"Rice &gt; Salmon\""))
 
-// the intro plays only when asked, a streaming recipe keeps the scene's room and off draws nothing
-precondition(RecipeMarkdownDocument.html(markdown: markdown, framework: .bowls, scene: .intro).contains("data-mode=\"intro\""))
+precondition(!page.contains("data-replay") && !page.contains(".animate(") && !page.contains("data-mode=\"intro\""))
 let streaming = RecipeMarkdownDocument.html(markdown: markdown, framework: .bowls, scene: .hidden)
-precondition(streaming.contains("data-mode=\"hidden\"") && !streaming.contains("<i data-name"))
+precondition(streaming.contains("data-mode=\"hidden\"") && !streaming.contains("<button data-name"))
 let off = RecipeMarkdownDocument.html(markdown: markdown, framework: .bowls, scene: .off)
-precondition(!off.contains("<i data-name") && !off.contains("<p>Layers"))
+precondition(!off.contains("<button data-name") && !off.contains("<p>Layers"))
 precondition(off.contains("<div class=\"scene\" data-layers=\"Rice &gt; Salmon &gt; Avocado\" hidden>"))
 // a recipe without the line still gets a scene, built from its ingredients
 let bare = RecipeMarkdownDocument.html(
     markdown: RecipeMarkdownRenderer.render(recipe: recipe(["rice", "salmon"]), framework: .soups), framework: .soups, scene: .settled
 )
-precondition(bare.contains("data-scene=\"soups\"") && count("<i data-name", in: bare) == 2 && !bare.contains("data-layers"))
+precondition(bare.contains("data-scene=\"soups\"") && count("<button data-name", in: bare) == 2 && !bare.contains("data-layers"))
 
 // a model edit to the line is a text change in the review, and the scene follows once it is accepted
 let calls = RecipeLineFormatParser.parseEditLines("set X: Layers: Rice > Tofu > Avocado\nreplace I2: 1 cup | tofu")
@@ -179,11 +188,124 @@ for framework in RecipeFramework.allCases {
     precondition((example.first == example.last) == (framework == .handhelds))
 }
 
+let inspector = IngredientInspector()
+let coordinator = MarkdownRecipePreview.Coordinator(
+    onMarkdownChange: nil, onAcceptPendingChange: nil, onDenyPendingChange: nil,
+    onInspectIngredient: inspector.inspect
+)
+let view = RecipePreviewWebView(messageHandler: coordinator)
+view.frame = CGRect(x: 0, y: 0, width: 840, height: 600)
+view.navigationDelegate = coordinator
+view.loadHTMLString(page, baseURL: nil)
+for _ in 0..<500 where !coordinator.isDocumentLoaded {
+    try await Task.sleep(for: .milliseconds(20))
+}
+precondition(coordinator.isDocumentLoaded)
+
+func check(_ script: String) async throws {
+    let result = try await view.evaluateJavaScript(script)
+    precondition(result as? Bool == true, String(describing: result))
+}
+try await check("""
+    const initial = document.querySelector('.scene');
+    initial.click();
+    initial.getAnimations({ subtree: true }).length === 0
+    """)
+precondition(inspector.inspected == nil)
+
+let dinner = recipe(foods)
+for framework in RecipeFramework.allCases {
+    for width in [155, 320, 452, 820] {
+        let sample = width == 155 ? crowded : dinner
+        let html = RecipeMarkdownDocument.bodyHTML(
+            markdown: RecipeMarkdownRenderer.render(recipe: sample, framework: framework),
+            framework: framework, scene: .settled
+        )
+        try await check("document.body.style.width = '\(width)px'; true")
+        try await check(RecipeMarkdownDocument.updateBodyJavaScript(bodyHTML: html, isInteractive: true, scroll: .top)!)
+        try await check("""
+            (() => {
+                const scene = document.querySelector('.scene');
+                const bounds = scene.getBoundingClientRect();
+                const art = scene.querySelector('.scene-art').getBoundingClientRect();
+                const pieces = Array.from(scene.querySelectorAll('button'));
+                const label = scene.querySelector('.scene-label');
+                const icons = scene.querySelectorAll('button img');
+                const fail = reason => scene.dataset.scene + ' at \(width)px ' + reason;
+                const span = nodes => {
+                    const rects = nodes.map(el => el.getBoundingClientRect());
+                    return Math.max(...rects.map(r => r.right)) - Math.min(...rects.map(r => r.left));
+                };
+                if (scene.dataset.mode !== 'settled' || scene.getAnimations({subtree:true}).length) return fail('plays on load');
+                scene.click();
+                if (scene.getAnimations({subtree:true}).length) return fail('replays on click');
+                if (icons.length !== pieces.length || Array.from(icons).some(icon =>
+                    getComputedStyle(icon).objectFit !== 'contain' || getComputedStyle(icon).filter !== 'none'))
+                    return fail('missing or distorted chip icon');
+                if (scene.dataset.scene === 'handhelds' && pieces.some((piece, i) =>
+                    piece.offsetTop !== pieces[0].offsetTop ||
+                    (i > 0 && piece.offsetLeft < pieces[i-1].offsetLeft + pieces[i-1].offsetWidth)))
+                    return fail('burger ingredients must sit side by side');
+                if (pieces.length !== \(min(sample.ingredients.count, RecipeLayers.maximumParts))) return fail('lost pieces');
+                if (span(Array.from(scene.querySelectorAll('.scene-art :is(path, rect)'))) < bounds.width * .84 ||
+                    span(pieces) < bounds.width * .54) return fail('too narrow');
+                if (art.width !== bounds.width || scene.scrollWidth > scene.clientWidth) return fail('overflows');
+                for (const piece of pieces) {
+                    const rect = piece.getBoundingClientRect();
+                    if (rect.left < bounds.left || rect.right > bounds.right || rect.top < bounds.top ||
+                        rect.bottom > bounds.bottom || getComputedStyle(piece).cursor !== 'pointer') return fail('bad target');
+                    const name = piece.dataset.name;
+                    piece.dataset.name = name.repeat(35);
+                    piece.dispatchEvent(new MouseEvent('mouseenter'));
+                    if (!matchMedia('(prefers-reduced-motion: reduce)').matches &&
+                        !pieces.some(p => p !== piece && p.firstElementChild.style.translate)) return fail('no hover motion');
+                    const box = label.getBoundingClientRect();
+                    if (!label.classList.contains('is-on') || label.textContent !== piece.dataset.name ||
+                        box.left < bounds.left + 2 || box.right > bounds.right - 2 ||
+                        scene.scrollWidth > scene.clientWidth) return fail('label outside scene');
+                    if (document.querySelector('ul').children[piece.dataset.line] !== document.querySelector('.scene-lit'))
+                        return fail('wrong line');
+                    piece.dispatchEvent(new MouseEvent('mouseleave'));
+                    if (document.querySelector('.scene-lit, .is-on')) return fail('stale hover');
+                    piece.dataset.name = name;
+                }
+                const media = window.matchMedia;
+                window.matchMedia = () => ({ matches: true });
+                pieces[0].dispatchEvent(new MouseEvent('mouseenter'));
+                const still = pieces.every(p => !p.firstElementChild.style.translate);
+                window.matchMedia = media;
+                if (!still || label.textContent !== pieces[0].dataset.name) return fail('ignores Reduce Motion');
+                pieces[0].dispatchEvent(new MouseEvent('mouseleave'));
+                pieces[1].dispatchEvent(new FocusEvent('focus'));
+                if (!label.classList.contains('is-on') || label.textContent !== pieces[1].dataset.name)
+                    return fail('missing focus label');
+                pieces[1].dispatchEvent(new FocusEvent('blur'));
+                return true;
+            })()
+            """)
+    }
+    for (index, expected) in [(1, InspectedIngredient(name: "Salmon", category: .protein)),
+                              (6, InspectedIngredient(name: "House blend", category: nil))] {
+        inspector.close()
+        try await check("""
+            (() => {
+                const scene = document.querySelector('.scene');
+                const piece = scene.querySelectorAll('button')[\(index)];
+                const before = scene.innerHTML;
+                piece.click();
+                return scene.innerHTML === before;
+            })()
+            """)
+        for _ in 0..<100 where inspector.inspected == nil { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(inspector.inspected == expected, "\(framework) opened \(String(describing: inspector.inspected))")
+    }
+}
+print("All six scenes fit four paper widths and open the matching ingredient in WebKit")
 print("The line parser, grouped and runaway lines, the fallback, the page, the review and the guidance pass")
 SWIFT
 sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift)
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $sources Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeWordDiff.swift \
-    Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
+    Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Views/MarkdownRecipePreview.swift \
     "$out/main.swift" -o "$out/test"
 "$out/test"
