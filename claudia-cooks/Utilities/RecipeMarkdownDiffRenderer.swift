@@ -14,7 +14,7 @@ enum RecipeMarkdownDiffRenderer {
         let recipe = pendingDiff.originalRecipe
         let changes = pendingDiff.changes
 
-        let body = [
+        var blocks = [
             frameworkHeader(framework),
             scalarBlockHTML(
                 section: .title,
@@ -39,8 +39,25 @@ enum RecipeMarkdownDiffRenderer {
             sectionHeading("Tips"),
             listBlockHTML(section: .tips, items: recipe.tips, changes: changes)
         ]
-        .filter { !$0.isEmpty }
-        .joined(separator: "\n")
+
+        if changes.contains(where: { $0.section == .macros }) {
+            let fallbackMacros = recipe.macros.map { RecipeLineFormatParser.formatMacrosSummary($0) } ?? ""
+            blocks.append(sectionHeading("Nutrition"))
+            blocks.append(
+                scalarBlockHTML(
+                    section: .macros,
+                    fallback: fallbackMacros,
+                    changes: changes,
+                    tag: "p",
+                    className: "recipe-summary",
+                    style: nil
+                )
+            )
+        }
+
+        let body = blocks
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
 
         return RecipeMarkdownDocument.diffHTML(
             body: body,

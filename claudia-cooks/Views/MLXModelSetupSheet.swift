@@ -15,13 +15,13 @@ struct MLXModelSetupSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Download an MLX Recipe Model")
+            Text("Download a Local Recipe Model")
                 .font(.title2.weight(.semibold))
 
             Text(
                 """
-                MLX runs local inference directly on Apple Silicon. Choose which fast Qwen model \
-                size to download for on-device recipe generation.
+                Claudia runs local inference on Apple Silicon. Choose Gemma 4 26B via TurboFieldfare \
+                for the strongest recipes, or a smaller Qwen3 MLX model for a lighter download.
                 """
             )
             .font(.body)
@@ -30,8 +30,8 @@ struct MLXModelSetupSheet: View {
 
             Text(
                 """
-                The model is cached in the app's Hugging Face cache. Pick 1.7B for the best \
-                balance of speed and quality, or 0.6B when you want the fastest updates.
+                Gemma 4 26B streams routed experts from SSD in about 2 GB of RAM. Qwen3 1.7B and \
+                0.6B stay in your local Hugging Face cache.
                 """
             )
             .font(.callout)
@@ -67,11 +67,10 @@ struct MLXModelSetupSheet: View {
 
             HStack {
                 Spacer()
-                Button("Cancel", action: onCancel)
+                Button(isDownloading ? "Pause & Close" : "Cancel", action: onCancel)
                     .keyboardShortcut(.cancelAction)
-                    .disabled(isDownloading)
 
-                Button(isDownloading ? "Downloading..." : "Download", action: onDownload)
+                Button(downloadButtonTitle, action: onDownload)
                     .keyboardShortcut(.defaultAction)
                     .disabled(isDownloading)
             }
@@ -80,15 +79,21 @@ struct MLXModelSetupSheet: View {
         .frame(width: 500)
     }
 
+    private var downloadButtonTitle: String {
+        if isDownloading {
+            return "Downloading..."
+        }
+
+        if selectedTier == .turboGemma4, TurboFieldfareModelStore.hasResumableDownload() {
+            return "Resume Download"
+        }
+
+        return "Download"
+    }
+
     private var longDownloadNotice: some View {
         Label {
-            Text(
-                """
-                Downloading the MLX weights can take a few minutes depending on your connection. \
-                The 0.6B model is under 400 MB; the 1.7B model is about 1 GB. Leave this window \
-                open until the model finishes downloading and loading.
-                """
-            )
+            Text(downloadNoticeText)
             .font(.callout)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -101,15 +106,25 @@ struct MLXModelSetupSheet: View {
         .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
+    private var downloadNoticeText: String {
+        switch selectedTier {
+        case .turboGemma4:
+            return "Gemma 4 26B streams about 14.3 GB directly into the .gturbo layout and runs in ~2 GB of RAM. You can pause and resume the download anytime."
+        case .fast:
+            return "Qwen3 1.7B is about 1 GB. Leave this window open until the model finishes downloading and loading."
+        case .fastest:
+            return "Qwen3 0.6B is under 400 MB. Leave this window open until the model finishes downloading and loading."
+        }
+    }
+
     @ViewBuilder
     private var downloadingSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label {
                 Text(
-                    """
-                    MLX is downloading model files from Hugging Face, then loading the model \
-                    into memory for local generation.
-                    """
+                    selectedTier == .turboGemma4
+                        ? "Streaming Gemma 4 26B directly into local .gturbo storage for on-device generation."
+                        : "Downloading MLX model files from Hugging Face, then loading the model into memory."
                 )
                 .font(.callout)
                 .foregroundStyle(.secondary)

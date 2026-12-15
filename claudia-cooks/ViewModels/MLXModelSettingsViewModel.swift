@@ -9,6 +9,7 @@ import Observation
 struct MLXModelSettingsItem: Identifiable, Equatable {
     let option: MLXModelOption
     var isDownloaded: Bool
+    var hasResumableDownload: Bool = false
 
     var id: String { option.id }
     var modelName: String { option.modelName }
@@ -24,15 +25,27 @@ final class MLXModelSettingsViewModel {
     var selectedModelName: String
     var customModelDraft = ""
     var isRefreshing = false
-    var activeDownloadModelName: String?
     var activeRemovalModelName: String?
-    var downloadProgress: MLXModelDownloadProgress?
     var modelActionError: String?
 
     @ObservationIgnored private let mlx = MLXClient()
     @ObservationIgnored private let configuration = MLXConfiguration.shared
+    @ObservationIgnored private let installCoordinator: ModelInstallCoordinator
 
-    init() {
+    var activeDownloadModelName: String? {
+        installCoordinator.activeDownloadModelName
+    }
+
+    var downloadProgress: MLXModelDownloadProgress? {
+        installCoordinator.downloadProgress
+    }
+
+    var displayedError: String? {
+        modelActionError ?? installCoordinator.downloadError
+    }
+
+    init(installCoordinator: ModelInstallCoordinator? = nil) {
+        self.installCoordinator = installCoordinator ?? .shared
         selectedModelName = MLXModelPreferenceStore.preferredModelName
             ?? configuration.defaultModel(for: .current())
     }
@@ -53,11 +66,21 @@ final class MLXModelSettingsViewModel {
         isRefreshing = true
 
         let options = MLXModelCatalog.allOptions
-        let downloaded = await mlx.downloadedModels(in: options.map(\.modelName))
+        let mlxModelNames = options
+            .map(\.modelName)
+            .filter { !TurboFieldfareModelStore.isTurboFieldfareModel($0) }
+        var downloaded = await mlx.downloadedModels(in: mlxModelNames)
+        if TurboFieldfareModelStore.isInstalled() {
+            downloaded.insert(TurboFieldfareModelStore.modelIdentifier)
+        }
+        let hasResumableTurbo = !downloaded.contains(TurboFieldfareModelStore.modelIdentifier)
+            && TurboFieldfareModelStore.hasResumableDownload()
+
         modelItems = options.map { option in
             MLXModelSettingsItem(
                 option: option,
-                isDownloaded: downloaded.contains(option.modelName)
+                isDownloaded: downloaded.contains(option.modelName),
+                hasResumableDownload: TurboFieldfareModelStore.isTurboFieldfareModel(option.modelName) && hasResumableTurbo
             )
         }
 
@@ -73,12 +96,28 @@ final class MLXModelSettingsViewModel {
         selectedModelName = normalized
         MLXModelPreferenceStore.preferredModelName = normalized
         modelActionError = nil
+        installCoordinator.clearError()
+
+        Task {
+            if TurboFieldfareModelStore.isTurboFieldfareModel(normalized) {
+                await MLXModelCache.shared.unload()
+            } else {
+                await TurboFieldfareServerController.shared.stop()
+            }
+        }
+
+        NotificationCenter.default.post(name: .activeModelSelectionDidChange, object: normalized)
     }
 
     func addCustomModel() {
         let draft = customModelDraft
         guard let normalized = MLXModelPreferenceStore.normalizedModelName(draft) else {
             modelActionError = "Enter a Hugging Face model ID like organization/model-name."
+            return
+        }
+
+        guard !TurboFieldfareModelStore.isTurboFieldfareModel(normalized) else {
+            modelActionError = "Gemma 4 26B via TurboFieldfare is already a built-in model."
             return
         }
 
@@ -106,27 +145,19 @@ final class MLXModelSettingsViewModel {
             return
         }
 
-        activeDownloadModelName = modelName
-        downloadProgress = .starting
         modelActionError = nil
-
-        Task {
-            do {
-                try await mlx.downloadModel(modelName) { [weak self] progress in
-                    Task { @MainActor in
-                        self?.downloadProgress = progress
-                    }
-                }
-
-                selectModel(named: modelName)
-                activeDownloadModelName = nil
-                downloadProgress = nil
-                await refreshAvailability()
-            } catch {
-                activeDownloadModelName = nil
-                downloadProgress = nil
-                modelActionError = error.localizedDescription
+        installCoordinator.startDownload(modelName: modelName) { [weak self] in
+            Task { @MainActor in
+                self?.selectModel(named: modelName)
+                await self?.refreshAvailability()
             }
+        }
+    }
+
+    func cancelDownload() {
+        installCoordinator.cancelDownload()
+        Task {
+            await refreshAvailability()
         }
     }
 
@@ -149,7 +180,13 @@ final class MLXModelSettingsViewModel {
 
         Task {
             do {
-                _ = try await mlx.removeDownloadedModel(modelName)
+                if TurboFieldfareModelStore.isTurboFieldfareModel(modelName) {
+                    await TurboFieldfareServerController.shared.stop()
+                    TurboFieldfareBackend.shared.invalidateContinuation()
+                    _ = try TurboFieldfareModelStore.removeModel()
+                } else {
+                    _ = try await mlx.removeDownloadedModel(modelName)
+                }
 
                 if selectedModelName == modelName, let fallbackModelName {
                     selectModel(named: fallbackModelName)

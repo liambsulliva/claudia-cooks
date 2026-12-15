@@ -13,7 +13,7 @@ struct ModelSettingsView: View {
 
         Form {
             Section("Active Model") {
-                Text("Choose the MLX model Claudia uses for on-device recipe generation.")
+                Text("Choose the local model Claudia uses for on-device recipe generation.")
                     .foregroundStyle(.secondary)
 
                 Picker("Use model", selection: selectedModelBinding) {
@@ -59,7 +59,7 @@ struct ModelSettingsView: View {
                 }
             }
 
-            if let modelActionError = viewModel.modelActionError {
+            if let modelActionError = viewModel.displayedError {
                 Section {
                     Label(modelActionError, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
@@ -165,13 +165,17 @@ struct ModelSettingsView: View {
 
     private func modelActions(_ item: MLXModelSettingsItem) -> some View {
         VStack(alignment: .trailing, spacing: 8) {
-            if item.isDownloaded {
+            if viewModel.activeDownloadModelName == item.modelName {
+                Button("Pause") {
+                    viewModel.cancelDownload()
+                }
+            } else if item.isDownloaded {
                 Button("Remove", role: .destructive) {
                     viewModel.removeDownloadedModel(named: item.modelName)
                 }
                 .disabled(!viewModel.canRemoveDownloadedModel(named: item.modelName) || viewModel.isBusy)
             } else {
-                Button("Download") {
+                Button(item.hasResumableDownload ? "Resume" : "Download") {
                     viewModel.downloadModel(named: item.modelName)
                 }
                 .disabled(viewModel.isBusy)

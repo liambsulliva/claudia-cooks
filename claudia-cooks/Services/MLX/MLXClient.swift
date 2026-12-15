@@ -8,7 +8,8 @@ import HuggingFace
 import MLXLLM
 import MLXLMCommon
 
-struct MLXClient: Sendable {
+struct MLXClient: RecipeInferenceBackend, Sendable {
+    nonisolated let backendKind: ModelBackendKind = .mlx
     private let configuration: MLXConfiguration
     private let systemLoad: MLXSystemLoad
     private let modelCache: MLXModelCache
@@ -42,6 +43,10 @@ struct MLXClient: Sendable {
     static func recommendedTier(for load: MLXSystemLoad = .current()) -> MLXModelTier {
         if let preferredTier = MLXModelPreferenceStore.preferredTier {
             return preferredTier
+        }
+
+        if TurboFieldfareModelStore.isDefaultEligible {
+            return .turboGemma4
         }
 
         return load.shouldUseLowMemoryMode ? .fastest : .fast
@@ -98,6 +103,11 @@ struct MLXClient: Sendable {
         selections: RecipeSelections,
         onPartialResponse: (@Sendable (GeneratedRecipe) -> Void)? = nil
     ) async throws -> GeneratedRecipe {
+        await InferenceActivityTracker.shared.begin()
+        defer {
+            Task { await InferenceActivityTracker.shared.end() }
+        }
+
         guard let modelName = await resolvedGenerationModel() else {
             throw MLXClientError.modelNotFound(activeModel)
         }
@@ -203,7 +213,7 @@ struct MLXClient: Sendable {
         onPartialResponse?(recipe)
 
         if MacroCalculationsPreferenceStore.isEnabled {
-            let macrosResponse = try await streamChatResponse(
+            if let macrosResponse = try? await streamChatResponse(
                 container: container,
                 instructions: macrosSystemPrompt(for: framework),
                 userMessage: macrosUserPrompt(
@@ -224,25 +234,16 @@ struct MLXClient: Sendable {
                 merged.merge(partialMacros)
                 recipe.macros = merged
                 onPartialResponse?(recipe)
+            },
+               let macrosRecipe = GeneratedRecipe.decodePartialAssistantResponse(macrosResponse),
+               let macros = macrosRecipe.macros,
+               macros.hasMinimumContent {
+                recipe.macros = macros
             }
-
-            guard let macrosRecipe = GeneratedRecipe.decodePartialAssistantResponse(macrosResponse),
-                  let macros = macrosRecipe.macros,
-                  macros.hasMinimumContent else {
-                throw MLXClientError.invalidRecipePayload
-            }
-
-            recipe.macros = macros
         }
 
         guard recipe.hasMinimumRecipeContent else {
             throw MLXClientError.invalidRecipePayload
-        }
-
-        if MacroCalculationsPreferenceStore.isEnabled {
-            guard recipe.hasMinimumMacrosContent else {
-                throw MLXClientError.invalidRecipePayload
-            }
         }
 
         onPartialResponse?(recipe)
@@ -254,6 +255,11 @@ struct MLXClient: Sendable {
         framework: RecipeFramework,
         editPrompt: String
     ) async throws -> RecipeEditPatchResult {
+        await InferenceActivityTracker.shared.begin()
+        defer {
+            Task { await InferenceActivityTracker.shared.end() }
+        }
+
         guard let modelName = await resolvedGenerationModel() else {
             throw MLXClientError.modelNotFound(activeModel)
         }
@@ -316,6 +322,28 @@ struct MLXClient: Sendable {
         return patch
     }
 
+    func summarizeRecipePreferenceCache(_ cacheText: String) async throws -> String {
+        guard let modelName = await resolvedGenerationModel() else {
+            throw MLXClientError.modelNotFound(activeModel)
+        }
+
+        let container = try await modelCache.container(
+            modelName: modelName,
+            configuration: configuration,
+            progressHandler: nil
+        )
+
+        let response = try await streamChatResponse(
+            container: container,
+            instructions: recipePreferenceCacheSummarySystemPrompt,
+            userMessage: recipePreferenceCacheSummaryUserPrompt(cacheText),
+            maxTokens: 180
+        )
+
+        let trimmed = response.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "- No stable preferences inferred yet." : trimmed
+    }
+
     private func streamChatResponse(
         container: ModelContainer,
         instructions: String,
@@ -336,140 +364,19 @@ struct MLXClient: Sendable {
         )
 
         var response = ""
+        var lastPartialInstant: ContinuousClock.Instant?
         for try await chunk in session.streamResponse(to: userMessage) {
             response += chunk
-            onPartialText?(response)
+            if let onPartialText {
+                let now = ContinuousClock.now
+                if lastPartialInstant == nil || now - lastPartialInstant! >= .milliseconds(120) {
+                    lastPartialInstant = now
+                    onPartialText(response)
+                }
+            }
         }
 
         return response
-    }
-
-    func categorizeIngredients(_ ingredientNames: [String]) async throws -> [String: IngredientCategory] {
-        let uniqueNames = Array(
-            Set(
-                ingredientNames
-                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                    .filter { !$0.isEmpty }
-                    .filter { !RecipeMarkdownIngredientsParser.isLikelyStepContent($0) }
-            )
-        ).sorted()
-
-        guard !uniqueNames.isEmpty else {
-            return [:]
-        }
-
-        guard let modelName = await resolvedGenerationModel() else {
-            throw MLXClientError.modelNotFound(activeModel)
-        }
-
-        let container = try await modelCache.container(
-            modelName: modelName,
-            configuration: configuration,
-            progressHandler: nil
-        )
-
-        let session = ChatSession(
-            container,
-            instructions: ingredientCategorySystemPrompt,
-            generateParameters: GenerateParameters(
-                maxTokens: 512,
-                temperature: 0,
-                topP: 0.9,
-                repetitionPenalty: 1.02
-            ),
-            additionalContext: ["enable_thinking": false]
-        )
-
-        let list = uniqueNames
-            .map { "- \(sanitizePromptText($0))" }
-            .joined(separator: "\n")
-
-        var response = ""
-        for try await chunk in session.streamResponse(
-            to: sanitizePromptText(
-                """
-                Classify each ingredient below.
-
-                \(list)
-
-                Return one JSON object. Use each ingredient string exactly as the key.
-                """
-            )
-        ) {
-            response += chunk
-        }
-
-        guard let categories = Self.decodeIngredientCategories(from: response, ingredientNames: uniqueNames) else {
-            throw MLXClientError.invalidCategoryPayload
-        }
-
-        return categories
-    }
-
-    private var ingredientCategorySystemPrompt: String {
-        """
-        You classify cooking ingredients for a recipe graph.
-        Assign each ingredient to exactly one category key:
-        protein, carbs, produce, dairy, fats, aromatics, spices, acids, liquids, enhancers.
-        protein = meat, poultry, seafood, eggs, tofu, beans, lentils.
-        carbs = grains, pasta, bread, rice, noodles, starchy roots like potato.
-        produce = fresh vegetables and fruit used as vegetables.
-        dairy = milk, cheese, yogurt, cream.
-        fats = oils, butter, ghee, lard, rendered fat.
-        aromatics = garlic, onion, ginger, shallot, fresh chiles used for base flavor.
-        spices = dried spices and dried herbs (not fresh herb garnishes).
-        acids = vinegar, citrus juice, pickled brine used for acidity.
-        liquids = broth, stock, wine, water, coconut milk as a cooking liquid.
-        enhancers = soy sauce, fish sauce, miso, mustard, Worcestershire, umami pastes and condiments.
-        Reply with a single JSON object only. No markdown, no code fences, no commentary.
-        Do not prepend the ingredients with adjectives like "chopped", "sliced", "diced", etc.
-        Example: {"chicken breasts":"protein","olive oil":"fats","lemon juice":"acids","soy sauce":"enhancers"}
-        """
-    }
-
-    private static func decodeIngredientCategories(
-        from text: String,
-        ingredientNames: [String]
-    ) -> [String: IngredientCategory]? {
-        guard let data = extractJSONObject(from: text)?.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return nil
-        }
-
-        var categories: [String: IngredientCategory] = [:]
-
-        for name in ingredientNames {
-            let rawValue = stringValue(from: object[name])
-                ?? object.first(where: { IngredientLineParser.normalizedName(for: $0.key) == IngredientLineParser.normalizedName(for: name) })
-                    .flatMap { stringValue(from: $0.value) }
-
-            guard let rawValue, let category = IngredientCategory(storageKey: rawValue) else {
-                continue
-            }
-
-            categories[name] = category
-        }
-
-        return categories.isEmpty ? nil : categories
-    }
-
-    private static func extractJSONObject(from text: String) -> String? {
-        let normalized = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let start = normalized.firstIndex(of: "{"),
-           let end = normalized.lastIndex(of: "}") {
-            return String(normalized[start...end])
-        }
-        return nil
-    }
-
-    private static func stringValue(from value: Any?) -> String? {
-        switch value {
-        case let string as String:
-            let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.isEmpty ? nil : trimmed
-        default:
-            return nil
-        }
     }
 
     private func resolvedGenerationModel() async -> String? {
@@ -490,26 +397,20 @@ struct MLXClient: Sendable {
     }
 
     private func isModelAvailable(_ modelName: String) async -> Bool {
-        do {
-            let repoID = try configuration.repoID(for: modelName)
-            _ = try await HubClient.default.downloadSnapshot(
-                of: repoID,
-                revision: "main",
-                matching: configuration.downloadPatterns,
-                localFilesOnly: true,
-                maxConcurrentDownloads: 1
-            )
-            return true
-        } catch {
+        guard !TurboFieldfareModelStore.isTurboFieldfareModel(modelName) else {
             return false
         }
+
+        return await modelCache.isModelDownloaded(
+            modelName: modelName,
+            configuration: configuration
+        )
     }
 
     private func sanitizePromptText(_ text: String) -> String {
         text
             .replacingOccurrences(of: "<", with: "(")
             .replacingOccurrences(of: ">", with: ")")
-            .replacingOccurrences(of: "&", with: "and")
     }
 
     private var preferredMeasurementSystem: CookingMeasurementSystem? {
@@ -750,7 +651,8 @@ struct MLXClient: Sendable {
 
     private func sharedPromptSections(
         framework: RecipeFramework,
-        selections: RecipeSelections
+        selections: RecipeSelections,
+        includePreferences: Bool = true
     ) -> (sections: [String], ingredientLines: String, customPrompt: String) {
         let ingredientLines = selections.promptLines(for: framework.applicableCategories)
             .joined(separator: "\n")
@@ -764,6 +666,15 @@ struct MLXClient: Sendable {
 
         if !ingredientLines.isEmpty {
             sections.append(sanitizePromptText(ingredientLines))
+        }
+
+        if includePreferences, let preferenceContext = RecipePreferenceCache.promptContext() {
+            sections.append(
+                """
+                Soft user preferences:
+                \(sanitizePromptText(preferenceContext))
+                """
+            )
         }
 
         return (sections, ingredientLines, customPrompt)
@@ -876,26 +787,28 @@ struct MLXClient: Sendable {
         title: String,
         summary: String
     ) -> String {
-        let context = sharedPromptSections(framework: framework, selections: selections)
+        let context = sharedPromptSections(
+            framework: framework,
+            selections: selections,
+            includePreferences: false
+        )
         let ingredientList = ingredients
             .map { "- \(sanitizePromptText($0))" }
             .joined(separator: "\n")
 
-        return sanitizePromptText(
-            """
-            \(context.sections.joined(separator: "\n\n"))
+        return """
+        \(context.sections.joined(separator: "\n\n"))
 
-            Recipe title: \(sanitizePromptText(title))
-            Summary: \(sanitizePromptText(summary))
+        Recipe title: \(sanitizePromptText(title))
+        Summary: \(sanitizePromptText(summary))
 
-            Ingredients:
-            \(ingredientList)
+        Ingredients:
+        \(ingredientList)
 
-            Estimate per-serving nutrition for this recipe.
-            Return one JSON object with keys servings, calories, protein_g, carbs_g, and fat_g only.
-            Start with { and end with }. Do not wrap the JSON in markdown.
-            """
-        )
+        Estimate per-serving nutrition for this recipe.
+        Return one JSON object with keys servings, calories, protein_g, carbs_g, and fat_g only.
+        Start with { and end with }. Do not wrap the JSON in markdown.
+        """
     }
 
     private func instructionsUserPrompt(
@@ -953,6 +866,24 @@ struct MLXClient: Sendable {
 
         Call the smallest set of recipe edit tools needed to satisfy the request. Do not include unchanged content.
         """
+    }
+
+    private var recipePreferenceCacheSummarySystemPrompt: String {
+        """
+        Summarize a private recipe edit cache into at most 4 short markdown bullets of durable cooking preferences.
+        Capture substitutions, preferred or avoided ingredients, and style tendencies only when evidence is clear.
+        Return markdown bullets starting with "- " under 450 characters total. If evidence is weak, return: - No stable preferences inferred yet.
+        """
+    }
+
+    private func recipePreferenceCacheSummaryUserPrompt(_ cacheText: String) -> String {
+        sanitizePromptText(
+            """
+            Summarize this recipe preference cache into at most 4 concise preferences:
+
+            \(cacheText)
+            """
+        )
     }
 
     private func recipeEditToolCall(from toolCall: ToolCall) -> RecipeEditToolCall? {

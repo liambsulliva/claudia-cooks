@@ -1,0 +1,14 @@
+TurboFieldfareKit
+
+This local Swift package vendors runtime, repacker, format, and server sources
+from TurboFieldfare (https://github.com/drumih/turbo-fieldfare), licensed under
+the Apache License, Version 2.0 (see LICENSE in this directory).
+
+Upstream commit: f24e598528b19331eca79d79e7c5150832362bb7
+
+Modifications:
+- Package.swift exports TurboFieldfareRepackCore and TurboFieldfareServerCore
+  as library products alongside TurboFieldfare, and omits the standalone Mac
+  app, CLI, and test targets.
+- TurboFieldfareHelper/main.swift is copied from
+  Sources/TurboFieldfareServer/Command/main.swift to build the bundled helper.

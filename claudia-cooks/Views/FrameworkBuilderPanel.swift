@@ -160,8 +160,12 @@ struct FrameworkBuilderPanel: View {
             return false
         }
 
-        let draft = isEditingGeneratedRecipe ? draftEditPrompt : draftPrompt
-        return !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if isEditingGeneratedRecipe {
+            return !draftEditPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+
+        return !draftPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || viewModel.selections.hasGenerationInput
     }
 
     private func submitPrompt() {

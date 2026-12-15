@@ -54,17 +54,4 @@ enum CookingMeasurementSystem: String, CaseIterable, Codable, Identifiable, Send
             "e.g. \"2\", \"1 tbsp\", \"8 oz\""
         }
     }
-
-    var ingredientJSONExample: String {
-        switch self {
-        case .metric:
-            """
-            {"ingredients":[{"quantity":"400 g","name":"chicken","variant":"breast"},{"quantity":"2","name":"garlic","variant":"clove"},{"quantity":"15 ml","name":"olive oil"}]}
-            """
-        case .usCustomary:
-            """
-            {"ingredients":[{"quantity":"2","name":"chicken","variant":"breast"},{"quantity":"2","name":"garlic","variant":"clove"},{"quantity":"1 tbsp","name":"olive oil"}]}
-            """
-        }
-    }
 }

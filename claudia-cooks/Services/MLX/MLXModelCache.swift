@@ -14,6 +14,11 @@ actor MLXModelCache {
     private var loadedModelName: String?
     private var loadedContainer: ModelContainer?
 
+    func unload() {
+        loadedModelName = nil
+        loadedContainer = nil
+    }
+
     func container(
         modelName: String,
         configuration: MLXConfiguration,
@@ -22,6 +27,9 @@ actor MLXModelCache {
         if loadedModelName == modelName, let loadedContainer {
             return loadedContainer
         }
+
+        //! stop TurboFieldfare before loading MLX so both never coexist in 8 GB RAM
+        await TurboFieldfareServerController.shared.stop()
 
         progressHandler?(.starting)
 

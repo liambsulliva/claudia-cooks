@@ -17,7 +17,7 @@ struct MLXConfiguration: Sendable {
     let downloadPatterns = ["*.safetensors", "*.json", "*.jinja"]
 
     var builtInModelNames: [String] {
-        [defaultModel, lowMemoryModel]
+        [TurboFieldfareModelStore.modelIdentifier, defaultModel, lowMemoryModel]
     }
 
     func resolvedModel(for load: MLXSystemLoad, preferredTier: MLXModelTier?) -> String {
@@ -33,11 +33,16 @@ struct MLXConfiguration: Sendable {
     }
 
     func defaultModel(for load: MLXSystemLoad) -> String {
-        load.shouldUseLowMemoryMode ? lowMemoryModel : defaultModel
+        if TurboFieldfareModelStore.isDefaultEligible {
+            return TurboFieldfareModelStore.modelIdentifier
+        }
+
+        return load.shouldUseLowMemoryMode ? lowMemoryModel : defaultModel
     }
 
     func alternateBuiltInModelName(for modelName: String) -> String? {
-        guard builtInModelNames.contains(modelName) else {
+        guard !TurboFieldfareModelStore.isTurboFieldfareModel(modelName),
+              modelName == defaultModel || modelName == lowMemoryModel else {
             return nil
         }
 

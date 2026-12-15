@@ -35,10 +35,15 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private let generationService: RecipeGenerationService
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
     @ObservationIgnored private var makeupDebounceTask: Task<Void, Never>?
+    @ObservationIgnored private var modelChangeObserver: NSObjectProtocol?
     @ObservationIgnored private var generationRequestID = 0
     @ObservationIgnored private var lastStreamRenderInstant: ContinuousClock.Instant?
     @ObservationIgnored private var lastGeneratedMakeup: IngredientMakeup?
     @ObservationIgnored private let recipeEditUndoManager = UndoManager()
+
+    var usesExplicitGenerateTrigger: Bool {
+        generationService.usesExplicitGenerateTrigger
+    }
 
     var recipeEditUndoManagerForPreview: UndoManager {
         recipeEditUndoManager
@@ -68,10 +73,28 @@ final class RecipeBuilderViewModel {
             : nil
 
         setup.onModelReady = { [weak self] in
-            guard let self, !self.selections.ingredientMakeup.isEmpty else {
+            guard let self,
+                  !self.generationService.usesExplicitGenerateTrigger,
+                  !self.selections.ingredientMakeup.isEmpty else {
                 return
             }
             self.scheduleGenerationIfMakeupChanged()
+        }
+
+        modelChangeObserver = NotificationCenter.default.addObserver(
+            forName: .activeModelSelectionDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else {
+                    return
+                }
+                Task { @MainActor in
+                    await self.mlxSetup.refreshAvailability()
+                    self.syncPreviewMessage()
+                }
+            }
         }
 
         Task {
@@ -83,6 +106,9 @@ final class RecipeBuilderViewModel {
     deinit {
         debounceTask?.cancel()
         makeupDebounceTask?.cancel()
+        if let modelChangeObserver {
+            NotificationCenter.default.removeObserver(modelChangeObserver)
+        }
     }
 
     func toggle(_ option: String, in category: IngredientCategory) {
@@ -129,9 +155,21 @@ final class RecipeBuilderViewModel {
     }
 
     func submitRecipePrompt(_ prompt: String) {
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         pendingRecipeEdit = nil
+
+        if trimmed.isEmpty {
+            guard selections.hasGenerationInput else {
+                return
+            }
+            scheduleGeneration(force: true)
+            return
+        }
+
         selections.customPrompt = prompt
-        clearIngredientSelections()
+        if !generationService.usesExplicitGenerateTrigger {
+            clearIngredientSelections()
+        }
         persistSelectionsAndRefreshPreview()
         scheduleGeneration(force: true)
     }
@@ -278,7 +316,8 @@ final class RecipeBuilderViewModel {
             return
         }
 
-        if selections.ingredientMakeup != lastGeneratedMakeup {
+        if selections.ingredientMakeup != lastGeneratedMakeup,
+           !generationService.usesExplicitGenerateTrigger {
             cancelActiveGeneration()
             currentRecipe = nil
             pendingRecipeEdit = nil
@@ -304,6 +343,10 @@ final class RecipeBuilderViewModel {
     }
 
     private func scheduleGenerationIfMakeupChanged(debounced: Bool = false) {
+        guard !generationService.usesExplicitGenerateTrigger else {
+            return
+        }
+
         if debounced {
             makeupDebounceTask?.cancel()
             makeupDebounceTask = Task { [weak self] in

@@ -10,12 +10,12 @@ struct MLXModelDownloadProgress: Sendable, Equatable {
     let fraction: Double?
 
     static let starting = MLXModelDownloadProgress(
-        status: "Preparing MLX model download...",
+        status: "Preparing model download...",
         fraction: nil
     )
 
     static let loading = MLXModelDownloadProgress(
-        status: "Loading MLX model into memory...",
+        status: "Loading model into memory...",
         fraction: nil
     )
 

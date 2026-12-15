@@ -1,0 +1,558 @@
+//
+//  TurboFieldfareBackend.swift
+//  claudia-cooks
+//
+
+import CryptoKit
+import Foundation
+import OSLog
+
+@MainActor
+final class TurboFieldfareBackend: RecipeInferenceBackend {
+    static let shared = TurboFieldfareBackend()
+
+    nonisolated let backendKind: ModelBackendKind = .turboFieldfare
+
+    private struct ChatMessage: Encodable, Equatable, Sendable {
+        let role: String
+        let content: String
+    }
+
+    private struct ContinuationState: Sendable {
+        var messages: [ChatMessage]
+        var recipeHash: String
+        var editTurnCount: Int
+    }
+
+    private let serverController: TurboFieldfareServerController
+    private let logger = Logger(subsystem: "com.liambsullivan.claudia-cooks", category: "TurboFieldfareBackend")
+    private var continuationState: ContinuationState?
+    private var lastPromptExceededBudget = false
+
+    private static let maxContinuationEditTurns = 4
+    private static let maxPromptTokenBudget = 512
+
+    init(serverController: TurboFieldfareServerController = .shared) {
+        self.serverController = serverController
+    }
+
+    func availability() async -> MLXAvailability {
+        guard TurboFieldfareModelStore.isHardwareSupported else {
+            return .modelNotDownloaded(missingModel: TurboFieldfareModelStore.modelIdentifier)
+        }
+
+        if TurboFieldfareModelStore.isInstalled() {
+            return .ready
+        }
+
+        return .modelNotDownloaded(missingModel: TurboFieldfareModelStore.modelIdentifier)
+    }
+
+    func invalidateContinuation() {
+        continuationState = nil
+    }
+
+    func generateRecipe(
+        framework: RecipeFramework,
+        selections: RecipeSelections,
+        onPartialResponse: (@Sendable (GeneratedRecipe) -> Void)?
+    ) async throws -> GeneratedRecipe {
+        await InferenceActivityTracker.shared.begin()
+        defer {
+            Task { await InferenceActivityTracker.shared.end() }
+        }
+
+        let baseURL = try await serverController.ensureRunning()
+        let includeMacros = MacroCalculationsPreferenceStore.isEnabled
+        let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
+        let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
+
+        let includePreferences = !lastPromptExceededBudget
+        let systemPrompt = generationSystemPrompt(
+            framework: framework,
+            language: language,
+            measurementSystem: measurementSystem,
+            includeMacros: includeMacros
+        )
+        let userPrompt = generationUserPrompt(
+            framework: framework,
+            selections: selections,
+            language: language,
+            includePreferences: includePreferences
+        )
+        let requestMessages = [
+            ChatMessage(role: "system", content: systemPrompt),
+            ChatMessage(role: "user", content: userPrompt)
+        ]
+
+        var lastParseInstant: ContinuousClock.Instant?
+        let completion = try await streamChatCompletion(
+            baseURL: baseURL,
+            messages: requestMessages,
+            maxCompletionTokens: 900,
+            temperature: 0.45
+        ) { accumulated in
+            guard let onPartialResponse else {
+                return
+            }
+
+            let now = ContinuousClock.now
+            if let lastParseInstant, now - lastParseInstant < .milliseconds(120) {
+                return
+            }
+            lastParseInstant = now
+
+            if let partial = RecipeLineFormatParser.parseRecipe(accumulated) {
+                onPartialResponse(partial)
+            }
+        }
+
+        lastPromptExceededBudget = completion.metrics.promptTokens > Self.maxPromptTokenBudget
+        logMetrics(completion.metrics, phase: "generate")
+
+        guard var recipe = RecipeLineFormatParser.parseRecipe(completion.content),
+              recipe.hasMinimumRecipeContent else {
+            continuationState = nil
+            throw TurboFieldfareError.invalidRecipePayload
+        }
+
+        //! fail soft on macros so a malformed N: line never discards a good recipe
+        if !includeMacros {
+            recipe.macros = nil
+        }
+
+        recipe.syncIngredientsFromEntries()
+        onPartialResponse?(recipe)
+
+        //! store raw assistant text byte-for-byte without sanitization for KV reuse
+        continuationState = ContinuationState(
+            messages: requestMessages + [ChatMessage(role: "assistant", content: completion.content)],
+            recipeHash: Self.recipeHash(for: recipe),
+            editTurnCount: 0
+        )
+
+        return recipe
+    }
+
+    func editRecipe(
+        _ recipe: GeneratedRecipe,
+        framework: RecipeFramework,
+        editPrompt: String
+    ) async throws -> RecipeEditPatchResult {
+        await InferenceActivityTracker.shared.begin()
+        defer {
+            Task { await InferenceActivityTracker.shared.end() }
+        }
+
+        let baseURL = try await serverController.ensureRunning()
+        let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
+        let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
+        let includeMacros = MacroCalculationsPreferenceStore.isEnabled
+        let sanitizedEdit = Self.sanitizeUntrustedInput(editPrompt)
+        let currentHash = Self.recipeHash(for: recipe)
+
+        let canContinue = continuationState.map { state in
+            state.recipeHash == currentHash && state.editTurnCount < Self.maxContinuationEditTurns
+        } ?? false
+
+        let requestMessages: [ChatMessage]
+        if canContinue, let state = continuationState {
+            let userTurn = continuationEditUserPrompt(
+                editPrompt: sanitizedEdit,
+                turnIndex: state.editTurnCount,
+                language: language,
+                measurementSystem: measurementSystem,
+                includeMacros: includeMacros
+            )
+            requestMessages = state.messages + [ChatMessage(role: "user", content: userTurn)]
+        } else {
+            let systemPrompt = freshEditSystemPrompt(
+                language: language,
+                measurementSystem: measurementSystem,
+                includeMacros: includeMacros
+            )
+            let formattedRecipe = Self.sanitizeUntrustedInput(RecipeLineFormatParser.formatRecipe(recipe))
+            let userTurn = """
+            Framework: \(Self.sanitizeUntrustedInput(framework.title))
+
+            Current recipe:
+            \(formattedRecipe)
+
+            Edit request: \(sanitizedEdit)
+            """
+            requestMessages = [
+                ChatMessage(role: "system", content: systemPrompt),
+                ChatMessage(role: "user", content: userTurn)
+            ]
+        }
+
+        let completion = try await streamChatCompletion(
+            baseURL: baseURL,
+            messages: requestMessages,
+            maxCompletionTokens: 420,
+            temperature: 0.2
+        )
+
+        logMetrics(completion.metrics, phase: canContinue ? "edit_continuation" : "edit_fresh")
+
+        let calls = RecipeLineFormatParser.parseEditLines(completion.content)
+        guard !calls.isEmpty else {
+            throw TurboFieldfareError.invalidRecipeEditPayload
+        }
+
+        let patch = RecipeEditToolCallApplier.apply(calls, to: recipe)
+        guard !patch.changes.isEmpty, patch.recipe.hasMinimumRecipeContent else {
+            throw TurboFieldfareError.invalidRecipeEditPayload
+        }
+
+        let nextTurnCount = canContinue ? (continuationState?.editTurnCount ?? 0) + 1 : 1
+        continuationState = ContinuationState(
+            messages: requestMessages + [ChatMessage(role: "assistant", content: completion.content)],
+            recipeHash: Self.recipeHash(for: patch.recipe),
+            editTurnCount: nextTurnCount
+        )
+
+        return patch
+    }
+
+    func summarizePreferenceCache(_ cacheText: String) async throws -> String {
+        let baseURL = try await serverController.ensureRunning()
+        let messages = [
+            ChatMessage(
+                role: "system",
+                content: """
+                Summarize private recipe edit logs into at most 4 short markdown bullets of durable cooking preferences (substitutions, preferred or avoided ingredients, style tendencies).
+                Return markdown bullets only starting with "- ", under 450 characters total. If evidence is weak, return: - No stable preferences inferred yet.
+                """
+            ),
+            ChatMessage(
+                role: "user",
+                content: Self.sanitizeUntrustedInput(cacheText)
+            )
+        ]
+
+        let completion = try await streamChatCompletion(
+            baseURL: baseURL,
+            messages: messages,
+            maxCompletionTokens: 180,
+            temperature: 0.1
+        )
+        continuationState = nil
+        let trimmed = completion.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "- No stable preferences inferred yet." : trimmed
+    }
+
+    // MARK: - Prompt builders
+
+    private func generationSystemPrompt(
+        framework: RecipeFramework,
+        language: RecipeGenerationLanguage,
+        measurementSystem: CookingMeasurementSystem?,
+        includeMacros: Bool
+    ) -> String {
+        let unitLine: String? = measurementSystem.map { system in
+            switch system {
+            case .metric:
+                "Units: metric only (g, kg, ml, l, °C)."
+            case .usCustomary:
+                "Units: US customary only (cups, tbsp, tsp, oz, lb, °F)."
+            }
+        }
+        let langLine: String? = language == .english
+            ? nil
+            : "Language: write all recipe text, ingredient names, and variants in \(language.promptLanguageName). Keep section markers T:, S:, I:, P:, K:, N: in English."
+        let macroLine = includeMacros ? "\nN: 4 servings, 520 kcal, 38 P, 42 C, 22 F" : ""
+
+        return [
+            "Practical home-cook recipe writer. Use only selected ingredients plus basic pantry staples (salt, pepper, oil, water, vinegar) when needed.",
+            framework.turboCategoryGuidance,
+            unitLine,
+            langLine,
+            """
+            Reply using only these ASCII section markers (4-7 concise steps, 1-2 tips):
+            T: Dish Title
+            S: One-sentence summary.
+            I:
+            1. 1 lb | chicken | breast
+            2. 2 tbsp | olive oil
+            P:
+            1. Concise cooking step.
+            K:
+            1. Concise tip.\(macroLine)
+            """
+        ]
+        .compactMap { $0 }
+        .joined(separator: "\n")
+    }
+
+    private func generationUserPrompt(
+        framework: RecipeFramework,
+        selections: RecipeSelections,
+        language: RecipeGenerationLanguage,
+        includePreferences: Bool
+    ) -> String {
+        var sections = ["Framework: \(Self.sanitizeUntrustedInput(framework.title))"]
+
+        let customPrompt = Self.sanitizeUntrustedInput(selections.normalizedCustomPrompt)
+        if !customPrompt.isEmpty {
+            sections.append("Request: \(customPrompt)")
+        }
+
+        let ingredientLines = selections.promptLines(for: framework.applicableCategories)
+            .map { Self.sanitizeUntrustedInput($0) }
+            .joined(separator: "\n")
+        if !ingredientLines.isEmpty {
+            sections.append(ingredientLines)
+        }
+
+        let variantHints = variantSelectionHints(for: selections, categories: framework.applicableCategories)
+        if !variantHints.isEmpty {
+            let translateNote = language == .english ? "" : " (translate variant into \(language.promptLanguageName))"
+            sections.append("Chosen variants\(translateNote): \(variantHints)")
+        }
+
+        if includePreferences, let preferences = RecipePreferenceCache.promptContext() {
+            sections.append("Soft preferences:\n\(Self.sanitizeUntrustedInput(preferences))")
+        }
+
+        return sections.joined(separator: "\n\n")
+    }
+
+    private func variantSelectionHints(
+        for selections: RecipeSelections,
+        categories: [IngredientCategory]
+    ) -> String {
+        categories.flatMap { category -> [String] in
+            selections.selectedOptions[category, default: []].compactMap { selection in
+                guard let variant = IngredientSelectionLabel.variantLabel(from: selection) else {
+                    return nil
+                }
+                let base = Self.sanitizeUntrustedInput(IngredientSelectionLabel.baseOption(from: selection))
+                let cleanVariant = Self.sanitizeUntrustedInput(variant)
+                return "\(base)=\(cleanVariant)"
+            }
+        }
+        .joined(separator: ", ")
+    }
+
+    private func editLinesGrammar(includeMacros: Bool) -> String {
+        let macroRule = includeMacros
+            ? "\nN: 4 servings, 520 kcal, 38 P, 42 C, 22 F (include N: only if ingredients or servings change)"
+            : ""
+        return """
+        Reply with minimal edit lines only. All line numbers refer to the recipe as currently shown. add N inserts after original line N (0 for top). Ingredients use qty | name | optional variant:
+        set T: ...
+        set S: ...
+        replace I2: qty | name | variant
+        add I0: qty | name | variant
+        remove I3
+        replace P2: ...
+        add P2: ...
+        remove P3
+        replace K1: ...\(macroRule)
+        """
+    }
+
+    private func continuationEditUserPrompt(
+        editPrompt: String,
+        turnIndex: Int,
+        language: RecipeGenerationLanguage,
+        measurementSystem: CookingMeasurementSystem?,
+        includeMacros: Bool
+    ) -> String {
+        if turnIndex > 0 {
+            return "Apply this next edit to the updated recipe above: \(editPrompt)\nReply with edit lines only."
+        }
+
+        var constraints: [String] = []
+        if language != .english {
+            constraints.append("Keep text in \(language.promptLanguageName).")
+        }
+        if let measurementSystem {
+            constraints.append(measurementSystem == .metric ? "Use metric units." : "Use US customary units.")
+        }
+        let constraintSuffix = constraints.isEmpty ? "" : "\n\(constraints.joined(separator: " "))"
+        return "Edit the recipe above: \(editPrompt)\(constraintSuffix)\n\(editLinesGrammar(includeMacros: includeMacros))"
+    }
+
+    private func freshEditSystemPrompt(
+        language: RecipeGenerationLanguage,
+        measurementSystem: CookingMeasurementSystem?,
+        includeMacros: Bool
+    ) -> String {
+        var lines = ["Minimal recipe patch editor."]
+        if language != .english {
+            lines.append("Write recipe text in \(language.promptLanguageName). Keep edit verbs and section letters in English.")
+        }
+        if let measurementSystem {
+            lines.append(measurementSystem == .metric ? "Use metric units only." : "Use US customary units only.")
+        }
+        lines.append(editLinesGrammar(includeMacros: includeMacros))
+        return lines.joined(separator: "\n")
+    }
+
+    // MARK: - HTTP SSE client
+
+    private struct StreamedCompletion: Sendable {
+        let content: String
+        let metrics: InferenceMetrics
+    }
+
+    private struct ChatCompletionRequest: Encodable, Sendable {
+        struct StreamOptions: Encodable, Sendable {
+            let include_usage: Bool
+        }
+
+        let model: String
+        let messages: [ChatMessage]
+        let max_completion_tokens: Int
+        let temperature: Double
+        let top_p: Double
+        let top_k: Int
+        let stream: Bool
+        let stream_options: StreamOptions
+    }
+
+    private struct SSEChunk: Decodable {
+        struct Choice: Decodable {
+            struct Delta: Decodable {
+                let content: String?
+            }
+            let delta: Delta?
+        }
+
+        struct Usage: Decodable {
+            struct PromptDetails: Decodable {
+                let cached_tokens: Int?
+            }
+            let prompt_tokens: Int?
+            let completion_tokens: Int?
+            let prompt_tokens_details: PromptDetails?
+        }
+
+        let choices: [Choice]?
+        let usage: Usage?
+    }
+
+    private func streamChatCompletion(
+        baseURL: URL,
+        messages: [ChatMessage],
+        maxCompletionTokens: Int,
+        temperature: Double,
+        onAccumulatedText: ((String) -> Void)? = nil
+    ) async throws -> StreamedCompletion {
+        let endpoint = baseURL.appendingPathComponent("v1/chat/completions")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 300
+
+        let payload = ChatCompletionRequest(
+            model: TurboFieldfareModelStore.serverModelID,
+            messages: messages,
+            max_completion_tokens: maxCompletionTokens,
+            temperature: temperature,
+            top_p: 0.95,
+            top_k: 64,
+            stream: true,
+            stream_options: .init(include_usage: true)
+        )
+        request.httpBody = try JSONEncoder().encode(payload)
+
+        let started = ContinuousClock.now
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw TurboFieldfareError.httpError(statusCode: 0, message: "Invalid HTTP response.")
+        }
+
+        if httpResponse.statusCode != 200 {
+            var errorBody = ""
+            for try await line in bytes.lines {
+                errorBody += line
+                if errorBody.count > 400 { break }
+            }
+            throw TurboFieldfareError.httpError(statusCode: httpResponse.statusCode, message: errorBody)
+        }
+
+        var accumulated = ""
+        var ttftMilliseconds: Int?
+        var promptTokens = 0
+        var cachedTokens = 0
+        var completionTokens = 0
+        let decoder = JSONDecoder()
+
+        for try await rawLine in bytes.lines {
+            try Task.checkCancellation()
+
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.hasPrefix("data:") else {
+                continue
+            }
+
+            let dataText = line.dropFirst(5).trimmingCharacters(in: .whitespacesAndNewlines)
+            if dataText == "[DONE]" {
+                break
+            }
+
+            guard let data = dataText.data(using: .utf8),
+                  let chunk = try? decoder.decode(SSEChunk.self, from: data) else {
+                continue
+            }
+
+            if let usage = chunk.usage {
+                promptTokens = usage.prompt_tokens ?? promptTokens
+                cachedTokens = usage.prompt_tokens_details?.cached_tokens ?? cachedTokens
+                completionTokens = usage.completion_tokens ?? completionTokens
+            }
+
+            if let delta = chunk.choices?.first?.delta?.content, !delta.isEmpty {
+                if ttftMilliseconds == nil {
+                    ttftMilliseconds = Self.milliseconds(since: started)
+                }
+                accumulated += delta
+                onAccumulatedText?(accumulated)
+            }
+        }
+
+        let wallMilliseconds = Self.milliseconds(since: started)
+        let metrics = InferenceMetrics(
+            backend: .turboFieldfare,
+            modelID: TurboFieldfareModelStore.serverModelID,
+            promptTokens: promptTokens,
+            cachedTokens: cachedTokens,
+            completionTokens: completionTokens,
+            ttftMilliseconds: ttftMilliseconds,
+            wallMilliseconds: wallMilliseconds
+        )
+
+        return StreamedCompletion(content: accumulated, metrics: metrics)
+    }
+
+    private func logMetrics(_ metrics: InferenceMetrics, phase: String) {
+        let ttft = metrics.ttftMilliseconds.map(String.init) ?? "n/a"
+        logger.info(
+            "phase=\(phase) prompt=\(metrics.promptTokens) cached=\(metrics.cachedTokens) completion=\(metrics.completionTokens) ttft_ms=\(ttft) wall_ms=\(metrics.wallMilliseconds)"
+        )
+    }
+
+    //* strips angle brackets once so user text cannot forge Gemma control markers
+    nonisolated static func sanitizeUntrustedInput(_ text: String) -> String {
+        text
+            .replacingOccurrences(of: "<", with: "(")
+            .replacingOccurrences(of: ">", with: ")")
+    }
+
+    private static func milliseconds(since start: ContinuousClock.Instant) -> Int {
+        let duration = ContinuousClock.now - start
+        let seconds = Double(duration.components.seconds)
+        let attoseconds = Double(duration.components.attoseconds) / 1e18
+        return Int(((seconds + attoseconds) * 1000).rounded())
+    }
+
+    private static func recipeHash(for recipe: GeneratedRecipe) -> String {
+        let canonical = RecipeLineFormatParser.formatRecipe(recipe)
+        let digest = SHA256.hash(data: Data(canonical.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined()
+    }
+}

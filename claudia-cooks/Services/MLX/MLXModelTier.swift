@@ -6,31 +6,47 @@
 import Foundation
 
 enum MLXModelTier: String, CaseIterable, Codable, Identifiable, Sendable {
+    case turboGemma4
     case fast
     case fastest
 
     var id: String { rawValue }
 
+    var backendKind: ModelBackendKind {
+        switch self {
+        case .turboGemma4:
+            .turboFieldfare
+        case .fast, .fastest:
+            .mlx
+        }
+    }
+
     var checkboxLabel: String {
         switch self {
+        case .turboGemma4:
+            "Gemma 4 26B via TurboFieldfare (default, best recipes)"
         case .fast:
-            "1.7B parameters (default, fast)"
+            "Qwen3 1.7B via MLX (fast, ~1 GB)"
         case .fastest:
-            "0.6B parameters (fastest)"
+            "Qwen3 0.6B via MLX (fastest, <400 MB)"
         }
     }
 
     var checklistDetail: String {
         switch self {
+        case .turboGemma4:
+            "26B MoE model streamed from SSD in ~2 GB RAM; ~14.3 GB download with pause and resume."
         case .fast:
-            "Best balance of speed and recipe quality; recommended for most Macs."
+            "Smaller MLX model for quick updates when disk space is tight."
         case .fastest:
-            "Smallest download and lowest latency; recommended for quicker outputs."
+            "Smallest download and lowest latency for instant drafts."
         }
     }
 
     var settingsTitle: String {
         switch self {
+        case .turboGemma4:
+            TurboFieldfareModelStore.displayName
         case .fast:
             "Qwen3 1.7B"
         case .fastest:
@@ -40,15 +56,19 @@ enum MLXModelTier: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var settingsDetail: String {
         switch self {
+        case .turboGemma4:
+            "26B MoE recipe model running in ~2 GB RAM with SSD expert streaming."
         case .fast:
-            "Default recipe model with the best balance of speed and quality."
+            "Lightweight MLX recipe model with a small 1 GB download."
         case .fastest:
-            "Smallest supported recipe model for the fastest local generation."
+            "Smallest MLX recipe model for the fastest local generation."
         }
     }
 
     var modelName: String {
         switch self {
+        case .turboGemma4:
+            TurboFieldfareModelStore.modelIdentifier
         case .fast:
             MLXConfiguration.shared.defaultModel
         case .fastest:
