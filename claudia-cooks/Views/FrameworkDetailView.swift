@@ -19,9 +19,7 @@ struct FrameworkDetailView: View {
     @State private var didAutoCollapseSidebar = false
     @State private var isProgrammaticallyUpdatingSidebar = false
     @State private var lastSplitWidth: CGFloat?
-    @State private var screenWidth = NSScreen.main?.frame.width ?? 1440
     @State private var dockHeight: CGFloat = 108
-    @State private var sidebarManualOpenWidth: CGFloat?
     @State private var showFrameworkPicker = false
     @State private var recipeHover = RecipeHover()
     @State private var screenMode: FrameworkDetailScreenMode = .editor
@@ -99,7 +97,9 @@ struct FrameworkDetailView: View {
                 isProgrammaticallyUpdatingSidebar = false
             } else {
                 didAutoCollapseSidebar = false
-                sidebarManualOpenWidth = newValue == .detailOnly ? nil : lastSplitWidth
+                if newValue != .detailOnly {
+                    widenWindowForSidebar()
+                }
             }
         }
         .overlay {
@@ -147,41 +147,25 @@ struct FrameworkDetailView: View {
 
     private var editorScreen: some View {
         GeometryReader { editor in
-            let windowWidth = lastSplitWidth ?? editor.size.width
-            let layout = FrameworkBuildScreenLayout(
-                size: editor.size,
-                dockHeight: dockHeight,
-                windowWidth: windowWidth,
-                screenWidth: screenWidth
-            )
+            let layout = FrameworkBuildScreenLayout(size: editor.size, dockHeight: dockHeight)
 
-            EditorPanelsLayout(windowWidth: windowWidth, screenWidth: screenWidth) {
+            EditorPanelsLayout {
                 FrameworkBuilderPanel(
                     framework: activeFramework,
                     viewModel: viewModel,
                     openVariantMenu: $openVariantMenu,
-                    singleColumn: layout.singleColumn,
-                    isDrawer: layout.usesDrawer,
-                    showsHeader: !layout.compactDock,
-                    bottomClearance: layout.usesDrawer
-                        ? dockHeight + FrameworkBuildScreenLayout.dockBottomMargin + 16
-                        : 16
+                    singleColumn: layout.singleColumn
                 )
-                .zIndex(layout.usesDrawer ? 1 : -1)
+                .zIndex(-1)
 
-                previewPanel(covered: layout.covered)
+                previewPanel
 
-                MiseEnPlaceDock(
-                    framework: activeFramework,
-                    viewModel: viewModel,
-                    compact: layout.compactDock
-                )
+                MiseEnPlaceDock(framework: activeFramework, viewModel: viewModel)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
                 .zIndex(2)
             }
         }
-        .background(WindowScreenReader(screenWidth: $screenWidth))
         .background(Color(nsColor: .windowBackgroundColor))
         .backgroundExtensionEffect(isEnabled: columnVisibility != .detailOnly)
         .ingredientVariantMenuHost(
@@ -201,14 +185,13 @@ struct FrameworkDetailView: View {
         }
     }
 
-    private func previewPanel(covered: CGFloat) -> some View {
+    private var previewPanel: some View {
         StackedPaperPreview(
             sheets: session.paperSheets(
                 libraryStore: libraryStore,
                 sessionMarkdown: viewModel.recipeMarkdown
             ),
             selectedSheetID: session.activeSheetID,
-            covered: covered,
             isGenerating: session.selectedRecipe == nil && viewModel.isGenerating,
             hasStaleSelections: viewModel.promptError == nil && viewModel.hasStaleSelections,
             promptError: viewModel.promptError,
@@ -487,17 +470,9 @@ struct FrameworkDetailView: View {
 
     private func handleSplitWidthChange(_ newWidth: CGFloat) {
         guard newWidth > 0 else { return }
-        let previousWidth = lastSplitWidth
         lastSplitWidth = newWidth
 
-        let isTooNarrow = newWidth < FrameworkBuildScreenLayout.sidebarAutoCollapseWidth
-        let crossedBelowCollapse = isTooNarrow
-            && (previousWidth == nil || previousWidth! >= FrameworkBuildScreenLayout.sidebarAutoCollapseWidth)
-        let shrankPastManualOpen = isTooNarrow
-            && sidebarManualOpenWidth.map { newWidth <= $0 - 40 } == true
-
-        if (crossedBelowCollapse || shrankPastManualOpen), columnVisibility != .detailOnly {
-            sidebarManualOpenWidth = nil
+        if newWidth < FrameworkBuildScreenLayout.sidebarAutoCollapseWidth, columnVisibility != .detailOnly {
             didAutoCollapseSidebar = true
             setSidebarVisibilityProgrammatically(.detailOnly)
         } else if newWidth >= FrameworkBuildScreenLayout.sidebarAutoExpandWidth,
@@ -506,6 +481,23 @@ struct FrameworkDetailView: View {
             didAutoCollapseSidebar = false
             setSidebarVisibilityProgrammatically(.all)
         }
+    }
+
+    //* grows the window so the editor keeps its minimum width beside a sidebar opened by hand
+    private func widenWindowForSidebar() {
+        let fitWidth = FrameworkBuildScreenLayout.sidebarAutoCollapseWidth
+        guard let lastSplitWidth, lastSplitWidth < fitWidth else { return }
+
+        guard let window = NSApp.keyWindow, let visibleFrame = window.screen?.visibleFrame,
+              window.frame.width + fitWidth - lastSplitWidth <= visibleFrame.width else {
+            setSidebarVisibilityProgrammatically(.detailOnly)
+            return
+        }
+
+        var frame = window.frame
+        frame.size.width += fitWidth - lastSplitWidth
+        frame.origin.x = max(visibleFrame.minX, min(frame.minX, visibleFrame.maxX - frame.width))
+        window.setFrame(frame, display: true)
     }
 
     private func setSidebarVisibilityProgrammatically(_ visibility: NavigationSplitViewVisibility) {

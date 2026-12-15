@@ -15,7 +15,6 @@ struct PaperSheet: Identifiable, Equatable {
 struct StackedPaperPreview: View {
     let sheets: [PaperSheet]
     let selectedSheetID: UUID
-    var covered: CGFloat = 0
     let isGenerating: Bool
     var hasStaleSelections: Bool = false
     var promptError: RecipePromptError? = nil
@@ -45,8 +44,7 @@ struct StackedPaperPreview: View {
             let layout = FrameworkBuildScreenLayout.paper(
                 size: geometry.size,
                 depth: max(orderedSheets.count - 1, 0),
-                hasActions: pendingDiff?.hasChanges == true || (hasStaleSelections && !isGenerating),
-                covered: covered
+                hasActions: pendingDiff?.hasChanges == true || (hasStaleSelections && !isGenerating)
             )
 
             ZStack(alignment: .bottomTrailing) {
@@ -85,7 +83,7 @@ struct StackedPaperPreview: View {
                 if isGenerating {
                     generatingBadge
                         .padding(.trailing, 22)
-                        .padding(.bottom, min(layout.height - covered - 48, 28) + covered)
+                        .padding(.bottom, min(layout.height - 48, 28))
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         .zIndex(Double(orderedSheets.count) + 1)
                 }
@@ -178,7 +176,6 @@ struct StackedPaperPreview: View {
                 FramedBlankPagePreview(framework: sheet.framework)
             }
         }
-        .padding(.bottom, max(0, covered - 6))
         .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)

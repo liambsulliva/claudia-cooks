@@ -9,7 +9,6 @@ import SwiftUI
 struct MiseEnPlaceDock: View {
     let framework: RecipeFramework
     @Bindable var viewModel: RecipeBuilderViewModel
-    let compact: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -36,7 +35,7 @@ struct MiseEnPlaceDock: View {
             TextField(promptPlaceholder, text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
-                .lineLimit(1...(compact ? 2 : 4))
+                .lineLimit(1...4)
                 .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
                 .padding(.horizontal, 7)
                 .padding(.top, ingredients.isEmpty ? 6 : 0)
