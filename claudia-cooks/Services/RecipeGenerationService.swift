@@ -6,7 +6,7 @@
 import Foundation
 
 @MainActor
-final class RecipeGenerationService {
+final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredientPrewarmProviding {
     private let mlx = MLXClient()
     private let turbo = TurboFieldfareBackend.shared
 
@@ -56,6 +56,14 @@ final class RecipeGenerationService {
         }
 
         turbo.prewarmGenerationPrefix(for: framework)
+    }
+
+    func prewarmIfNeeded(for framework: RecipeFramework, selections: RecipeSelections) {
+        guard activeBackendKind == .turboFieldfare else {
+            return
+        }
+
+        turbo.prewarmGenerationPrefix(for: framework, selections: selections)
     }
 
     @discardableResult
@@ -123,6 +131,15 @@ final class RecipeGenerationService {
         framework: RecipeFramework,
         editPrompt: String
     ) async throws -> RecipeEditPatchResult {
+        try await editRecipe(recipe, framework: framework, editPrompt: editPrompt, onPartialPatch: nil)
+    }
+
+    func editRecipe(
+        _ recipe: GeneratedRecipe,
+        framework: RecipeFramework,
+        editPrompt: String,
+        onPartialPatch: (@Sendable (RecipeEditPatchResult) -> Void)?
+    ) async throws -> RecipeEditPatchResult {
         IngredientContextStore.shared.userWorkDidBegin()
         defer { IngredientContextStore.shared.userWorkDidEnd() }
 
@@ -141,7 +158,8 @@ final class RecipeGenerationService {
             return try await activeBackend.editRecipe(
                 recipe,
                 framework: framework,
-                editPrompt: editPrompt
+                editPrompt: editPrompt,
+                onPartialPatch: onPartialPatch
             )
         } catch let error as MLXClientError {
             throw RecipeGenerationError.mlx(error)

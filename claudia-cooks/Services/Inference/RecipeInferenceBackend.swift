@@ -37,11 +37,29 @@ protocol RecipeInferenceBackend: Sendable {
         editPrompt: String
     ) async throws -> RecipeEditPatchResult
 
+    func editRecipe(
+        _ recipe: GeneratedRecipe,
+        framework: RecipeFramework,
+        editPrompt: String,
+        onPartialPatch: (@Sendable (RecipeEditPatchResult) -> Void)?
+    ) async throws -> RecipeEditPatchResult
+
     //* streams a short text written while the model is idle, and returns the whole of it
     func writeIdleText(
         _ request: IdleModelRequest,
         onPartialText: (@Sendable (String) -> Void)?
     ) async throws -> String
+}
+
+extension RecipeInferenceBackend {
+    func editRecipe(
+        _ recipe: GeneratedRecipe,
+        framework: RecipeFramework,
+        editPrompt: String,
+        onPartialPatch: (@Sendable (RecipeEditPatchResult) -> Void)?
+    ) async throws -> RecipeEditPatchResult {
+        try await editRecipe(recipe, framework: framework, editPrompt: editPrompt)
+    }
 }
 
 //! tracks active inference so background preference summarization never evicts KV cache

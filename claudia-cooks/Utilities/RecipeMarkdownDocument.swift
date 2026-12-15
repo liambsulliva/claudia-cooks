@@ -12,7 +12,7 @@ enum RecipePageScroll: Equatable, Sendable {
 
     fileprivate var attribute: String {
         switch self {
-        case .top: ""
+        case .top: "top"
         case .firstChange: "change"
         case .offset(let offset): String(offset)
         }
@@ -20,6 +20,16 @@ enum RecipePageScroll: Equatable, Sendable {
 }
 
 enum RecipeMarkdownDocument {
+    static func bodyHTML(
+        markdown: String,
+        framework: RecipeFramework,
+        scene: RecipeSceneMode = .off
+    ) -> String {
+        MarkdownToHTML.convert(
+            withScene(RecipeMarkdownFrontmatter.renderableBody(markdown), framework: framework, mode: scene)
+        )
+    }
+
     static func html(
         markdown: String,
         framework: RecipeFramework,
@@ -27,16 +37,13 @@ enum RecipeMarkdownDocument {
         scroll: RecipePageScroll = .top,
         scene: RecipeSceneMode = .off
     ) -> String {
-        let body = MarkdownToHTML.convert(
-            withScene(RecipeMarkdownFrontmatter.renderableBody(markdown), framework: framework, mode: scene)
-        )
+        let body = bodyHTML(markdown: markdown, framework: framework, scene: scene)
         return documentHTML(
             body: body,
             framework: framework,
             isInteractive: isInteractive,
-            includesDiffStyles: false,
-            scroll: scroll,
-            script: editScript(framework: framework)
+            includesEditScript: true,
+            scroll: scroll
         )
     }
 
@@ -49,10 +56,33 @@ enum RecipeMarkdownDocument {
             body: body,
             framework: framework,
             isInteractive: false,
-            includesDiffStyles: true,
-            scroll: scroll,
-            script: reviewScript
+            includesEditScript: false,
+            scroll: scroll
         )
+    }
+
+    //* builds a JS call that swaps the paper content in place without reloading the web view
+    static func updateBodyJavaScript(
+        bodyHTML: String,
+        isInteractive: Bool,
+        scroll: RecipePageScroll
+    ) -> String? {
+        guard let encodedHTML = jsStringLiteral(bodyHTML),
+              let encodedScroll = jsStringLiteral(scroll.attribute) else {
+            return nil
+        }
+        return "window.claudiaUpdateBody ? window.claudiaUpdateBody(\(encodedHTML), \(isInteractive ? "true" : "false"), \(encodedScroll)) : false;"
+    }
+
+    private static func jsStringLiteral(_ value: String) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: [value]),
+              let arrayJSON = String(data: data, encoding: .utf8),
+              arrayJSON.count >= 2 else {
+            return nil
+        }
+        return String(arrayJSON.dropFirst().dropLast())
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+            .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
     }
 
     //* takes the Layers line off the page and puts the scene, which carries the line, above the first section
@@ -91,24 +121,23 @@ enum RecipeMarkdownDocument {
         body: String,
         framework: RecipeFramework,
         isInteractive: Bool,
-        includesDiffStyles: Bool,
-        scroll: RecipePageScroll,
-        script: String
+        includesEditScript: Bool,
+        scroll: RecipePageScroll
     ) -> String {
-        let hasScene = body.contains("<div class=\"scene\"")
-        return """
+        """
         <!DOCTYPE html>
         <html lang="en">
         <head>
         <meta charset="utf-8">
         <meta name="color-scheme" content="light dark">
         <style>
-        \(stylesheet(framework: framework, includesDiffStyles: includesDiffStyles))
+        \(stylesheet(framework: framework, includesDiffStyles: true))
+        #claudia-content { display: block; margin: 0; padding: 0; }
         figure[data-recipe] { margin: 1em 0; overflow-x: auto; }
         figure table { width: 100%; border-collapse: collapse; }
         figure :is(th, td) { text-align: start; padding: .45em .7em; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
         figure th { background: color-mix(in srgb, currentColor 8%, transparent); }
-        \(hasScene ? RecipeMarkdownScene.stylesheet : "")
+        \(RecipeMarkdownScene.stylesheet)
         </style>
         </head>
         <body
@@ -117,16 +146,47 @@ enum RecipeMarkdownDocument {
             contenteditable="\(isInteractive ? "true" : "false")"
             spellcheck="true"
         >
-        \(body)
+        <main id="claudia-content">\(body)</main>
         <script>
-        \(script)
+        \(includesEditScript ? editScript(framework: framework) : "")
+        \(reviewScript)
         \(scrollScript)
-        \(hasScene ? RecipeMarkdownScene.script : "")
+        window.claudiaInitScene = function() {
+        \(RecipeMarkdownScene.script)
+        };
+        window.claudiaInitScene();
+        \(updateBodyScript)
         </script>
         </body>
         </html>
         """
     }
+
+    private static let updateBodyScript = """
+        (function() {
+            window.claudiaUpdateBody = function(html, isInteractive, scrollTarget) {
+                var root = document.getElementById('claudia-content');
+                if (!root) {
+                    return false;
+                }
+                if (window.claudiaCancelPendingEdit) {
+                    window.claudiaCancelPendingEdit();
+                }
+                root.innerHTML = html;
+                var interactive = isInteractive ? 'true' : 'false';
+                document.body.dataset.interactive = interactive;
+                document.body.setAttribute('contenteditable', interactive);
+                document.body.dataset.scroll = scrollTarget || '';
+                if (window.claudiaInitScene) {
+                    window.claudiaInitScene();
+                }
+                if (window.claudiaApplyScroll) {
+                    window.claudiaApplyScroll();
+                }
+                return true;
+            };
+        })();
+        """
 
     private static let reviewScript = """
         (function() {
@@ -148,15 +208,17 @@ enum RecipeMarkdownDocument {
 
     private static let scrollScript = """
         (function() {
-            var target = document.body.dataset.scroll || '';
             var pendingPost;
 
             window.claudiaApplyScroll = function() {
+                var target = document.body.dataset.scroll || '';
                 if (target === 'change') {
                     var first = document.querySelector('[data-change-id]');
                     if (first) {
                         first.scrollIntoView({ block: 'center' });
                     }
+                } else if (target === 'top') {
+                    document.body.scrollTop = 0;
                 } else if (target) {
                     document.body.scrollTop = parseFloat(target) || 0;
                 }
@@ -178,11 +240,11 @@ enum RecipeMarkdownDocument {
     private static func editScript(framework: RecipeFramework) -> String {
         """
         (function() {
-            if (document.body.dataset.interactive !== 'true') {
-                return;
-            }
-
             var pendingPost;
+
+            window.claudiaCancelPendingEdit = function() {
+                window.clearTimeout(pendingPost);
+            };
 
             function cleanText(value) {
                 return (value || '').replace(/\\u00a0/g, ' ').replace(/[ \\t]+/g, ' ').trim();
@@ -210,7 +272,8 @@ enum RecipeMarkdownDocument {
 
             function serializeMarkdown() {
                 var blocks = [];
-                Array.from(document.body.children).forEach(function(node) {
+                var root = document.getElementById('claudia-content') || document.body;
+                Array.from(root.children).forEach(function(node) {
                     if (node.tagName && node.tagName.toLowerCase() === 'script') {
                         return;
                     }
@@ -252,8 +315,14 @@ enum RecipeMarkdownDocument {
             }
 
             function postMarkdownChange() {
+                if (document.body.dataset.interactive !== 'true') {
+                    return;
+                }
                 window.clearTimeout(pendingPost);
                 pendingPost = window.setTimeout(function() {
+                    if (document.body.dataset.interactive !== 'true') {
+                        return;
+                    }
                     window.webkit.messageHandlers.markdownChange.postMessage(serializeMarkdown());
                 }, 250);
             }

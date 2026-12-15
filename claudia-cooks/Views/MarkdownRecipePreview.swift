@@ -138,11 +138,18 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     }
 
     private func load(into webView: RecipePreviewWebView, coordinator: Coordinator, playsIntro: Bool) {
+        let isStreamingSameRecipe = shownDiff == nil
+            && !isInteractive
+            && !coordinator.lastIsInteractive
+            && coordinator.lastPendingDiff == nil
+            && coordinator.lastFramework == framework
+
         let scroll: RecipePageScroll
         if shownDiff != nil, coordinator.lastPendingDiff == nil {
             scroll = .firstChange
         } else if shownDiff != nil || coordinator.lastPendingDiff != nil || coordinator.lastMarkdown == markdown
-                    || coordinator.lastRecipeEditReviewUndoRevision != recipeEditReviewUndoRevision {
+                    || coordinator.lastRecipeEditReviewUndoRevision != recipeEditReviewUndoRevision
+                    || isStreamingSameRecipe {
             scroll = .offset(coordinator.scrollOffset)
         } else {
             scroll = .top
@@ -157,31 +164,82 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         coordinator.lastRecipeEditReviewUndoRevision = recipeEditReviewUndoRevision
         coordinator.lastScene = scene
 
-        let html: String
+        let effectiveInteractive = shownDiff == nil && isInteractive
+        let effectiveScene = playsIntro ? .intro : scene
+        let bodyHTML: String
+        let fullHTML: () -> String
         if let shownDiff {
-            html = RecipeMarkdownDiffRenderer.html(
+            bodyHTML = RecipeMarkdownDiffRenderer.body(
                 pendingDiff: shownDiff,
                 framework: framework,
                 isReviewEnabled: isReviewEnabled,
-                scroll: scroll,
                 showsScene: scene != .off
             )
+            fullHTML = {
+                RecipeMarkdownDocument.diffHTML(
+                    body: bodyHTML,
+                    framework: framework,
+                    scroll: scroll
+                )
+            }
         } else {
-            html = RecipeMarkdownDocument.html(
+            bodyHTML = RecipeMarkdownDocument.bodyHTML(
                 markdown: markdown,
                 framework: framework,
-                isInteractive: isInteractive,
-                scroll: scroll,
-                scene: playsIntro ? .intro : scene
+                scene: effectiveScene
             )
+            fullHTML = {
+                RecipeMarkdownDocument.html(
+                    markdown: markdown,
+                    framework: framework,
+                    isInteractive: isInteractive,
+                    scroll: scroll,
+                    scene: effectiveScene
+                )
+            }
         }
 
-        webView.loadHTMLString(html, baseURL: nil)
+        let needsEditScript = shownDiff == nil
+        let canPatchInPlace = coordinator.loadedFramework == framework
+            && (!effectiveInteractive || coordinator.loadedIncludesEditScript)
+        if canPatchInPlace,
+           let patchScript = RecipeMarkdownDocument.updateBodyJavaScript(
+               bodyHTML: bodyHTML,
+               isInteractive: effectiveInteractive,
+               scroll: scroll
+           ) {
+            if coordinator.isDocumentLoaded {
+                coordinator.applyDOMPatch(
+                    script: patchScript,
+                    fallbackHTML: fullHTML,
+                    fallbackIncludesEditScript: needsEditScript,
+                    in: webView
+                )
+            } else {
+                //! queue the latest DOM snapshot until the initial load finishes so streaming never aborts navigation
+                coordinator.pendingDOMPatch = (
+                    script: patchScript,
+                    fallbackHTML: fullHTML,
+                    fallbackIncludesEditScript: needsEditScript
+                )
+            }
+            return
+        }
+
+        coordinator.loadedFramework = framework
+        coordinator.loadedIncludesEditScript = needsEditScript
+        coordinator.isDocumentLoaded = false
+        coordinator.pendingDOMPatch = nil
+        webView.loadHTMLString(fullHTML(), baseURL: nil)
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var lastMarkdown: String?
         var lastFramework: RecipeFramework?
+        var loadedFramework: RecipeFramework?
+        var loadedIncludesEditScript = false
+        var isDocumentLoaded = false
+        var pendingDOMPatch: (script: String, fallbackHTML: () -> String, fallbackIncludesEditScript: Bool)?
         var lastIsInteractive = true
         var lastIsReviewEnabled = true
         var lastPendingDiff: RecipeEditPendingDiff?
@@ -203,12 +261,40 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             self.onDenyPendingChange = onDenyPendingChange
         }
 
+        func applyDOMPatch(
+            script: String,
+            fallbackHTML: @escaping () -> String,
+            fallbackIncludesEditScript: Bool,
+            in webView: RecipePreviewWebView
+        ) {
+            webView.evaluateJavaScript(script) { [weak self, weak webView] result, error in
+                guard let self, let webView else { return }
+                let applied = (result as? Bool) == true && error == nil
+                guard !applied else { return }
+                self.loadedIncludesEditScript = fallbackIncludesEditScript
+                self.isDocumentLoaded = false
+                self.pendingDOMPatch = nil
+                webView.loadHTMLString(fallbackHTML(), baseURL: nil)
+            }
+        }
+
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             guard let preview = webView as? RecipePreviewWebView else { return }
+            isDocumentLoaded = true
             preview.prepareInlineScrolling()
             preview.syncTypographyToViewport()
-            // the type size above reflows the page, so the scroll target is applied again
-            webView.evaluateJavaScript("window.claudiaApplyScroll && window.claudiaApplyScroll();", completionHandler: nil)
+            if let pending = pendingDOMPatch {
+                pendingDOMPatch = nil
+                applyDOMPatch(
+                    script: pending.script,
+                    fallbackHTML: pending.fallbackHTML,
+                    fallbackIncludesEditScript: pending.fallbackIncludesEditScript,
+                    in: preview
+                )
+            } else {
+                // the type size above reflows the page, so the scroll target is applied again
+                webView.evaluateJavaScript("window.claudiaApplyScroll && window.claudiaApplyScroll();", completionHandler: nil)
+            }
         }
 
         func userContentController(
@@ -289,7 +375,7 @@ final class RecipePreviewWebView: WKWebView {
 
     init(messageHandler: WKScriptMessageHandler) {
         let configuration = WKWebViewConfiguration()
-        configuration.suppressesIncrementalRendering = true
+        configuration.suppressesIncrementalRendering = false
         configuration.userContentController.add(messageHandler, name: "markdownChange")
         configuration.userContentController.add(messageHandler, name: "scrollChange")
         configuration.userContentController.add(messageHandler, name: "acceptChange")

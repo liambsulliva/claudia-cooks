@@ -7,6 +7,21 @@ import Foundation
 import Observation
 
 @MainActor
+protocol RecipeStreamingEditProviding: AnyObject {
+    func editRecipe(
+        _ recipe: GeneratedRecipe,
+        framework: RecipeFramework,
+        editPrompt: String,
+        onPartialPatch: (@Sendable (RecipeEditPatchResult) -> Void)?
+    ) async throws -> RecipeEditPatchResult
+}
+
+@MainActor
+protocol RecipeIngredientPrewarmProviding: AnyObject {
+    func prewarmIfNeeded(for framework: RecipeFramework, selections: RecipeSelections)
+}
+
+@MainActor
 @Observable
 final class RecipeBuilderViewModel {
     let framework: RecipeFramework
@@ -94,6 +109,9 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private var lastGeneratedSelections: RecipeSelections?
     //* the last settled recipe, held from the moment a generation starts replacing it
     @ObservationIgnored private var generationRestorePoint: RecipeEditUndoSnapshot?
+    //* the pre-edit pending diff, restored if a streaming edit is cancelled or fails
+    @ObservationIgnored private var editRestorePendingDiff: RecipeEditPendingDiff?
+    @ObservationIgnored private var hasEditRestorePendingDiff = false
     @ObservationIgnored private var noChangesNoticeTask: Task<Void, Never>?
     private var unitSwitch: UnitSwitch?
     @ObservationIgnored private let recipeEditUndoManager = UndoManager()
@@ -153,7 +171,7 @@ final class RecipeBuilderViewModel {
                     await self.mlxSetup.refreshAvailability()
                     self.syncPreviewMessage()
                     if self.mlxSetup.modelAvailability == nil {
-                        self.generationService.prewarmIfNeeded(for: self.framework)
+                        self.prewarmSelectionsIfNeeded(for: self.framework)
                     }
                 }
             }
@@ -163,7 +181,7 @@ final class RecipeBuilderViewModel {
             await setup.refreshAvailability()
             self.syncPreviewMessage()
             if self.mlxSetup.modelAvailability == nil {
-                self.generationService.prewarmIfNeeded(for: self.framework)
+                self.prewarmSelectionsIfNeeded(for: self.framework)
             }
         }
     }
@@ -177,10 +195,19 @@ final class RecipeBuilderViewModel {
     }
 
     func prewarmActiveFramework(_ activeFramework: RecipeFramework) {
-        guard mlxSetup.modelAvailability == nil else {
+        prewarmSelectionsIfNeeded(for: activeFramework)
+    }
+
+    private func prewarmSelectionsIfNeeded(for targetFramework: RecipeFramework? = nil) {
+        guard mlxSetup.modelAvailability == nil, !isGenerating, !isEditSessionActive else {
             return
         }
-        generationService.prewarmIfNeeded(for: activeFramework)
+        let resolvedFramework = targetFramework ?? framework
+        if let prewarmService = generationService as? any RecipeIngredientPrewarmProviding {
+            prewarmService.prewarmIfNeeded(for: resolvedFramework, selections: selections)
+        } else {
+            generationService.prewarmIfNeeded(for: resolvedFramework)
+        }
     }
 
     func toggle(_ option: String, in category: IngredientCategory) {
@@ -201,12 +228,18 @@ final class RecipeBuilderViewModel {
         selections = updated
         persistSelectionsAndRefreshPreview()
         scheduleGenerationIfMakeupChanged()
+        if generationService.usesExplicitGenerateTrigger {
+            prewarmSelectionsIfNeeded()
+        }
     }
 
     func setOtherText(_ text: String, for category: IngredientCategory) {
         selections.setOtherText(text, for: category)
         persistSelectionsAndRefreshPreview()
         scheduleGenerationIfMakeupChanged(debounced: true)
+        if generationService.usesExplicitGenerateTrigger {
+            prewarmSelectionsIfNeeded()
+        }
     }
 
     @discardableResult
@@ -218,6 +251,9 @@ final class RecipeBuilderViewModel {
 
         persistSelectionsAndRefreshPreview()
         scheduleGenerationIfMakeupChanged()
+        if generationService.usesExplicitGenerateTrigger {
+            prewarmSelectionsIfNeeded()
+        }
         return true
     }
 
@@ -225,17 +261,26 @@ final class RecipeBuilderViewModel {
         selections.removeCustomItem(item, in: category)
         persistSelectionsAndRefreshPreview()
         scheduleGenerationIfMakeupChanged()
+        if generationService.usesExplicitGenerateTrigger {
+            prewarmSelectionsIfNeeded()
+        }
     }
 
     func removeActiveIngredient(_ item: ActiveIngredientItem) {
         selections.removeActiveIngredient(item)
         persistSelectionsAndRefreshPreview()
         scheduleGenerationIfMakeupChanged()
+        if generationService.usesExplicitGenerateTrigger {
+            prewarmSelectionsIfNeeded()
+        }
     }
 
     func clearAllIngredients() {
         selections.clearAllIngredients()
         persistSelectionsAndRefreshPreview()
+        if generationService.usesExplicitGenerateTrigger {
+            prewarmSelectionsIfNeeded()
+        }
     }
 
     //* puts the ingredients back to the ones the recipe was generated from, and keeps the prompt
@@ -247,6 +292,9 @@ final class RecipeBuilderViewModel {
         selections.selectedOptions = lastGeneratedSelections.selectedOptions
         selections.otherText = lastGeneratedSelections.otherText
         persistSelectionsAndRefreshPreview()
+        if generationService.usesExplicitGenerateTrigger {
+            prewarmSelectionsIfNeeded()
+        }
     }
 
     /// Stops the active request, clears the queue and puts back the recipe a generation was replacing.
@@ -258,6 +306,11 @@ final class RecipeBuilderViewModel {
         cancelActiveGeneration()
         if let generationRestorePoint {
             restoreRecipeEditSnapshot(generationRestorePoint)
+        }
+        if hasEditRestorePendingDiff {
+            pendingRecipeEdit = editRestorePendingDiff
+            editRestorePendingDiff = nil
+            hasEditRestorePendingDiff = false
         }
         if let stoppedEditPrompt {
             returnEditPromptToDraft(stoppedEditPrompt)
@@ -288,6 +341,8 @@ final class RecipeBuilderViewModel {
         consumedRecipeIntroRevision = recipeIntroRevision
         isGenerating = false
         generationRestorePoint = nil
+        editRestorePendingDiff = nil
+        hasEditRestorePendingDiff = false
         errorMessage = nil
         editQueue.removeAll()
         activeEditPrompt = nil
@@ -325,6 +380,8 @@ final class RecipeBuilderViewModel {
         guard acceptsPrompt(trimmed) else { return }
         holdGenerationRestorePoint()
         pendingRecipeEdit = nil
+        editRestorePendingDiff = nil
+        hasEditRestorePendingDiff = false
         editQueue.removeAll()
 
         if trimmed.isEmpty {
@@ -595,6 +652,8 @@ final class RecipeBuilderViewModel {
     private func resetPreviewAndClearDocument() {
         cancelActiveGeneration()
         generationRestorePoint = nil
+        editRestorePendingDiff = nil
+        hasEditRestorePendingDiff = false
         lastGeneratedSelections = nil
         currentRecipe = nil
         pendingRecipeEdit = nil
@@ -810,22 +869,47 @@ final class RecipeBuilderViewModel {
             return
         }
 
-        var review = pendingRecipeEdit ?? RecipeEditPendingDiff(recipe: recipe)
+        let baselinePendingEdit = pendingRecipeEdit
+        let baseReview = baselinePendingEdit ?? RecipeEditPendingDiff(recipe: recipe)
+        editRestorePendingDiff = baselinePendingEdit
+        hasEditRestorePendingDiff = true
 
         do {
-            let patch = try await generationService.editRecipe(
-                review.proposedRecipe,
-                framework: framework,
-                editPrompt: editPrompt
-            )
+            let patch: RecipeEditPatchResult
+            if let streamingService = generationService as? any RecipeStreamingEditProviding {
+                patch = try await streamingService.editRecipe(
+                    baseReview.proposedRecipe,
+                    framework: framework,
+                    editPrompt: editPrompt
+                ) { [weak self] partialPatch in
+                    Task { @MainActor in
+                        self?.renderStreamingEditPreview(
+                            partialPatch: partialPatch,
+                            baseReview: baseReview,
+                            requestID: requestID
+                        )
+                    }
+                }
+            } else {
+                patch = try await generationService.editRecipe(
+                    baseReview.proposedRecipe,
+                    framework: framework,
+                    editPrompt: editPrompt
+                )
+            }
 
             guard requestID == generationRequestID else {
                 return
             }
 
+            editRestorePendingDiff = nil
+            hasEditRestorePendingDiff = false
+
             if patch.changes.isEmpty {
+                pendingRecipeEdit = baselinePendingEdit
                 showNoChangesNotice()
             } else {
+                var review = baseReview
                 review.merge(patch.changes)
                 pendingRecipeEdit = review.hasChanges ? review : nil
             }
@@ -838,6 +922,12 @@ final class RecipeBuilderViewModel {
             guard !(error is CancellationError) else {
                 stopGeneration()
                 return
+            }
+
+            if hasEditRestorePendingDiff {
+                pendingRecipeEdit = editRestorePendingDiff
+                editRestorePendingDiff = nil
+                hasEditRestorePendingDiff = false
             }
 
             errorMessage = Self.userFacingGenerationError(error)
@@ -918,7 +1008,7 @@ final class RecipeBuilderViewModel {
 
         let now = ContinuousClock.now
         if let lastStreamRenderInstant,
-           now - lastStreamRenderInstant < .milliseconds(120) {
+           now - lastStreamRenderInstant < .milliseconds(40) {
             return
         }
         lastStreamRenderInstant = now
@@ -926,13 +1016,28 @@ final class RecipeBuilderViewModel {
         var recipeForRender = partialRecipe
         recipeForRender.syncIngredientsFromEntries()
 
-        setRecipeMarkdown(
-            RecipeMarkdownRenderer.render(
-                recipe: recipeForRender,
-                framework: framework
-            ),
-            structuredRecipe: recipeForRender
+        let rendered = RecipeMarkdownRenderer.render(
+            recipe: recipeForRender,
+            framework: framework
         )
+        recipeMarkdown = rendered
+        onRecipeMarkdownChanged?(rendered)
+    }
+
+    private func renderStreamingEditPreview(
+        partialPatch: RecipeEditPatchResult,
+        baseReview: RecipeEditPendingDiff,
+        requestID: Int
+    ) {
+        guard requestID == generationRequestID, isGenerating, activeEditPrompt != nil else {
+            return
+        }
+
+        var streamingReview = baseReview
+        streamingReview.merge(partialPatch.changes)
+        if streamingReview.hasChanges {
+            pendingRecipeEdit = streamingReview
+        }
     }
 
     private static func userFacingGenerationError(_ error: Error) -> String {

@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import Metal
 import TurboFieldfare
 
 public enum ServerInferenceEvent: Equatable, Sendable {
@@ -565,12 +566,10 @@ public actor ServerModelSession: ServerInferenceBackend {
         let tokenizer = try await GFTokenizer.load(from: tokenizerFolder)
         let context = try MetalContext()
         let runtime = runtimeConfiguration
-        let model = try Model.load(
+        let model = try Self.loadVerifiedModel(
             directoryURL: modelDirectory,
             device: context.device,
-            streamingMode: .pread(slotCount: runtime.expertCacheSlots),
-            expertCachePolicy: runtime.modelExpertCachePolicy,
-            integrityPolicy: .fullSha256)
+            runtime: runtime)
         let runner = try RealForwardRunner(model: model,
                                            context: context,
                                            maxContext: maxContext,
@@ -644,6 +643,31 @@ public actor ServerModelSession: ServerInferenceBackend {
                                   visionRuntime: visionRuntime,
                                   visionCapability: visionCapability,
                                   visionResidencyPolicy: visionResidencyPolicy)
+    }
+
+    /// Trusts a valid install receipt to avoid re-hashing ~14 GB on every
+    /// startup, falling back to full SHA-256 verification whenever the receipt
+    /// is missing, moved, or invalid.
+    static func loadVerifiedModel(
+        directoryURL: URL,
+        device: MTLDevice,
+        runtime: RuntimeConfiguration
+    ) throws -> Model {
+        do {
+            return try Model.load(
+                directoryURL: directoryURL,
+                device: device,
+                streamingMode: .pread(slotCount: runtime.expertCacheSlots),
+                expertCachePolicy: runtime.modelExpertCachePolicy,
+                integrityPolicy: .sizeCheckTrustedReceipt)
+        } catch ModelError.trustedReceiptInvalid {
+            return try Model.load(
+                directoryURL: directoryURL,
+                device: device,
+                streamingMode: .pread(slotCount: runtime.expertCacheSlots),
+                expertCachePolicy: runtime.modelExpertCachePolicy,
+                integrityPolicy: .fullSha256)
+        }
     }
 
     static func hardwareVisionCapability(

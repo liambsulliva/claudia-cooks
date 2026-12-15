@@ -424,9 +424,11 @@ extension Model {
                 actual: weightsSize)
         }
         let eagerShaStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
-        try Sha256Verifier.verifyFile(fileDescriptor: weightsFD,
-                                      named: "model_weights.bin",
-                                      expectedHex: weightsEntry.sha256)
+        if resolvedIntegrityPolicy == .fullSha256 {
+            try Sha256Verifier.verifyFile(fileDescriptor: weightsFD,
+                                          named: "model_weights.bin",
+                                          expectedHex: weightsEntry.sha256)
+        }
         guard Sha256Verifier.hashData(layoutData).lowercased()
                 == layoutEntry.sha256.lowercased() else {
             throw ModelError.checksumMismatch(file: "packed_experts/layout.json")

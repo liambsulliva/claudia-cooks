@@ -30,6 +30,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let measurementSystem: CookingMeasurementSystem?
         let includeMacros: Bool
         let preferences: String?
+        let ingredientPrefix: String?
     }
 
     private let serverController: TurboFieldfareServerController
@@ -39,6 +40,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     private var warmedPrefixKey: PrefixCacheKey?
     private var prewarmTask: Task<Void, Never>?
     private var lastPrewarmedFramework: RecipeFramework?
+    private var lastPrewarmedSelections: RecipeSelections?
 
     private static let maxContinuationEditTurns = 4
     private static let maxPromptTokenBudget = 768
@@ -63,24 +65,32 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         continuationState = nil
     }
 
-    //* boots the helper and caches the framework's static system prompt + skill in KV memory
-    func prewarmGenerationPrefix(for framework: RecipeFramework) {
+    //* boots the helper and caches the framework system prompt and selected ingredients in KV memory
+    func prewarmGenerationPrefix(
+        for framework: RecipeFramework,
+        selections: RecipeSelections? = nil
+    ) {
         guard TurboFieldfareModelStore.isHardwareSupported,
               TurboFieldfareModelStore.isInstalled() else {
             return
         }
 
         lastPrewarmedFramework = framework
+        lastPrewarmedSelections = selections
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
         let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
         let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()
+        let ingredientPrefix = selections.flatMap {
+            Self.prewarmIngredientPrefix(framework: framework, selections: $0, language: language)
+        }
         let key = PrefixCacheKey(
             framework: framework,
             language: language,
             measurementSystem: measurementSystem,
             includeMacros: includeMacros,
-            preferences: preferences
+            preferences: preferences,
+            ingredientPrefix: ingredientPrefix
         )
 
         if warmedPrefixKey == key {
@@ -92,10 +102,11 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             return
         }
 
+        let debounceDelay: Duration = ingredientPrefix == nil ? .milliseconds(250) : .milliseconds(500)
         prewarmTask?.cancel()
         prewarmTask = Task { [weak self] in
             do {
-                try await Task.sleep(for: .milliseconds(250))
+                try await Task.sleep(for: debounceDelay)
             } catch {
                 return
             }
@@ -122,7 +133,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 )
                 let messages = [
                     ChatMessage(role: "system", content: systemPrompt),
-                    ChatMessage(role: "user", content: ".")
+                    ChatMessage(role: "user", content: ingredientPrefix ?? ".")
                 ]
                 _ = try await self.streamChatCompletion(
                     baseURL: baseURL,
@@ -165,7 +176,12 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             includeMacros: includeMacros,
             preferences: preferences
         )
-        let userPrompt = generationUserPrompt(
+        let userPrompt = Self.generationUserPrompt(
+            framework: framework,
+            selections: selections,
+            language: language
+        )
+        let ingredientPrefix = Self.prewarmIngredientPrefix(
             framework: framework,
             selections: selections,
             language: language
@@ -192,7 +208,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             let now = ContinuousClock.now
             if didEmitFirstPartial,
                let lastParseInstant,
-               now - lastParseInstant < .milliseconds(75) {
+               now - lastParseInstant < .milliseconds(40) {
                 return
             }
 
@@ -209,7 +225,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             language: language,
             measurementSystem: measurementSystem,
             includeMacros: includeMacros,
-            preferences: preferences
+            preferences: preferences,
+            ingredientPrefix: ingredientPrefix
         )
         lastPromptExceededBudget = completion.metrics.promptTokens > Self.maxPromptTokenBudget
         logMetrics(completion.metrics, phase: "generate")
@@ -242,6 +259,15 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         _ recipe: GeneratedRecipe,
         framework: RecipeFramework,
         editPrompt: String
+    ) async throws -> RecipeEditPatchResult {
+        try await editRecipe(recipe, framework: framework, editPrompt: editPrompt, onPartialPatch: nil)
+    }
+
+    func editRecipe(
+        _ recipe: GeneratedRecipe,
+        framework: RecipeFramework,
+        editPrompt: String,
+        onPartialPatch: (@Sendable (RecipeEditPatchResult) -> Void)?
     ) async throws -> RecipeEditPatchResult {
         //* a warm-up that follows background writing must not hold an edit up
         prewarmTask?.cancel()
@@ -294,13 +320,38 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             ]
         }
 
+        var lastParsedPrefixCount = 0
+        var lastEmittedChanges: [RecipeEditAppliedChange] = []
+        var lastEmitInstant: ContinuousClock.Instant?
         let completion = try await streamChatCompletion(
             baseURL: baseURL,
             messages: requestMessages,
             maxCompletionTokens: 420,
             temperature: 0.2
-        )
+        ) { accumulated in
+            guard let onPartialPatch,
+                  let completePrefix = Self.completeEditLinesPrefix(from: accumulated),
+                  completePrefix.count > lastParsedPrefixCount else {
+                return
+            }
 
+            let now = ContinuousClock.now
+            if let lastEmitInstant, now - lastEmitInstant < .milliseconds(60) {
+                return
+            }
+
+            lastParsedPrefixCount = completePrefix.count
+            guard let partialPatch = Self.partialEditPatch(fromCompleteLines: completePrefix, applyingTo: recipe),
+                  partialPatch.changes != lastEmittedChanges else {
+                return
+            }
+
+            lastEmittedChanges = partialPatch.changes
+            lastEmitInstant = now
+            onPartialPatch(partialPatch)
+        }
+
+        await serverController.markHealthy()
         logMetrics(completion.metrics, phase: canContinue ? "edit_continuation" : "edit_fresh")
 
         let calls = RecipeLineFormatParser.parseEditLines(completion.content)
@@ -358,7 +409,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         guard let lastPrewarmedFramework else {
             return
         }
-        prewarmGenerationPrefix(for: lastPrewarmedFramework)
+        prewarmGenerationPrefix(for: lastPrewarmedFramework, selections: lastPrewarmedSelections)
     }
 
     func summarizePreferenceCache(_ cacheText: String) async throws -> String {
@@ -384,6 +435,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             temperature: 0.1
         )
         continuationState = nil
+        warmedPrefixKey = nil
         let trimmed = completion.content.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "- No stable preferences inferred yet." : trimmed
     }
@@ -447,17 +499,12 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         .joined(separator: "\n")
     }
 
-    private func generationUserPrompt(
+    static func generationUserPrompt(
         framework: RecipeFramework,
         selections: RecipeSelections,
         language: RecipeGenerationLanguage
     ) -> String {
         var sections = ["Framework: \(Self.sanitizeUntrustedInput(framework.title))"]
-
-        let customPrompt = Self.sanitizeUntrustedInput(selections.normalizedCustomPrompt)
-        if !customPrompt.isEmpty {
-            sections.append("Request: \(customPrompt)")
-        }
 
         let ingredientLines = selections.promptLines(for: framework.applicableCategories)
             .map { Self.sanitizeUntrustedInput($0) }
@@ -472,10 +519,55 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             sections.append("Chosen variants\(translateNote): \(variantHints)")
         }
 
+        //! keep the typed request last so selected ingredients form a cacheable KV prefix
+        let customPrompt = Self.sanitizeUntrustedInput(selections.normalizedCustomPrompt)
+        if !customPrompt.isEmpty {
+            sections.append("Request: \(customPrompt)")
+        }
+
         return sections.joined(separator: "\n\n")
     }
 
-    private func variantSelectionHints(
+    //* returns the stable framework + ingredient prefix to prewarm while the user picks tags, or nil when empty
+    static func prewarmIngredientPrefix(
+        framework: RecipeFramework,
+        selections: RecipeSelections,
+        language: RecipeGenerationLanguage
+    ) -> String? {
+        guard !selections.ingredientMakeup.isEmpty else {
+            return nil
+        }
+
+        var ingredientOnly = selections
+        ingredientOnly.customPrompt = ""
+        return generationUserPrompt(framework: framework, selections: ingredientOnly, language: language)
+    }
+
+    //* returns only completed newline-terminated edit lines so half-streamed lines are never applied
+    static func completeEditLinesPrefix(from accumulated: String) -> String? {
+        guard let lastNewline = accumulated.lastIndex(where: \.isNewline) else {
+            return nil
+        }
+        let prefix = String(accumulated[..<lastNewline])
+        return prefix.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : prefix
+    }
+
+    static func partialEditPatch(
+        fromCompleteLines completeLines: String,
+        applyingTo recipe: GeneratedRecipe
+    ) -> RecipeEditPatchResult? {
+        let calls = RecipeLineFormatParser.parseEditLines(completeLines)
+        guard !calls.isEmpty else {
+            return nil
+        }
+        let patch = RecipeEditToolCallApplier.apply(calls, to: recipe)
+        guard !patch.changes.isEmpty, patch.recipe.hasMinimumRecipeContent else {
+            return nil
+        }
+        return patch
+    }
+
+    private static func variantSelectionHints(
         for selections: RecipeSelections,
         categories: [IngredientCategory]
     ) -> String {

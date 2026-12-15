@@ -89,6 +89,35 @@ actor TurboFieldfareServerController {
         }
     }
 
+    nonisolated static let expandedCacheMemoryFloorBytes: UInt64 = 16 * 1024 * 1024 * 1024
+
+    nonisolated static func serverArguments(
+        modelPath: String,
+        port: Int,
+        maxContext: Int,
+        physicalMemoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory
+    ) -> [String] {
+        var arguments = [
+            "--model", modelPath,
+            "--port", String(port),
+            "--model-id", TurboFieldfareModelStore.serverModelID,
+            "--max-context", String(maxContext),
+            "--prompt-cache-mode", "single-prefix",
+            "--prefill-chunk-tokens", "256",
+            "--rdadvise", "bounded"
+        ]
+
+        //! keep 8 GB Macs at 16 expert cache slots and off speculative early reads
+        if physicalMemoryBytes >= expandedCacheMemoryFloorBytes {
+            arguments += [
+                "--expert-cache-slots", "32",
+                "--early-expert-read", "router"
+            ]
+        }
+
+        return arguments
+    }
+
     private func launchServer() async throws -> URL {
         guard TurboFieldfareModelStore.isHardwareSupported else {
             throw TurboFieldfareError.unsupportedHardware
@@ -112,13 +141,11 @@ actor TurboFieldfareServerController {
 
         let child = Process()
         child.executableURL = helperURL
-        child.arguments = [
-            "--model", modelURL.path,
-            "--port", String(port),
-            "--model-id", TurboFieldfareModelStore.serverModelID,
-            "--max-context", String(maxContext),
-            "--prompt-cache-mode", "single-prefix"
-        ]
+        child.arguments = Self.serverArguments(
+            modelPath: modelURL.path,
+            port: port,
+            maxContext: maxContext
+        )
 
         let errorPipe = Pipe()
         let outputPipe = Pipe()
