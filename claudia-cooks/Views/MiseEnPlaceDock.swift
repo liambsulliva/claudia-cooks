@@ -22,14 +22,14 @@ struct MiseEnPlaceDock: View {
 
     var body: some View {
         let dockShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        let promptWellShape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let promptWellShape = RoundedRectangle(cornerRadius: 17, style: .continuous)
 
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 7) {
             if !activeIngredients.isEmpty {
                 activeIngredientTray
             }
 
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 6) {
                 TextField(
                     promptPlaceholder,
                     text: promptBinding,
@@ -44,44 +44,48 @@ struct MiseEnPlaceDock: View {
                     submitPrompt()
                     return .handled
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 8)
-                .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
-                .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: promptWellShape)
-                .overlay {
-                    promptWellShape.strokeBorder(
-                        isPromptFocused ? framework.accentColor : Color.primary.opacity(0.12),
-                        lineWidth: isPromptFocused ? 1.5 : 0.5
-                    )
-                }
+                .padding(.leading, 12)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
                 .disabled(viewModel.isGenerating)
 
                 Button(action: submitPrompt) {
                     Image(systemName: "arrow.up")
-                        .font(.system(size: 13, weight: .bold))
+                        .font(.system(size: 12, weight: .bold))
                         .frame(width: 24, height: 24)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(framework.accentColor)
                 .buttonBorderShape(.circle)
-                .controlSize(.regular)
+                .controlSize(.small)
+                .padding(.trailing, 4)
+                .padding(.bottom, 4)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!canSubmitPrompt)
                 .accessibilityLabel(promptButtonTitle)
                 .help("\(promptButtonTitle) (⌘↩)")
             }
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.55), in: promptWellShape)
+            .overlay {
+                promptWellShape.strokeBorder(
+                    isPromptFocused ? framework.accentColor : Color.primary.opacity(0.12),
+                    lineWidth: isPromptFocused ? 1.5 : 0.5
+                )
+            }
 
             dockFooterRow
+                .padding(.horizontal, 4)
         }
-        .padding(12)
-        .frame(maxWidth: 680)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: 460)
         .glassEffect(.regular, in: dockShape)
         .overlay {
             dockShape
                 .strokeBorder(Color.primary.opacity(0.15), lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
-        .shadow(color: .black.opacity(0.22), radius: 22, x: 0, y: 10)
+        .shadow(color: .black.opacity(0.22), radius: 20, x: 0, y: 8)
         .onAppear {
             draftPrompt = String(viewModel.selections.customPrompt.prefix(RecipeSelections.maxGenerationPromptLength))
         }
