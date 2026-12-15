@@ -263,6 +263,8 @@ struct FrameworkDetailView: View {
             libraryFolderURL: libraryStore.libraryFolderURL,
             onSelectRecipe: selectRecipe,
             onMoveRecipe: libraryStore.moveRecipe,
+            isBusy: session.isBusy,
+            onRenameRecipe: session.rename,
             onPasteRecipe: { source, markdown in
                 let id = UUID()
                 libraryStore.upsert(

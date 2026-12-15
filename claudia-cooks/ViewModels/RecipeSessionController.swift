@@ -76,6 +76,7 @@ final class RecipeSessionController {
         let untouched = libraryStore.recipes.first { recipe in
             recipe.framework == framework
                 && isBlankSheet(recipe)
+                && recipe.title == RecipeLibraryStore.blankPageTitle
                 && builders[recipe.id]?.isBusy != true
                 && !RecipeSelections(stored: recipe.selections).hasGenerationInput
         }
@@ -171,6 +172,24 @@ final class RecipeSessionController {
 
     private static func isGenerated(_ recipe: SavedRecipe) -> Bool {
         !recipe.isBlank && !recipe.fileName.isEmpty
+    }
+
+    // MARK: - Renaming
+
+    func isBusy(_ recipeID: UUID) -> Bool {
+        builders[recipeID]?.isBusy == true
+    }
+
+    func rename(_ recipeID: UUID, to title: String) {
+        // a prompt can start while the new title is being typed
+        guard !isBusy(recipeID),
+              libraryStore.renameRecipe(recipeID, to: title),
+              let recipe = libraryStore.recipe(for: recipeID),
+              let markdown = libraryStore.recipeMarkdown(for: recipe) else {
+            return
+        }
+
+        builders[recipeID]?.updateRecipeMarkdown(markdown, preservedIngredientEntries: recipe.ingredientEntries)
     }
 
     // MARK: - Deleting

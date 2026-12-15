@@ -31,6 +31,9 @@ struct FileSystemSection: View {
     let libraryFolderURL: URL
     let onSelectRecipe: (SavedRecipe) -> Void
     let onMoveRecipe: (UUID, UUID) -> Void
+    //* true while a prompt is running, queued or in review on the recipe
+    let isBusy: (UUID) -> Bool
+    let onRenameRecipe: (UUID, String) -> Void
     let onPasteRecipe: (SavedRecipe, String) -> Void
     let onDeleteRecipes: ([SavedRecipe]) -> Void
     let onAddMore: () -> Void
@@ -51,6 +54,9 @@ struct FileSystemSection: View {
     @State private var draggedRecipeID: UUID?
     @State private var dropPlacement: SidebarRecipeReorder.DropPlacement?
     @State private var rowHeights: [UUID: CGFloat] = [:]
+    @State private var renamingRecipeID: UUID?
+    //* the row a plain click landed on last, which a double-click has to hit twice
+    @State private var lastClickedRecipeID: UUID?
 
     private var searchTerms: [String] {
         searchQuery
@@ -113,9 +119,11 @@ struct FileSystemSection: View {
                         .padding(.bottom, 12)
                     }
                     .onChange(of: selectedRecipeID) { _, recipeID in
-                        guard let recipeID else {
+                        // a clicked row stays under the pointer, so a second click lands on it too
+                        guard let recipeID, recipeID != lastClickedRecipeID else {
                             return
                         }
+                        lastClickedRecipeID = nil
 
                         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) {
                             scrollProxy.scrollTo(recipeID, anchor: .center)
@@ -287,6 +295,7 @@ struct FileSystemSection: View {
         let isSelected = selection.contains(recipe.id)
         let isInMultipleSelection = isSelected && selection.hasMultiple
         let isHovered = recipeHover.recipeID == recipe.id
+        let isRenaming = renamingRecipeID == recipe.id
         let isDraggedInList = draggedRecipeID == recipe.id && dropPlacement != nil
         let rowDropEdge = dropPlacement?.recipeID == recipe.id ? dropPlacement?.edge : nil
         let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -329,11 +338,20 @@ struct FileSystemSection: View {
                     }
                 }
 
-                Text(recipe.title)
-                    .font(.subheadline.weight(isSelected || isOpen ? .semibold : .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                Group {
+                    if isRenaming {
+                        RecipeTitleField(title: recipe.title) { title in
+                            finishRenaming(recipe, to: title)
+                        }
+                    } else {
+                        Text(recipe.title)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .onTapGesture { handleTap(on: recipe, isOnTitle: true) }
+                    }
+                }
+                .font(.subheadline.weight(isSelected || isOpen ? .semibold : .medium))
+                .foregroundStyle(.primary)
             }
         }
         .padding(.horizontal, 8)
@@ -374,13 +392,8 @@ struct FileSystemSection: View {
             rowHeights.removeValue(forKey: recipe.id)
         }
         .pointerStyle(.link)
-        .onTapGesture {
-            draggedRecipeID = nil
-            dropPlacement = nil
-            NSApp.keyWindow?.makeFirstResponder(nil)
-            handleClick(on: recipe)
-        }
-        .accessibilityElement(children: .combine)
+        .onTapGesture { handleTap(on: recipe, isOnTitle: false) }
+        .accessibilityElement(children: isRenaming ? .contain : .combine)
         .accessibilityLabel("\(recipe.title), \(recipe.framework.title)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .onDrag {
@@ -417,6 +430,8 @@ struct FileSystemSection: View {
                 .disabled(isBlank(recipe) || isInMultipleSelection)
             pasteButton
             Divider()
+            Button("Rename", systemImage: "pencil") { startRenaming(recipe) }
+                .disabled(!canRename(recipe))
             Group {
                 moveButton(recipe, offset: -1)
                 moveButton(recipe, offset: 1)
@@ -568,13 +583,52 @@ struct FileSystemSection: View {
         return copyRecipe(recipe)
     }
 
-    private func handleClick(on recipe: SavedRecipe) {
-        let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+    private func handleTap(on recipe: SavedRecipe, isOnTitle: Bool) {
+        // a click inside the title field belongs to the field
+        guard renamingRecipeID != recipe.id else {
+            return
+        }
+
+        draggedRecipeID = nil
+        dropPlacement = nil
+        NSApp.keyWindow?.makeFirstResponder(nil)
+
+        // the click count comes from the event, because a double-tap gesture would hold back every single click
+        let event = NSApp.currentEvent
+        let modifiers = event?.modifierFlags ?? NSEvent.modifierFlags
+        let isDoubleClick = event?.type == .leftMouseUp && event?.clickCount == 2
+            && modifiers.isDisjoint(with: [.command, .shift, .option, .control])
+        if isOnTitle, isDoubleClick, lastClickedRecipeID == recipe.id, canRename(recipe) {
+            startRenaming(recipe)
+        } else {
+            handleClick(on: recipe, modifiers: modifiers)
+        }
+    }
+
+    private func canRename(_ recipe: SavedRecipe) -> Bool {
+        SidebarRecipeRename.isAllowed(for: recipe.id, in: selection, isBusy: isBusy(recipe.id))
+    }
+
+    private func startRenaming(_ recipe: SavedRecipe) {
+        renamingRecipeID = recipe.id
+    }
+
+    private func finishRenaming(_ recipe: SavedRecipe, to title: String?) {
+        if renamingRecipeID == recipe.id {
+            renamingRecipeID = nil
+        }
+        if let title {
+            onRenameRecipe(recipe.id, title)
+        }
+    }
+
+    private func handleClick(on recipe: SavedRecipe, modifiers: NSEvent.ModifierFlags) {
         let click = SidebarRecipeSelection.Click(
             command: modifiers.contains(.command),
             shift: modifiers.contains(.shift)
         )
         selection.click(recipe.id, click, openID: selectedRecipeID, visibleIDs: filteredRecipes.map(\.id))
+        lastClickedRecipeID = click == .plain ? recipe.id : nil
         if click == .plain {
             onSelectRecipe(recipe)
         }
@@ -654,6 +708,49 @@ struct FileSystemSection: View {
 
     private func relativeDate(for date: Date) -> String {
         Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+//* edits a title in place, and ends once with the new title or with nil to keep the old one
+private struct RecipeTitleField: View {
+    let onEnd: (String?) -> Void
+
+    @State private var title: String
+    @State private var text: String
+    @State private var didEnd = false
+    @FocusState private var isFocused: Bool
+
+    init(title: String, onEnd: @escaping (String?) -> Void) {
+        self.onEnd = onEnd
+        _title = State(initialValue: title)
+        _text = State(initialValue: title)
+    }
+
+    var body: some View {
+        TextField("Recipe title", text: $text)
+            .textFieldStyle(.plain)
+            .labelsHidden()
+            .focused($isFocused)
+            .pointerStyle(.horizontalText)
+            .onSubmit(commit)
+            .onExitCommand { end(with: nil) }
+            .onChange(of: isFocused) { _, isFocused in
+                if !isFocused { commit() }
+            }
+            .onAppear { isFocused = true }
+            .onDisappear(perform: commit)
+    }
+
+    private func commit() {
+        end(with: SidebarRecipeRename.newTitle(from: text, replacing: title))
+    }
+
+    private func end(with newTitle: String?) {
+        guard !didEnd else {
+            return
+        }
+        didEnd = true
+        onEnd(newTitle)
     }
 }
 
@@ -915,6 +1012,8 @@ private struct RecipePageThumbnail: View {
         libraryFolderURL: FileManager.default.temporaryDirectory,
         onSelectRecipe: { _ in },
         onMoveRecipe: { _, _ in },
+        isBusy: { _ in false },
+        onRenameRecipe: { _, _ in },
         onPasteRecipe: { _, _ in },
         onDeleteRecipes: { _ in },
         onAddMore: {},

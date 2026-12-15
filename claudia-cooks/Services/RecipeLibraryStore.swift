@@ -108,6 +108,58 @@ enum SidebarRecipeReorder {
     }
 }
 
+//* the rules for renaming a recipe from its sidebar row
+enum SidebarRecipeRename {
+    //* a finishing generation or an accepted review writes its own title, so a busy recipe can't be renamed
+    static func isAllowed(for id: UUID, in selection: SidebarRecipeSelection, isBusy: Bool) -> Bool {
+        !isBusy && !(selection.hasMultiple && selection.contains(id))
+    }
+
+    //* the title to save on one line, or nil when the typed text is empty or unchanged
+    static func newTitle(from typed: String, replacing title: String) -> String? {
+        let cleaned = typed.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return cleaned.isEmpty || cleaned == title ? nil : cleaned
+    }
+
+    //* swaps the heading the title is read from, and adds one to text that has none
+    static func markdown(_ markdown: String, titled title: String, framework: RecipeFramework) -> String {
+        var lines = markdown.components(separatedBy: "\n")
+        let headings = lines.indices.filter { isTitleHeading(lines[$0]) }
+        // the parser reads the last heading, and unparsed text shows its first one as the title
+        let isParsed = RecipeMarkdownRecipeParser.parse(markdown, framework: framework) != nil
+        guard let index = isParsed ? headings.last : headings.first else {
+            let label = lines.firstIndex { $0.localizedCaseInsensitiveContains("framework-label") }
+            lines.insert(contentsOf: label == nil ? [heading(title), ""] : ["", heading(title)], at: label.map { $0 + 1 } ?? 0)
+            return lines.joined(separator: "\n")
+        }
+
+        if let text = htmlHeadingText(in: lines[index]) {
+            lines[index].replaceSubrange(text, with: MarkdownToHTML.escapeHTML(title))
+        } else {
+            lines[index] = heading(title)
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func heading(_ title: String) -> String {
+        // a title like <hot> reads as a tag in a plain heading
+        title.contains("<") ? "<h1>\(MarkdownToHTML.escapeHTML(title))</h1>" : "# \(MarkdownToHTML.escapeMarkdown(title))"
+    }
+
+    private static func isTitleHeading(_ line: String) -> Bool {
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        return RecipeFigure.source(trimmed) == nil && (trimmed.hasPrefix("# ") || htmlHeadingText(in: trimmed) != nil)
+    }
+
+    private static func htmlHeadingText(in line: String) -> Range<String.Index>? {
+        guard let open = line.range(of: #"<h1\b[^>]*>"#, options: [.regularExpression, .caseInsensitive]),
+              let close = line.range(of: "</h1>", options: .caseInsensitive, range: open.upperBound..<line.endIndex) else {
+            return nil
+        }
+        return open.upperBound..<close.lowerBound
+    }
+}
+
 @MainActor
 @Observable
 final class RecipeLibraryStore {
@@ -116,6 +168,8 @@ final class RecipeLibraryStore {
         let markdown: String
         let ingredientEntries: [GeneratedIngredient]?
     }
+
+    static let blankPageTitle = "Blank Page"
 
     private(set) var recipes: [SavedRecipe] = []
     //* goes up for a recipe each time another app changes its body on disk
@@ -195,7 +249,7 @@ final class RecipeLibraryStore {
         let now = Date()
         let recipe = SavedRecipe(
             id: sessionID,
-            title: "Blank Page",
+            title: Self.blankPageTitle,
             framework: framework,
             createdAt: now,
             updatedAt: now,
@@ -321,7 +375,7 @@ final class RecipeLibraryStore {
         do {
             try ensureLibraryDirectory()
 
-            recipes[index].title = "Blank Page"
+            recipes[index].title = Self.blankPageTitle
             recipes[index].isBlank = true
             recipes[index].updatedAt = Date()
 
@@ -334,17 +388,56 @@ final class RecipeLibraryStore {
         }
     }
 
+    //* saves the new title in the recipe's heading, details and file name, and returns false when nothing was saved
+    @discardableResult
+    func renameRecipe(_ recipeID: UUID, to title: String) -> Bool {
+        flushPendingMarkdownSave()
+        guard let index = recipes.firstIndex(where: { $0.id == recipeID }),
+              let title = SidebarRecipeRename.newTitle(from: title, replacing: recipes[index].title) else {
+            return false
+        }
+
+        adoptExternalBody(at: index)
+        do {
+            try ensureLibraryDirectory()
+            var renamed = recipes[index]
+            var body = try recipeBody(for: renamed)
+            renamed.title = title
+            renamed.updatedAt = Date()
+            if !renamed.isBlank {
+                body = SidebarRecipeRename.markdown(body, titled: title, framework: renamed.framework)
+            }
+
+            renamed.fileName = try writeRecipeDocument(renamed, body: body)
+            recipes[index] = renamed
+            markdownCache[recipeID] = body
+            errorMessage = nil
+            return true
+        } catch {
+            errorMessage = "Recipe library could not rename this recipe."
+            return false
+        }
+    }
+
+    //* takes in text another app saved, so the next write keeps it
+    private func adoptExternalBody(at index: Int) {
+        guard let externalBody = externalBody(of: recipes[index]) else {
+            return
+        }
+
+        let recipeID = recipes[index].id
+        recipes[index] = recipe(recipes[index], adoptingExternalBody: externalBody)
+        markdownCache[recipeID] = externalBody
+        externalEditRevisions[recipeID, default: 0] += 1
+    }
+
     func updateSelections(_ selections: RecipeSelections, for recipeID: UUID) {
         flushPendingMarkdownSave()
         guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
             return
         }
 
-        if let externalBody = externalBody(of: recipes[index]) {
-            recipes[index] = recipe(recipes[index], adoptingExternalBody: externalBody)
-            markdownCache[recipeID] = externalBody
-            externalEditRevisions[recipeID, default: 0] += 1
-        }
+        adoptExternalBody(at: index)
         recipes[index].selections = selections.stored
         recipes[index].updatedAt = Date()
 
@@ -816,7 +909,15 @@ final class RecipeLibraryStore {
 
         let fileURL = libraryURL.appendingPathComponent(fileName, isDirectory: false)
         let document = RecipeMarkdownFrontmatter.document(for: recipe, body: body)
-        try document.write(to: fileURL, atomically: true, encoding: .utf8)
+        do {
+            try document.write(to: fileURL, atomically: true, encoding: .utf8)
+        } catch {
+            // the recipe keeps its old file name, so the file gets it back too
+            if !recipe.fileName.isEmpty {
+                try? renameRecipeFileOnDisk(from: fileName, to: recipe.fileName)
+            }
+            throw error
+        }
         knownDocuments[fileName] = document
         return fileName
     }
