@@ -32,10 +32,12 @@ struct FileSystemSection: View {
     let onSelectRecipe: (SavedRecipe) -> Void
     let onMoveRecipe: (UUID, UUID) -> Void
     let onPasteRecipe: (SavedRecipe, String) -> Void
-    let onDeleteRecipe: (SavedRecipe) -> Void
+    let onDeleteRecipes: ([SavedRecipe]) -> Void
     let onAddMore: () -> Void
     let onOpenModelSetup: () -> Void
     var allowsKeyboardNavigation = true
+    //* true while ⌘⌫ rejects the changes in review on the open recipe
+    var reservesCommandDelete = false
     var recipeHover = RecipeHover()
     var onVisibleRecipesChange: ([UUID]) -> Void = { _ in }
 
@@ -43,7 +45,9 @@ struct FileSystemSection: View {
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
     @FocusState private var isSearchFocused: Bool
     @State private var searchQuery = ""
-    @State private var recipePendingDeletion: SavedRecipe?
+    @State private var selection = SidebarRecipeSelection()
+    @State private var recipesPendingDeletion: [SavedRecipe] = []
+    @State private var isConfirmingDeletion = false
     @State private var draggedRecipeID: UUID?
     @State private var dropPlacement: SidebarRecipeReorder.DropPlacement?
     @State private var rowHeights: [UUID: CGFloat] = [:]
@@ -123,7 +127,15 @@ struct FileSystemSection: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .scrollContentBackground(.hidden)
         .onChange(of: filteredRecipes.map(\.id), initial: true) { _, recipeIDs in
+            selection.prune(openID: selectedRecipeID, visibleIDs: recipeIDs)
             onVisibleRecipesChange(recipeIDs)
+        }
+        .onChange(of: selectedRecipeID) { _, recipeID in
+            guard let recipeID else {
+                return
+            }
+            selection.select(recipeID)
+            selection.prune(openID: recipeID, visibleIDs: filteredRecipes.map(\.id))
         }
         .onChange(of: isSearchActive) { _, active in
             if active {
@@ -138,37 +150,25 @@ struct FileSystemSection: View {
             HorizontalArrowKeyMonitor(
                 isEnabled: allowsKeyboardNavigation,
                 onCommand: handleRecipeCommand,
+                onDelete: handleDeleteKey,
                 onUpArrow: { navigateSelection(by: -1) },
                 onDownArrow: { navigateSelection(by: 1) }
             )
         }
         .contextMenu { pasteButton }
         .alert(
-            "Delete Recipe?",
-            isPresented: deleteConfirmationIsPresented,
-            presenting: recipePendingDeletion
-        ) { recipe in
+            recipesPendingDeletion.count > 1 ? "Delete \(recipesPendingDeletion.count) Recipes?" : "Delete Recipe?",
+            isPresented: $isConfirmingDeletion,
+            presenting: recipesPendingDeletion
+        ) { recipes in
             Button("Delete", role: .destructive) {
-                onDeleteRecipe(recipe)
-                recipePendingDeletion = nil
+                onDeleteRecipes(recipes)
             }
-            Button("Cancel", role: .cancel) {
-                recipePendingDeletion = nil
-            }
-        } message: { recipe in
-            Text("Are you sure you want to delete \"\(recipe.title)\"? This cannot be undone.")
+            Button("Cancel", role: .cancel) {}
+        } message: { recipes in
+            let subject = recipes.count == 1 ? "\"\(recipes[0].title)\"" : "\(recipes.count) recipes"
+            Text("Are you sure you want to delete \(subject)? This cannot be undone.")
         }
-    }
-
-    private var deleteConfirmationIsPresented: Binding<Bool> {
-        Binding(
-            get: { recipePendingDeletion != nil },
-            set: { isPresented in
-                if !isPresented {
-                    recipePendingDeletion = nil
-                }
-            }
-        )
     }
 
     private var sidebarTopBar: some View {
@@ -283,7 +283,9 @@ struct FileSystemSection: View {
     }
 
     private func recipeRow(_ recipe: SavedRecipe) -> some View {
-        let isSelected = selectedRecipeID == recipe.id
+        let isOpen = selectedRecipeID == recipe.id
+        let isSelected = selection.contains(recipe.id)
+        let isInMultipleSelection = isSelected && selection.hasMultiple
         let isHovered = recipeHover.recipeID == recipe.id
         let isDraggedInList = draggedRecipeID == recipe.id && dropPlacement != nil
         let rowDropEdge = dropPlacement?.recipeID == recipe.id ? dropPlacement?.edge : nil
@@ -328,7 +330,7 @@ struct FileSystemSection: View {
                 }
 
                 Text(recipe.title)
-                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                    .font(.subheadline.weight(isSelected || isOpen ? .semibold : .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -337,7 +339,7 @@ struct FileSystemSection: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(rowFill(for: recipe, isSelected: isSelected, isHovered: isHovered), in: rowShape)
+        .background(rowFill(for: recipe, isSelected: isSelected, isHighlighted: isHovered || isOpen), in: rowShape)
         .overlay {
             rowShape.strokeBorder(
                 isSelected ? recipe.framework.accentColor.opacity(0.85) : Color.clear,
@@ -376,7 +378,7 @@ struct FileSystemSection: View {
             draggedRecipeID = nil
             dropPlacement = nil
             NSApp.keyWindow?.makeFirstResponder(nil)
-            onSelectRecipe(recipe)
+            handleClick(on: recipe)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(recipe.title), \(recipe.framework.title)")
@@ -412,22 +414,29 @@ struct FileSystemSection: View {
         )
         .contextMenu {
             Button("Copy Recipe", systemImage: "doc.on.doc") { _ = copyRecipe(recipe) }
-                .disabled(isBlank(recipe))
+                .disabled(isBlank(recipe) || isInMultipleSelection)
             pasteButton
             Divider()
-            moveButton(recipe, offset: -1)
-            moveButton(recipe, offset: 1)
+            Group {
+                moveButton(recipe, offset: -1)
+                moveButton(recipe, offset: 1)
+            }
+            .disabled(isInMultipleSelection)
             Divider()
             Button {
                 showInFinder(recipe)
             } label: {
                 Label("Show in Finder", systemImage: "folder")
             }
+            .disabled(isInMultipleSelection)
 
             Button(role: .destructive) {
-                recipePendingDeletion = recipe
+                confirmDeletion(of: selection.contextMenuTargets(for: recipe.id, visibleIDs: filteredRecipes.map(\.id)))
             } label: {
-                Label("Delete…", systemImage: "trash")
+                Label(
+                    isInMultipleSelection ? "Delete \(selection.selectedRecipeIDs.count) Recipes…" : "Delete…",
+                    systemImage: "trash"
+                )
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isSelected)
@@ -499,11 +508,11 @@ struct FileSystemSection: View {
         }
     }
 
-    private func rowFill(for recipe: SavedRecipe, isSelected: Bool, isHovered: Bool) -> Color {
+    private func rowFill(for recipe: SavedRecipe, isSelected: Bool, isHighlighted: Bool) -> Color {
         if isSelected {
             return recipe.framework.surfaceTint.opacity(0.15)
         }
-        if isHovered {
+        if isHighlighted {
             return Color.primary.opacity(0.065)
         }
         return .clear
@@ -553,8 +562,40 @@ struct FileSystemSection: View {
 
     private func handleRecipeCommand(_ key: String) -> Bool {
         if key == "v" { return pasteRecipe() }
-        guard key == "c", let recipe = recipes.first(where: { $0.id == selectedRecipeID }) else { return false }
+        let copiedID = selection.selectedRecipeIDs.first ?? selectedRecipeID
+        guard key == "c", !selection.hasMultiple,
+              let recipe = recipes.first(where: { $0.id == copiedID }) else { return false }
         return copyRecipe(recipe)
+    }
+
+    private func handleClick(on recipe: SavedRecipe) {
+        let modifiers = NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags
+        let click = SidebarRecipeSelection.Click(
+            command: modifiers.contains(.command),
+            shift: modifiers.contains(.shift)
+        )
+        selection.click(recipe.id, click, openID: selectedRecipeID, visibleIDs: filteredRecipes.map(\.id))
+        if click == .plain {
+            onSelectRecipe(recipe)
+        }
+    }
+
+    private func handleDeleteKey(withCommand: Bool) -> Bool {
+        guard !(withCommand && reservesCommandDelete) else {
+            return false
+        }
+        return confirmDeletion(of: selection.deleteKeyTargets(visibleIDs: filteredRecipes.map(\.id)))
+    }
+
+    @discardableResult
+    private func confirmDeletion(of recipeIDs: [UUID]) -> Bool {
+        let targets = recipes.filter { recipeIDs.contains($0.id) }
+        guard !targets.isEmpty else {
+            return false
+        }
+        recipesPendingDeletion = targets
+        isConfirmingDeletion = true
+        return true
     }
 
     private func copyRecipe(_ recipe: SavedRecipe) -> Bool {
@@ -597,6 +638,7 @@ struct FileSystemSection: View {
         let currentIndex = visible.firstIndex { $0.id == selectedRecipeID }
         let baseIndex = currentIndex ?? 0
         let newIndex = min(max(0, baseIndex + offset), visible.count - 1)
+        selection.select(visible[newIndex].id)
 
         if currentIndex == newIndex, currentIndex != nil {
             return
@@ -874,7 +916,7 @@ private struct RecipePageThumbnail: View {
         onSelectRecipe: { _ in },
         onMoveRecipe: { _, _ in },
         onPasteRecipe: { _, _ in },
-        onDeleteRecipe: { _ in },
+        onDeleteRecipes: { _ in },
         onAddMore: {},
         onOpenModelSetup: {}
     )

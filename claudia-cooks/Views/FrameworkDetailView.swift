@@ -277,7 +277,7 @@ struct FrameworkDetailView: View {
                     selectRecipe(copy)
                 }
             },
-            onDeleteRecipe: session.delete,
+            onDeleteRecipes: { session.delete($0) },
             onAddMore: {
                 recipeHover.recipeID = nil
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
@@ -288,6 +288,7 @@ struct FrameworkDetailView: View {
                 mlxSetup.presentModelSetup()
             },
             allowsKeyboardNavigation: !showFrameworkPicker && !mlxSetup.showModelSetupSheet,
+            reservesCommandDelete: viewModel.hasPendingRecipeEdit,
             recipeHover: recipeHover,
             onVisibleRecipesChange: { visibleRecipeIDs = $0 }
         )

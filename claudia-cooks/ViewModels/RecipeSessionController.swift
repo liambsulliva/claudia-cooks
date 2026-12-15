@@ -176,19 +176,28 @@ final class RecipeSessionController {
     // MARK: - Deleting
 
     func delete(_ recipe: SavedRecipe) {
-        libraryStore.delete(recipe: recipe)
-        guard libraryStore.recipe(for: recipe.id) == nil else {
-            return
-        }
-        drop(recipe.id)
+        delete([recipe])
     }
 
-    private func drop(_ recipeID: UUID) {
-        deferredExternalEditIDs.remove(recipeID)
-        let dropped = builders.removeValue(forKey: recipeID)
-        dropped?.discard()
+    func delete(_ recipes: [SavedRecipe]) {
+        var failure: String?
+        // a recipe that finished generating behind the alert can have a new file name by now
+        for recipe in recipes.compactMap({ libraryStore.recipe(for: $0.id) }) {
+            libraryStore.delete(recipe: recipe)
+            failure = libraryStore.errorMessage ?? failure
+        }
+        // a later delete that works clears the message from one that failed
+        libraryStore.errorMessage = failure
+        drop(Set(recipes.map(\.id)).filter { libraryStore.recipe(for: $0) == nil })
+    }
 
-        guard recipeID == activeRecipeID else {
+    private func drop(_ recipeIDs: Set<UUID>) {
+        deferredExternalEditIDs.subtract(recipeIDs)
+        for recipeID in recipeIDs {
+            builders.removeValue(forKey: recipeID)?.discard()
+        }
+
+        guard recipeIDs.contains(activeRecipeID) else {
             return
         }
         if let next = libraryStore.recipes.first {
@@ -245,9 +254,10 @@ final class RecipeSessionController {
     }
 
     func libraryDidChange(from previousRecipes: [SavedRecipe]) {
+        drop(Set(previousRecipes.map(\.id)).filter { builders[$0] != nil && libraryStore.recipe(for: $0) == nil })
+
         for previous in previousRecipes where builders[previous.id] != nil {
             guard let updated = libraryStore.recipe(for: previous.id) else {
-                drop(previous.id)
                 continue
             }
 

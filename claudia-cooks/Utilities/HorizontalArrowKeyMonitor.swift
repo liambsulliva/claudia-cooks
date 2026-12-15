@@ -7,11 +7,13 @@ import AppKit
 import SwiftUI
 import WebKit
 
-/// Handles unmodified arrow keys for the key window, unless a text field is focused.
+/// Handles unmodified arrow keys and the delete keys for the key window, unless a text field is focused.
 struct HorizontalArrowKeyMonitor: NSViewRepresentable {
     var isEnabled: Bool
     var axis: Axis = .horizontal
     var onCommand: ((String) -> Bool)?
+    //* takes whether ⌘ was held, and returns false to leave the key to the rest of the app
+    var onDelete: ((Bool) -> Bool)?
     let onPrevious: () -> Void
     let onNext: () -> Void
 
@@ -30,11 +32,13 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
     init(
         isEnabled: Bool,
         onCommand: ((String) -> Bool)? = nil,
+        onDelete: ((Bool) -> Bool)? = nil,
         onUpArrow: @escaping () -> Void,
         onDownArrow: @escaping () -> Void
     ) {
         self.isEnabled = isEnabled
         self.onCommand = onCommand
+        self.onDelete = onDelete
         self.axis = .vertical
         self.onPrevious = onUpArrow
         self.onNext = onDownArrow
@@ -52,6 +56,7 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
 
     func updateNSView(_ nsView: NSView, context: Context) {
         context.coordinator.onCommand = onCommand
+        context.coordinator.onDelete = onDelete
         context.coordinator.axis = axis
         context.coordinator.onPrevious = onPrevious
         context.coordinator.onNext = onNext
@@ -65,6 +70,7 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
     final class Coordinator {
         var axis: Axis
         var onCommand: ((String) -> Bool)?
+        var onDelete: ((Bool) -> Bool)?
         var onPrevious: () -> Void
         var onNext: () -> Void
         private var monitor: Any?
@@ -95,6 +101,13 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
                    let key = event.charactersIgnoringModifiers,
                    let window = view.window, window === NSApp.keyWindow,
                    !Self.isTextInputFocused(), onCommand(key) {
+                    return nil
+                }
+
+                if let onDelete = self.onDelete, !event.isARepeat,
+                   Self.isDelete(keyCode: event.keyCode, modifiers: event.modifierFlags),
+                   let window = view.window, window === NSApp.keyWindow,
+                   !Self.isTextInputFocused(), onDelete(event.modifierFlags.contains(.command)) {
                     return nil
                 }
 
@@ -129,6 +142,13 @@ struct HorizontalArrowKeyMonitor: NSViewRepresentable {
         private static let rightArrowKeyCode: UInt16 = 124
         private static let downArrowKeyCode: UInt16 = 125
         private static let upArrowKeyCode: UInt16 = 126
+        private static let deleteKeyCode: UInt16 = 51
+        private static let forwardDeleteKeyCode: UInt16 = 117
+
+        static func isDelete(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+            let held = modifiers.intersection([.command, .option, .control, .shift])
+            return (keyCode == deleteKeyCode || keyCode == forwardDeleteKeyCode) && (held.isEmpty || held == .command)
+        }
 
         private static func shouldHandle(_ event: NSEvent, for view: NSView, axis: Axis) -> Bool {
             guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else {
