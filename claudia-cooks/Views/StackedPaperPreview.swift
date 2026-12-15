@@ -132,11 +132,7 @@ struct StackedPaperPreview: View {
     private func paperView(for sheet: PaperSheet, isActive: Bool) -> some View {
         Group {
             if isActive, let promptError {
-                FramedMarkdownPreview(
-                    markdown: RecipeMarkdownRenderer.render(error: promptError),
-                    framework: sheet.framework,
-                    isInteractive: false
-                )
+                FramedPromptErrorPage(error: promptError)
             } else if let markdown = sheet.markdown {
                 FramedMarkdownPreview(
                     markdown: markdown,

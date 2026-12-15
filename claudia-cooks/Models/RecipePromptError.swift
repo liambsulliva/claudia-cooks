@@ -3,8 +3,12 @@ import Foundation
 enum RecipePromptError: LocalizedError {
     case unreadable
 
+    var title: String {
+        "Couldn't read that prompt"
+    }
+
     var errorDescription: String? {
-        "I couldn't understand this request. Try a dish, an ingredient or a change to the recipe."
+        "Try a dish, an ingredient or a change to the recipe."
     }
 
     static func validate(_ prompt: String) throws(RecipePromptError) {
