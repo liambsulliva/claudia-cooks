@@ -7,6 +7,11 @@
 import AppKit
 import SwiftUI
 
+@Observable
+final class RecipeHover {
+    var recipeID: UUID?
+}
+
 struct FileSystemSection: View {
     private static let relativeDateFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
@@ -31,6 +36,7 @@ struct FileSystemSection: View {
     let onAddMore: () -> Void
     let onOpenModelSetup: () -> Void
     var allowsKeyboardNavigation = true
+    var recipeHover = RecipeHover()
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
@@ -38,7 +44,6 @@ struct FileSystemSection: View {
     @State private var searchQuery = ""
     @State private var recipePendingDeletion: SavedRecipe?
     @State private var dropTarget: UUID?
-    @State private var hoveredRecipeID: UUID?
 
     private var filteredRecipes: [SavedRecipe] {
         let terms = searchQuery
@@ -239,7 +244,7 @@ struct FileSystemSection: View {
 
     private func recipeRow(_ recipe: SavedRecipe) -> some View {
         let isSelected = selectedRecipeID == recipe.id
-        let isHovered = hoveredRecipeID == recipe.id
+        let isHovered = recipeHover.recipeID == recipe.id
         let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let thumbShape = RoundedRectangle(cornerRadius: 4, style: .continuous)
 
@@ -295,11 +300,12 @@ struct FileSystemSection: View {
         .contentShape(rowShape)
         .onHover { hovering in
             if hovering {
-                hoveredRecipeID = recipe.id
-            } else if hoveredRecipeID == recipe.id {
-                hoveredRecipeID = nil
+                recipeHover.recipeID = recipe.id
+            } else {
+                clearHover(for: recipe)
             }
         }
+        .onDisappear { clearHover(for: recipe) }
         .onTapGesture {
             NSApp.keyWindow?.makeFirstResponder(nil)
             onSelectRecipe(recipe)
@@ -357,6 +363,12 @@ struct FileSystemSection: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isSelected)
+    }
+
+    private func clearHover(for recipe: SavedRecipe) {
+        if recipeHover.recipeID == recipe.id {
+            recipeHover.recipeID = nil
+        }
     }
 
     private var sidebarFooter: some View {

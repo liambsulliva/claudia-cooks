@@ -14,25 +14,44 @@ struct IngredientGraphData: Equatable {
     let recipeCount: Int
     let maxNodeOccurrences: Int
     let maxEdgeRecipeCount: Int
+    let nodeIDsByRecipe: [UUID: Set<String>]
 
     fileprivate init(
         nodes: [IngredientGraphNode] = [],
         edges: [IngredientGraphEdge] = [],
         recipeCount: Int = 0,
         maxNodeOccurrences: Int = 1,
-        maxEdgeRecipeCount: Int = 1
+        maxEdgeRecipeCount: Int = 1,
+        nodeIDsByRecipe: [UUID: Set<String>] = [:]
     ) {
         self.nodes = nodes
         self.edges = edges
         self.recipeCount = recipeCount
         self.maxNodeOccurrences = maxNodeOccurrences
         self.maxEdgeRecipeCount = maxEdgeRecipeCount
+        self.nodeIDsByRecipe = nodeIDsByRecipe
     }
 
     var visibleCategories: [IngredientCategory] {
         IngredientCategory.allCases.filter { category in
             nodes.contains { $0.category == category }
         }
+    }
+
+    //* returns nil when nothing should be dimmed, and puts a hover ahead of the pin
+    func highlightedNodeIDs(
+        hoveredRecipeID: UUID?,
+        hoveredCategory: IngredientCategory?,
+        pinnedCategory: IngredientCategory?
+    ) -> Set<String>? {
+        if let hoveredRecipeID, let nodeIDs = nodeIDsByRecipe[hoveredRecipeID] {
+            return nodeIDs
+        }
+
+        return [hoveredCategory, pinnedCategory]
+            .compactMap { $0 }
+            .map { category in Set(nodes.filter { $0.category == category }.map(\.id)) }
+            .first { !$0.isEmpty }
     }
 
     var summary: String {
@@ -166,7 +185,7 @@ enum IngredientGraphBuilder {
     private static func graphData(from entries: [IngredientGraphEntry]) -> IngredientGraphData {
         var nodeAccumulators: [String: IngredientNodeAccumulator] = [:]
         var edgeCounts: [IngredientEdgeKey: Int] = [:]
-        var recipeIDsWithIngredients = Set<UUID>()
+        var nodeIDsByRecipe: [UUID: Set<String>] = [:]
 
         for entry in entries {
             let category = entry.catalogCategory ?? .aromatics
@@ -187,7 +206,7 @@ enum IngredientGraphBuilder {
                 continue
             }
 
-            recipeIDsWithIngredients.insert(recipeID)
+            nodeIDsByRecipe[recipeID] = uniqueInRecipe
             let ingredientIDs = uniqueInRecipe.sorted()
 
             for sourceIndex in ingredientIDs.indices {
@@ -238,9 +257,10 @@ enum IngredientGraphBuilder {
         return IngredientGraphData(
             nodes: nodes,
             edges: edges,
-            recipeCount: recipeIDsWithIngredients.count,
+            recipeCount: nodeIDsByRecipe.count,
             maxNodeOccurrences: max(nodes.map(\.occurrenceCount).max() ?? 1, 1),
-            maxEdgeRecipeCount: max(edges.map(\.recipeCount).max() ?? 1, 1)
+            maxEdgeRecipeCount: max(edges.map(\.recipeCount).max() ?? 1, 1),
+            nodeIDsByRecipe: nodeIDsByRecipe
         )
     }
 

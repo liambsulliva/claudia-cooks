@@ -23,6 +23,7 @@ struct FrameworkDetailView: View {
     @State private var dockHeight: CGFloat = 108
     @State private var sidebarManualOpenWidth: CGFloat?
     @State private var showFrameworkPicker = false
+    @State private var recipeHover = RecipeHover()
     @State private var screenMode: FrameworkDetailScreenMode = .editor
     @State private var openVariantMenu: (category: IngredientCategory, option: String)?
     @State private var didConfigureSession = false
@@ -93,6 +94,7 @@ struct FrameworkDetailView: View {
             handleSplitWidthChange(newWidth)
         }
         .onChange(of: columnVisibility) { _, newValue in
+            recipeHover.recipeID = nil
             if isProgrammaticallyUpdatingSidebar {
                 isProgrammaticallyUpdatingSidebar = false
             } else {
@@ -137,7 +139,8 @@ struct FrameworkDetailView: View {
         case .graph:
             IngredientGraphView(
                 recipes: libraryStore.recipes,
-                contentRefreshKey: viewModel.recipeMarkdown
+                contentRefreshKey: viewModel.recipeMarkdown,
+                recipeHover: recipeHover
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -308,6 +311,7 @@ struct FrameworkDetailView: View {
                 handleRecipeDeleted(affectedCurrentRecipe: affectedCurrentRecipe)
             },
             onAddMore: {
+                recipeHover.recipeID = nil
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                     showFrameworkPicker = true
                 }
@@ -315,7 +319,8 @@ struct FrameworkDetailView: View {
             onOpenModelSetup: {
                 viewModel.mlxSetup.presentModelSetup()
             },
-            allowsKeyboardNavigation: !showFrameworkPicker && !viewModel.mlxSetup.showModelSetupSheet
+            allowsKeyboardNavigation: !showFrameworkPicker && !viewModel.mlxSetup.showModelSetupSheet,
+            recipeHover: recipeHover
         )
     }
 

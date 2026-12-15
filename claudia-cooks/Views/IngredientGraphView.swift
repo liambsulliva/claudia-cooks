@@ -9,10 +9,11 @@ import AppKit
 struct IngredientGraphView: View {
     let recipes: [SavedRecipe]
     var contentRefreshKey: String = ""
+    var recipeHover = RecipeHover()
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var graph = IngredientGraphData.empty
-    @State private var highlightedCategory: IngredientCategory?
+    @State private var pinnedCategory: IngredientCategory?
     @State private var hoveredCategory: IngredientCategory?
 
     private var graphRefreshKey: String {
@@ -36,7 +37,11 @@ struct IngredientGraphView: View {
                 } else {
                     InteractiveIngredientGraphCanvas(
                         graph: graph,
-                        highlightedCategory: highlightedCategory
+                        highlightedNodeIDs: graph.highlightedNodeIDs(
+                            hoveredRecipeID: recipeHover.recipeID,
+                            hoveredCategory: hoveredCategory,
+                            pinnedCategory: pinnedCategory
+                        )
                     )
                 }
             }
@@ -57,7 +62,9 @@ struct IngredientGraphView: View {
             await reloadGraph()
         }
         .onChange(of: graph.layoutKey) { _, _ in
-            highlightedCategory = nil
+            let visible = graph.visibleCategories
+            pinnedCategory = pinnedCategory.flatMap { visible.contains($0) ? $0 : nil }
+            hoveredCategory = hoveredCategory.flatMap { visible.contains($0) ? $0 : nil }
         }
     }
 
@@ -97,12 +104,12 @@ struct IngredientGraphView: View {
     }
 
     private func categoryLegendBadge(_ category: IngredientCategory) -> some View {
-        let isSelected = highlightedCategory == category
+        let isSelected = pinnedCategory == category
         let isHovered = hoveredCategory == category
 
         return Button {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                highlightedCategory = isSelected ? nil : category
+                pinnedCategory = isSelected ? nil : category
             }
         } label: {
             Label {
@@ -177,7 +184,7 @@ struct IngredientGraphView: View {
 
 private struct InteractiveIngredientGraphCanvas: View {
     let graph: IngredientGraphData
-    let highlightedCategory: IngredientCategory?
+    let highlightedNodeIDs: Set<String>?
 
     private static let minViewportScale: CGFloat = 0.45
     private static let maxViewportScale: CGFloat = 3.2
@@ -284,7 +291,7 @@ private struct InteractiveIngredientGraphCanvas: View {
     }
 
     private func hoveredNeighborNodeIDs() -> Set<String> {
-        guard highlightedCategory == nil, let focusNodeID = focusNodeID() else {
+        guard highlightedNodeIDs == nil, let focusNodeID = focusNodeID() else {
             return []
         }
 
@@ -301,8 +308,8 @@ private struct InteractiveIngredientGraphCanvas: View {
         for node: IngredientGraphNode,
         hoveredNeighborNodeIDs: Set<String>
     ) -> IngredientGraphNodeHighlight {
-        if let highlightedCategory {
-            return node.category == highlightedCategory ? .normal : .dimmed
+        if let highlightedNodeIDs {
+            return highlightedNodeIDs.contains(node.id) ? .normal : .dimmed
         }
 
         guard let focusNodeID = focusNodeID() else {
@@ -387,10 +394,10 @@ private struct InteractiveIngredientGraphCanvas: View {
             var opacity = min(0.16 + CGFloat(edge.recipeCount) * 0.08, 0.58)
             var strokeColor = Color.secondary
 
-            if let highlightedCategory {
-                let sourceEmphasized = nodeByID[edge.sourceID]?.category == highlightedCategory
-                let targetEmphasized = nodeByID[edge.targetID]?.category == highlightedCategory
-                opacity *= sourceEmphasized && targetEmphasized ? 1 : 0.12
+            if let highlightedNodeIDs {
+                let isEmphasized = highlightedNodeIDs.contains(edge.sourceID)
+                    && highlightedNodeIDs.contains(edge.targetID)
+                opacity *= isEmphasized ? 1 : 0.12
             } else if let focusNodeID = focusNodeID(), let focusedNode = nodeByID[focusNodeID] {
                 let isIncidentToFocusedNode = edge.sourceID == focusNodeID || edge.targetID == focusNodeID
                 if isIncidentToFocusedNode {
