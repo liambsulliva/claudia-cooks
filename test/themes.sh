@@ -72,7 +72,7 @@ precondition(
         background: .system(.windowBackground), surface: .system(.controlBackground),
         inset: .system(.textBackground), raised: .system(.windowBackground),
         sidebarTint: .rgb(red: 0, green: 0, blue: 0, alpha: 0),
-        dock: .rgb(red: 0.98, green: 0.972, blue: 0.955, alpha: 0.97)
+        dock: .rgb(red: 0.955, green: 0.955, blue: 0.955, alpha: 0.97)
     )
 )
 precondition(
