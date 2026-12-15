@@ -120,7 +120,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         let scroll: RecipePageScroll
         if shownDiff != nil, coordinator.lastPendingDiff == nil {
             scroll = .firstChange
-        } else if shownDiff != nil || coordinator.lastPendingDiff != nil || coordinator.lastMarkdown == markdown {
+        } else if shownDiff != nil || coordinator.lastPendingDiff != nil || coordinator.lastMarkdown == markdown
+                    || coordinator.lastRecipeEditReviewUndoRevision != recipeEditReviewUndoRevision {
             scroll = .offset(coordinator.scrollOffset)
         } else {
             scroll = .top

@@ -337,7 +337,8 @@ private struct IngredientCatalogSettingsView: View {
 
 private struct GeneralSettingsView: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
-    @State private var preferredMeasurementSystem = CookingMeasurementPreferenceStore.preferredSystem
+    @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
+    private var preferredMeasurementSystem: CookingMeasurementSystem?
     @State private var preferredGenerationLanguage = RecipeGenerationLanguagePreferenceStore.preferredLanguage
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
     @State private var savedPreferences: [String] = RecipePreferenceCache.cachedPreferenceBullets()
@@ -416,7 +417,7 @@ private struct GeneralSettingsView: View {
             }
 
             Section("Recipe Measurements") {
-                Text("Choose which units Claudia uses when generating ingredient amounts and step measurements.")
+                Text("Choose the units for new recipes and for the recipe open in the editor.")
                     .foregroundStyle(.secondary)
 
                 Picker("Measurement units", selection: $preferredMeasurementSystem) {
@@ -427,9 +428,6 @@ private struct GeneralSettingsView: View {
                     }
                 }
                 .pickerStyle(.radioGroup)
-                .onChange(of: preferredMeasurementSystem) { _, newValue in
-                    CookingMeasurementPreferenceStore.preferredSystem = newValue
-                }
 
                 if let preferredMeasurementSystem {
                     Text(preferredMeasurementSystem.settingsDetail)
