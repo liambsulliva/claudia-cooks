@@ -107,7 +107,6 @@ struct StackedPaperPreview: View {
 
                 if showsActions {
                     HStack(spacing: 8) {
-                        Spacer(minLength: 0)
                         if let servings {
                             ServingsPicker(
                                 servings: servings,
@@ -118,6 +117,7 @@ struct StackedPaperPreview: View {
                             }
                             .disabled(!canScaleServings)
                         }
+                        Spacer(minLength: 0)
                         if let measurementSystem {
                             MeasurementUnitToggle(system: measurementSystem) { system in
                                 onSwitchUnits?(system)
