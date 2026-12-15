@@ -57,15 +57,17 @@ struct MiseEnPlaceDock: View {
                 .disabled(viewModel.isGenerating)
 
                 Button(action: submitPrompt) {
-                    Label(promptButtonTitle, systemImage: promptIcon)
-                        .font(.callout.weight(.semibold))
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 13, weight: .bold))
+                        .frame(width: 24, height: 24)
                 }
                 .buttonStyle(.glassProminent)
                 .tint(framework.accentColor)
-                .buttonBorderShape(.capsule)
+                .buttonBorderShape(.circle)
                 .controlSize(.regular)
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!canSubmitPrompt)
+                .accessibilityLabel(promptButtonTitle)
                 .help("\(promptButtonTitle) (⌘↩)")
             }
 
@@ -213,13 +215,6 @@ struct MiseEnPlaceDock: View {
 
     private var isEditingGeneratedRecipe: Bool {
         viewModel.canEditGeneratedRecipe && !viewModel.hasStaleSelections
-    }
-
-    private var promptIcon: String {
-        if isEditingGeneratedRecipe {
-            return "wand.and.sparkles"
-        }
-        return viewModel.hasStaleSelections ? "arrow.clockwise" : "sparkles"
     }
 
     private var promptButtonTitle: String {
