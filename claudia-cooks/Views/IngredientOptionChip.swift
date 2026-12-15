@@ -72,7 +72,8 @@ struct IngredientOptionChip: View {
 
         return Button(action: handleTap) {
             chipLabel
-                .padding(.horizontal, 9)
+                .padding(.leading, 8)
+                .padding(.trailing, 9)
                 .padding(.vertical, selectionState.variants.isEmpty ? 5 : 6)
                 .frame(
                     maxWidth: .infinity,
@@ -137,6 +138,8 @@ struct IngredientOptionChip: View {
 
     private var chipLabel: some View {
         HStack(alignment: .center, spacing: ChipLabelMetrics.labelSpacing) {
+            IngredientIconView(ingredient: option)
+
             VStack(alignment: .leading, spacing: ChipLabelMetrics.lineSpacing) {
                 Text(option)
                     .font(.caption)
