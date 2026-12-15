@@ -2,10 +2,42 @@
 //  RecipeSelections.swift
 //  claudia-cooks
 //
+//
 
 import Foundation
 
+enum DishFocusState: Equatable, Sendable {
+    case comfortable
+    case busy
+    case atLimit
+
+    var label: String {
+        switch self {
+        case .comfortable: "Dish focus: comfortable"
+        case .busy: "Dish focus: busy"
+        case .atLimit: "Dish focus: at limit"
+        }
+    }
+}
+
+struct ActiveIngredientItem: Identifiable, Hashable, Sendable {
+    let category: IngredientCategory
+    let label: String
+    let rawValue: String
+    let isCustom: Bool
+
+    var id: String {
+        "\(category.rawValue)|\(isCustom ? "custom" : "opt")|\(rawValue.lowercased())"
+    }
+}
+
 struct RecipeSelections: Equatable {
+    static let maxTotalIngredients = 14
+    static let maxCustomItemsPerCategory = 2
+    static let maxCustomItemLength = 36
+    static let maxGenerationPromptLength = 220
+    static let maxEditPromptLength = 180
+
     var selectedOptions: [IngredientCategory: Set<String>] = [:]
     var otherText: [IngredientCategory: String] = [:]
     var customPrompt: String = ""
@@ -14,7 +46,6 @@ struct RecipeSelections: Equatable {
         customPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// True when MLX has chip selections or a submitted recipe prompt to work from.
     var hasGenerationInput: Bool {
         !ingredientMakeup.isEmpty || !normalizedCustomPrompt.isEmpty
     }
@@ -29,15 +60,102 @@ struct RecipeSelections: Equatable {
         }
     }
 
-    func selectedItems(for category: IngredientCategory) -> [String] {
-        var items = Array(selectedOptions[category, default: []]).sorted()
-        let other = normalizedOtherText(for: category)
+    var totalSelectionCount: Int {
+        IngredientCategory.allCases.reduce(0) { partial, category in
+            partial + selectionCount(for: category)
+        }
+    }
 
-        if !other.isEmpty {
-            items.append(other)
+    var isAtTotalCap: Bool {
+        totalSelectionCount >= Self.maxTotalIngredients
+    }
+
+    var dishLoadFraction: Double {
+        min(Double(totalSelectionCount) / Double(Self.maxTotalIngredients), 1.0)
+    }
+
+    var dishFocusState: DishFocusState {
+        if totalSelectionCount >= Self.maxTotalIngredients {
+            return .atLimit
+        }
+        if dishLoadFraction > 0.8 {
+            return .busy
+        }
+        return .comfortable
+    }
+
+    func selectionCount(for category: IngredientCategory) -> Int {
+        selectedItems(for: category).count
+    }
+
+    func isAtCategoryCap(_ category: IngredientCategory) -> Bool {
+        selectionCount(for: category) >= category.maxSelectionCount
+    }
+
+    func canSelectMore(in category: IngredientCategory) -> Bool {
+        !isAtTotalCap && !isAtCategoryCap(category)
+    }
+
+    func canAddCustomItem(in category: IngredientCategory) -> Bool {
+        canSelectMore(in: category) && customItems(for: category).count < Self.maxCustomItemsPerCategory
+    }
+
+    func customItems(for category: IngredientCategory) -> [String] {
+        let raw = otherText[category, default: ""]
+        var seen = Set<String>()
+        var items: [String] = []
+
+        for piece in raw.split(separator: ",") {
+            let cleaned = String(piece)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty else {
+                continue
+            }
+            let capped = String(cleaned.prefix(Self.maxCustomItemLength))
+            let key = capped.lowercased()
+            if seen.insert(key).inserted {
+                items.append(capped)
+            }
         }
 
         return items
+    }
+
+    func selectedItems(for category: IngredientCategory) -> [String] {
+        var items = Array(selectedOptions[category, default: []]).sorted()
+        items.append(contentsOf: customItems(for: category))
+        return items
+    }
+
+    func activeIngredients(for categories: [IngredientCategory]) -> [ActiveIngredientItem] {
+        var result: [ActiveIngredientItem] = []
+
+        for category in categories {
+            let options = Array(selectedOptions[category, default: []]).sorted()
+            for option in options {
+                result.append(
+                    ActiveIngredientItem(
+                        category: category,
+                        label: Self.displayLabel(forOption: option),
+                        rawValue: option,
+                        isCustom: false
+                    )
+                )
+            }
+
+            for custom in customItems(for: category) {
+                result.append(
+                    ActiveIngredientItem(
+                        category: category,
+                        label: custom,
+                        rawValue: custom,
+                        isCustom: true
+                    )
+                )
+            }
+        }
+
+        return result
     }
 
     func promptLines(for categories: [IngredientCategory]) -> [String] {
@@ -62,10 +180,15 @@ struct RecipeSelections: Equatable {
 
         if hasBase || hasVariants {
             options = options.filter { IngredientSelectionLabel.baseOption(from: $0) != option }
-        } else {
-            options.insert(option)
+            storeOptions(options, for: category)
+            return
         }
 
+        guard canSelectMore(in: category) else {
+            return
+        }
+
+        options.insert(option)
         storeOptions(options, for: category)
     }
 
@@ -75,12 +198,64 @@ struct RecipeSelections: Equatable {
 
         if options.contains(key) {
             options.remove(key)
-        } else {
-            options.remove(base)
-            options.insert(key)
+            storeOptions(options, for: category)
+            return
         }
 
+        // swapping a selected base option for its variant keeps total count unchanged
+        let replacesExistingBase = options.contains(base)
+        guard replacesExistingBase || canSelectMore(in: category) else {
+            return
+        }
+
+        options.remove(base)
+        options.insert(key)
         storeOptions(options, for: category)
+    }
+
+    @discardableResult
+    mutating func addCustomItem(_ raw: String, in category: IngredientCategory) -> Bool {
+        let cleaned = raw
+            .replacingOccurrences(of: ",", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else {
+            return false
+        }
+
+        let capped = String(cleaned.prefix(Self.maxCustomItemLength))
+        var existing = customItems(for: category)
+        guard !existing.contains(where: { $0.caseInsensitiveCompare(capped) == .orderedSame }) else {
+            return false
+        }
+        guard canAddCustomItem(in: category) else {
+            return false
+        }
+
+        existing.append(capped)
+        storeCustomItems(existing, for: category)
+        return true
+    }
+
+    mutating func removeCustomItem(_ item: String, in category: IngredientCategory) {
+        let remaining = customItems(for: category).filter {
+            $0.caseInsensitiveCompare(item) != .orderedSame
+        }
+        storeCustomItems(remaining, for: category)
+    }
+
+    mutating func removeActiveIngredient(_ item: ActiveIngredientItem) {
+        if item.isCustom {
+            removeCustomItem(item.rawValue, in: item.category)
+        } else {
+            var options = selectedOptions[item.category, default: []]
+            options.remove(item.rawValue)
+            storeOptions(options, for: item.category)
+        }
+    }
+
+    mutating func clearAllIngredients() {
+        selectedOptions = [:]
+        otherText = [:]
     }
 
     func selectionState(for base: String, in category: IngredientCategory) -> IngredientOptionSelectionState {
@@ -105,7 +280,20 @@ struct RecipeSelections: Equatable {
     }
 
     mutating func setOtherText(_ text: String, for category: IngredientCategory) {
-        otherText[category] = text
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            otherText.removeValue(forKey: category)
+        } else {
+            otherText[category] = text
+        }
+    }
+
+    private mutating func storeCustomItems(_ items: [String], for category: IngredientCategory) {
+        if items.isEmpty {
+            otherText.removeValue(forKey: category)
+        } else {
+            otherText[category] = items.joined(separator: ", ")
+        }
     }
 
     private mutating func storeOptions(_ options: Set<String>, for category: IngredientCategory) {
@@ -116,9 +304,11 @@ struct RecipeSelections: Equatable {
         }
     }
 
-    private func normalizedOtherText(for category: IngredientCategory) -> String {
-        otherText[category, default: ""]
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func displayLabel(forOption option: String) -> String {
+        if let variant = IngredientSelectionLabel.variantLabel(from: option) {
+            return "\(IngredientSelectionLabel.baseOption(from: option)) (\(variant))"
+        }
+        return option
     }
 }
 

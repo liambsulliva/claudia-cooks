@@ -6,12 +6,12 @@
 import SwiftUI
 
 enum FrameworkBuildScreenLayout {
-    static let fileSystemBarHeight: CGFloat = 160
-    /// How far the front paper dips into the file-system bar (keep small).
-    static let paperOverlapIntoBar: CGFloat = 20
+    static let fileSystemBarHeight: CGFloat = 148
+    /// Keep paper flush above the sidebar hairline divider.
+    static let paperOverlapIntoBar: CGFloat = 0
     static let paperStackTopInset: CGFloat = 12
-    /// Space between the window top and the builder panel / paper stack.
-    static let editorContentTopInset: CGFloat = 24
+    /// Space between the window toolbar and the builder panel / paper stack.
+    static let editorContentTopInset: CGFloat = 8
     static let builderPanelContentPadding: CGFloat = 24
     static let builderPanelContentBottomPadding: CGFloat = 48
     static let maxPaperHeightFraction: CGFloat = 0.82

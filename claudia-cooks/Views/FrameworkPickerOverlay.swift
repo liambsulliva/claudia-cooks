@@ -41,6 +41,8 @@ struct FrameworkPickerOverlay: View {
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
+            .keyboardShortcut(.cancelAction)
+            .help("Close (Esc)")
 
             ScrollView {
                 RecipeFrameworksSection(onSelect: onSelect)
@@ -53,13 +55,14 @@ struct FrameworkPickerOverlay: View {
         .frame(maxHeight: maxHeight)
         .fixedSize(horizontal: false, vertical: true)
         .background {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
                 .fill(Color(nsColor: .windowBackgroundColor))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .strokeBorder(.separator.opacity(0.35), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
         }
+        .accessibilityAddTraits(.isModal)
         .transition(.scale(scale: 0.98).combined(with: .opacity))
     }
 }

@@ -332,9 +332,58 @@ private struct GeneralSettingsView: View {
     @State private var preferredMeasurementSystem = CookingMeasurementPreferenceStore.preferredSystem
     @State private var preferredGenerationLanguage = RecipeGenerationLanguagePreferenceStore.preferredLanguage
     @State private var macroCalculationsEnabled = MacroCalculationsPreferenceStore.isEnabled
+    @State private var savedPreferences: [String] = RecipePreferenceCache.cachedPreferenceBullets()
+    @State private var showClearPreferencesConfirm = false
+    @State private var preferenceError: String?
 
     var body: some View {
         Form {
+            Section("Saved Preferences") {
+                Text("Claudia learns up to \(RecipePreferenceCache.maxPromptBullets) cooking notes from your recipe edits and includes them in future generations.")
+                    .foregroundStyle(.secondary)
+
+                if savedPreferences.isEmpty {
+                    Text("No saved preferences yet.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(Array(savedPreferences.enumerated()), id: \.offset) { index, bullet in
+                        HStack(alignment: .top, spacing: 10) {
+                            Text(bullet)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Button(role: .destructive) {
+                                removePreference(at: index)
+                            } label: {
+                                Label("Remove Preference", systemImage: "xmark.circle.fill")
+                                    .labelStyle(.iconOnly)
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.secondary)
+                            .help("Remove this preference note")
+                        }
+                    }
+
+                    HStack {
+                        Text("\(savedPreferences.count) / \(RecipePreferenceCache.maxPromptBullets) cached notes")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+
+                        Spacer()
+
+                        Button("Clear Preferences", role: .destructive) {
+                            showClearPreferencesConfirm = true
+                        }
+                        .controlSize(.small)
+                    }
+                }
+
+                if let preferenceError {
+                    Label(preferenceError, systemImage: "exclamationmark.triangle.fill")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
+            }
+
             Section("Nutrition") {
                 Text("When enabled, Claudia estimates per-serving calories, protein, carbs, and fat after generating the recipe.")
                     .foregroundStyle(.secondary)
@@ -394,6 +443,41 @@ private struct GeneralSettingsView: View {
         }
         .formStyle(.grouped)
         .padding(24)
+        .onAppear {
+            savedPreferences = RecipePreferenceCache.cachedPreferenceBullets()
+        }
+        .confirmationDialog(
+            "Clear Saved Preferences?",
+            isPresented: $showClearPreferencesConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("Clear Preferences", role: .destructive) {
+                clearAllPreferences()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes all saved cooking preference notes from cache.md.")
+        }
+    }
+
+    private func removePreference(at index: Int) {
+        do {
+            try RecipePreferenceCache.removePreferenceBullet(at: index)
+            savedPreferences = RecipePreferenceCache.cachedPreferenceBullets()
+            preferenceError = nil
+        } catch {
+            preferenceError = error.localizedDescription
+        }
+    }
+
+    private func clearAllPreferences() {
+        do {
+            try RecipePreferenceCache.clearPreferences()
+            savedPreferences = []
+            preferenceError = nil
+        } catch {
+            preferenceError = error.localizedDescription
+        }
     }
 }
 

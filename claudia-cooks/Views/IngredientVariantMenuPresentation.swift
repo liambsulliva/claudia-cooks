@@ -70,6 +70,7 @@ private struct IngredientVariantMenuHostFrameKey: PreferenceKey {
 
 struct IngredientVariantMenuHost: ViewModifier {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let selectionState: (String, IngredientCategory) -> IngredientOptionSelectionState
     let onToggleVariant: (String, String, IngredientCategory) -> Void
@@ -113,13 +114,18 @@ struct IngredientVariantMenuHost: ViewModifier {
                                 x: presentation.chipFrame.maxX + IngredientVariantMenuMetrics.gap - hostFrame.minX,
                                 y: presentation.chipFrame.minY - hostFrame.minY
                             )
+                            .transition(
+                                reduceMotion
+                                    ? .opacity
+                                    : .scale(scale: 0.94, anchor: .leading).combined(with: .opacity)
+                            )
                     }
                     .frame(width: hostFrame.width, height: hostFrame.height, alignment: .topLeading)
-                    .transition(.opacity)
+                    .onExitCommand(perform: onDismiss)
                 }
             }
             .zIndex(presentation == nil ? 0 : 1_000)
-            .animation(.spring(response: 0.2, dampingFraction: 0.86), value: presentation)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: presentation)
     }
 
     @ViewBuilder
@@ -127,53 +133,55 @@ struct IngredientVariantMenuHost: ViewModifier {
         if let variants = ingredientCatalog.variants(for: presentation.option) {
             let selection = selectionState(presentation.option, presentation.category)
 
-            GlassEffectContainer(spacing: 8) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(variants, id: \.self) { variant in
-                        Button {
-                            onToggleVariant(presentation.option, variant, presentation.category)
-                            onDismiss()
-                        } label: {
-                            variantRow(
+            let menuShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(variants, id: \.self) { variant in
+                    Button {
+                        onToggleVariant(presentation.option, variant, presentation.category)
+                        onDismiss()
+                    } label: {
+                        variantRow(
+                            variant,
+                            category: presentation.category,
+                            isPointerHighlighted: isPointerHighlighted(
                                 variant,
-                                category: presentation.category,
-                                isPointerHighlighted: isPointerHighlighted(
-                                    variant,
-                                    presentation: presentation
-                                ),
-                                isSelected: selection.isVariantSelected(variant),
-                                usesStrongHighlight: presentation.isHoldSelecting
-                            )
-                            .frame(height: IngredientVariantMenuMetrics.rowHeight)
-                            .onHover { isHovering in
-                                if isHovering {
-                                    hoveredVariant = variant
-                                } else if hoveredVariant == variant {
-                                    hoveredVariant = nil
-                                }
+                                presentation: presentation
+                            ),
+                            isSelected: selection.isVariantSelected(variant),
+                            usesStrongHighlight: presentation.isHoldSelecting
+                        )
+                        .frame(height: IngredientVariantMenuMetrics.rowHeight)
+                        .onHover { isHovering in
+                            if isHovering {
+                                hoveredVariant = variant
+                            } else if hoveredVariant == variant {
+                                hoveredVariant = nil
                             }
                         }
-                        .buttonStyle(.plain)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection.isVariantSelected(variant) ? [.isButton, .isSelected] : .isButton)
                 }
-                .padding(.vertical, IngredientVariantMenuMetrics.verticalPadding)
-                .frame(width: IngredientVariantMenuMetrics.width, alignment: .leading)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(.white.opacity(0.18), lineWidth: 1)
-                }
-                .shadow(color: .black.opacity(0.22), radius: 20, x: 0, y: 12)
-                .background {
-                    GeometryReader { proxy in
-                        Color.clear
-                            .onAppear {
-                                menuFrame = proxy.frame(in: .global)
-                            }
-                            .onChange(of: proxy.frame(in: .global)) { _, frame in
-                                menuFrame = frame
-                            }
-                    }
+            }
+            .padding(.vertical, IngredientVariantMenuMetrics.verticalPadding)
+            .frame(width: IngredientVariantMenuMetrics.width, alignment: .leading)
+            .glassEffect(.regular, in: menuShape)
+            .overlay {
+                menuShape
+                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear {
+                            menuFrame = proxy.frame(in: .global)
+                        }
+                        .onChange(of: proxy.frame(in: .global)) { _, frame in
+                            menuFrame = frame
+                        }
                 }
             }
             .allowsHitTesting(!presentation.isHoldSelecting)
@@ -230,7 +238,7 @@ struct IngredientVariantMenuHost: ViewModifier {
         return HStack(spacing: 8) {
             Text(variant)
                 .font(.caption.weight(isEmphasized ? .semibold : .regular))
-                .foregroundStyle(.black)
+                .foregroundStyle(.primary)
                 .multilineTextAlignment(.leading)
 
             Spacer(minLength: 8)
@@ -240,17 +248,17 @@ struct IngredientVariantMenuHost: ViewModifier {
                     .foregroundStyle(category.accentColor)
             }
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 10)
         .background {
             if isEmphasized {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(
                         category.accentColor.opacity(
-                            isPointerHighlighted && usesStrongHighlight ? 0.28 : 0.22
+                            isPointerHighlighted && usesStrongHighlight ? 0.28 : 0.20
                         )
                     )
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, -4)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
             }
         }
     }

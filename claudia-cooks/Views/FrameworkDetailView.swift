@@ -11,6 +11,7 @@ struct FrameworkDetailView: View {
     let onSelectFramework: (RecipeFramework) -> Void
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var viewModel: RecipeBuilderViewModel
     @State private var session: RecipeSessionController
     @State private var showFrameworkPicker = false
@@ -67,10 +68,7 @@ struct FrameworkDetailView: View {
                 180
             )
 
-            ZStack(alignment: .topTrailing) {
-                Color(nsColor: .windowBackgroundColor)
-                    .ignoresSafeArea()
-
+            ZStack {
                 Group {
                     switch screenMode {
                     case .editor:
@@ -87,14 +85,11 @@ struct FrameworkDetailView: View {
                             contentRefreshKey: viewModel.recipeMarkdown
                         )
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(nsColor: .windowBackgroundColor))
                             .transition(.opacity)
                     }
                 }
                 .disabled(showFrameworkPicker)
-
-                screenModePicker
-                    .padding(.top, 12)
-                    .zIndex(20)
 
                 if showFrameworkPicker {
                     FrameworkPickerOverlay(
@@ -105,10 +100,15 @@ struct FrameworkDetailView: View {
                     .zIndex(30)
                 }
             }
-            .animation(.easeInOut(duration: 0.22), value: useCenterStage)
-            .animation(.easeInOut(duration: 0.2), value: screenMode)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: useCenterStage)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: screenMode)
         }
         .navigationTitle(activeFramework.title)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                screenModePicker
+            }
+        }
         .sheet(isPresented: $viewModel.mlxSetup.showModelSetupSheet) {
             MLXModelSetupSheet(
                 selectedTier: $viewModel.mlxSetup.modelSetupTier,
@@ -144,6 +144,7 @@ struct FrameworkDetailView: View {
                     FrameworkBuildScreenLayout.editorContentTopInset
                         + (useCenterStage ? FrameworkBuildScreenLayout.centerStageTopInset : 0)
                 )
+                .background(Color(nsColor: .windowBackgroundColor))
 
             fileSystemSection
                 .frame(height: FrameworkBuildScreenLayout.fileSystemBarHeight)
@@ -209,6 +210,7 @@ struct FrameworkDetailView: View {
             selectedSheetID: session.activeSheetID,
             isGenerating: session.selectedRecipe == nil && viewModel.isGenerating,
             maxPaperHeight: maxPaperHeight,
+            hasStaleSelections: viewModel.hasStaleSelections,
             pendingDiff: viewModel.pendingRecipeEdit,
             containerWidth: previewPanelWidth,
             onMarkdownChange: { recipeID, markdown in
@@ -227,20 +229,24 @@ struct FrameworkDetailView: View {
             recipeEditReviewUndoRevision: viewModel.recipeEditReviewUndoRevision,
             onAcceptAllPendingChanges: {
                 viewModel.acceptAllPendingRecipeEditChanges()
+            },
+            onRegenerateStale: {
+                viewModel.regenerateFromCurrentSelections()
             }
         )
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var screenModePicker: some View {
-        Picker(selection: $screenMode, label: EmptyView()) {
+        Picker("View Mode", selection: $screenMode) {
             ForEach(FrameworkDetailScreenMode.allCases) { mode in
                 Label(mode.title, systemImage: mode.icon)
                     .tag(mode)
             }
         }
+        .labelsHidden()
         .pickerStyle(.segmented)
-        .frame(width: 270)
+        .frame(width: 210)
     }
 
     private func updateMarkdown(_ markdown: String, for recipeID: UUID) {
@@ -377,7 +383,7 @@ struct FrameworkDetailView: View {
             libraryStore.updateSelections(viewModel.selections, for: editingRecipeID)
         }
 
-        withAnimation(.spring(response: 0.48, dampingFraction: 0.82)) {
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08)) {
             session.selectedRecipe = recipe
         }
 
@@ -480,8 +486,8 @@ private enum FrameworkDetailScreenMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .editor: "Editor View"
-        case .graph: "Graph View"
+        case .editor: "Editor"
+        case .graph: "Graph"
         }
     }
 

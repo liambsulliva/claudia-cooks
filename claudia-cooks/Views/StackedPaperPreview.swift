@@ -17,6 +17,7 @@ struct StackedPaperPreview: View {
     let selectedSheetID: UUID
     let isGenerating: Bool
     let maxPaperHeight: CGFloat
+    var hasStaleSelections: Bool = false
     var pendingDiff: RecipeEditPendingDiff? = nil
     var menuOverlap: CGFloat = FrameworkBuildScreenLayout.paperOverlapIntoBar
     var topInset: CGFloat = FrameworkBuildScreenLayout.paperStackTopInset
@@ -28,7 +29,9 @@ struct StackedPaperPreview: View {
     var recipeEditUndoManager: UndoManager?
     var recipeEditReviewUndoRevision: Int = 0
     var onAcceptAllPendingChanges: (() -> Void)?
+    var onRegenerateStale: (() -> Void)?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasRaisedStack = false
 
     private let trailingPadding: CGFloat = 42
@@ -48,6 +51,7 @@ struct StackedPaperPreview: View {
                 ForEach(Array(orderedSheets.enumerated()), id: \.element.id) { index, sheet in
                     let depthFromTop = orderedSheets.count - index - 1
                     let isActive = sheet.id == selectedSheetID
+                    let isDimmedBackground = !isActive && (isGenerating || pendingDiff?.hasChanges == true)
 
                     paperView(for: sheet, isActive: isActive)
                         .frame(width: layout.width, height: layout.height)
@@ -57,18 +61,22 @@ struct StackedPaperPreview: View {
                             x: xOffset(forDepth: depthFromTop),
                             y: yOffset(forDepth: depthFromTop)
                         )
+                        .opacity(isDimmedBackground ? 0.72 : 1.0)
+                        .saturation(isDimmedBackground ? 0.85 : 1.0)
                         .zIndex(Double(index))
                         .shadow(
-                            color: .black.opacity(sheet.id == selectedSheetID ? 0.22 : 0.12),
-                            radius: sheet.id == selectedSheetID ? 22 : 12,
+                            color: .black.opacity(isActive ? 0.20 : 0.10),
+                            radius: isActive ? 34 : 14,
                             x: 0,
-                            y: sheet.id == selectedSheetID ? 18 : 10
+                            y: isActive ? 16 : 8
                         )
                         .transition(
-                            .asymmetric(
-                                insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.96)),
-                                removal: .opacity.combined(with: .scale(scale: 0.96))
-                            )
+                            reduceMotion
+                                ? .opacity
+                                : .asymmetric(
+                                    insertion: .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.96)),
+                                    removal: .opacity.combined(with: .scale(scale: 0.96))
+                                )
                         )
                 }
 
@@ -83,7 +91,13 @@ struct StackedPaperPreview: View {
                 if pendingDiff?.hasChanges == true {
                     acceptAllChangesButton
                         .frame(width: layout.width, height: layout.height, alignment: .topLeading)
-                        .offset(y: -42)
+                        .offset(y: -40)
+                        .zIndex(Double(orderedSheets.count) + 2)
+                } else if hasStaleSelections, !isGenerating {
+                    staleSelectionsPill
+                        .frame(width: layout.width, height: layout.height, alignment: .topLeading)
+                        .offset(y: -40)
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         .zIndex(Double(orderedSheets.count) + 2)
                 }
             }
@@ -91,15 +105,20 @@ struct StackedPaperPreview: View {
             .padding(.top, topInset)
             .padding(.bottom, menuOverlap)
             .padding(.trailing, trailingPadding)
-            .padding(.bottom, hasRaisedStack ? 0 : -140)
+            .padding(.bottom, hasRaisedStack || reduceMotion ? 0 : -110)
             .animation(nil, value: layout.width)
             .animation(nil, value: layout.height)
-            .animation(.spring(response: 0.58, dampingFraction: 0.82), value: stackAnimationKey)
-            .animation(.spring(response: 0.72, dampingFraction: 0.78), value: hasRaisedStack)
+            .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08), value: stackAnimationKey)
+            .animation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08), value: hasRaisedStack)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: hasStaleSelections)
             .onAppear {
-                hasRaisedStack = false
-                withAnimation(.spring(response: 0.72, dampingFraction: 0.78).delay(0.08)) {
+                if reduceMotion {
                     hasRaisedStack = true
+                } else {
+                    hasRaisedStack = false
+                    withAnimation(.spring(duration: 0.24, bounce: 0.08).delay(0.04)) {
+                        hasRaisedStack = true
+                    }
                 }
             }
         }
@@ -155,8 +174,8 @@ struct StackedPaperPreview: View {
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(
-                    sheet.framework.accentColor.opacity(isActive ? 0.5 : 0.18),
-                    lineWidth: isActive ? 1.25 : 1
+                    Color.black.opacity(isActive ? 0.14 : 0.08),
+                    lineWidth: 0.5
                 )
                 .allowsHitTesting(false)
         }
@@ -164,7 +183,7 @@ struct StackedPaperPreview: View {
             if isActive {
                 Circle()
                     .fill(sheet.framework.accentColor)
-                    .frame(width: 9, height: 9)
+                    .frame(width: 8, height: 8)
                     .padding(18)
                     .transition(.scale.combined(with: .opacity))
                     .allowsHitTesting(false)
@@ -179,12 +198,37 @@ struct StackedPaperPreview: View {
         Label("Updating recipe", systemImage: "sparkles")
             .font(.caption.weight(.semibold))
             .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(.regularMaterial, in: Capsule())
+            .padding(.vertical, 6)
+            .glassEffect(.regular, in: Capsule())
             .overlay {
                 Capsule()
-                    .strokeBorder(.separator.opacity(0.35), lineWidth: 1)
+                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                    .allowsHitTesting(false)
             }
+    }
+
+    private var staleSelectionsPill: some View {
+        HStack(spacing: 8) {
+            Label("Selections changed", systemImage: "circle.badge.exclamationmark")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            Button("Regenerate") {
+                onRegenerateStale?()
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.mini)
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 5)
+        .padding(.vertical, 4)
+        .glassEffect(.regular, in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
     }
 
     private var acceptAllChangesButton: some View {

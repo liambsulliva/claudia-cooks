@@ -2,21 +2,26 @@
 //  IngredientOptionChip.swift
 //  claudia-cooks
 //
+//
 
 import SwiftUI
 
 struct IngredientOptionChip: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let option: String
     let category: IngredientCategory
     let selectionState: IngredientOptionSelectionState
+    var isDimmedAtCap: Bool = false
+    var capHelpText: String? = nil
     @Binding var isMenuPresented: Bool
     let onToggle: () -> Void
     let onToggleVariant: (String) -> Void
 
     @State private var suppressNextTap = false
     @State private var isHoldSelecting = false
+    @State private var isHovered = false
     @State private var dragGlobalLocation: CGPoint?
     @State private var chipGlobalFrame: CGRect = .zero
 
@@ -26,6 +31,10 @@ struct IngredientOptionChip: View {
 
     private var isActive: Bool {
         selectionState.isBaseSelected || !selectionState.variants.isEmpty
+    }
+
+    private var isDisabledByCap: Bool {
+        isDimmedAtCap && !isActive
     }
 
     private var menuPresentation: IngredientVariantMenuPresentation? {
@@ -58,28 +67,71 @@ struct IngredientOptionChip: View {
             .ingredientVariantMenuPresentation(menuPresentation)
     }
 
-    @ViewBuilder
     private var chipButton: some View {
-        let label = chipLabel
+        let shape = RoundedRectangle(cornerRadius: ChipLabelMetrics.cornerRadius, style: .continuous)
 
-        Group {
-            if isActive {
-                Button(action: handleTap) {
-                    label
+        return Button(action: handleTap) {
+            chipLabel
+                .padding(.horizontal, 9)
+                .padding(.vertical, selectionState.variants.isEmpty ? 5 : 6)
+                .frame(
+                    maxWidth: .infinity,
+                    minHeight: selectionState.variants.isEmpty
+                        ? ChipLabelMetrics.singleLineHeight
+                        : ChipLabelMetrics.variantHeight,
+                    maxHeight: .infinity,
+                    alignment: .leading
+                )
+                .background(chipFill, in: shape)
+                .overlay {
+                    shape.strokeBorder(
+                        isActive ? category.accentColor : chipBorderColor,
+                        lineWidth: isActive ? 1.5 : 0.5
+                    )
                 }
-                .buttonStyle(.glassProminent)
-                .tint(category.accentColor)
-            } else {
-                Button(action: handleTap) {
-                    label
-                }
-                .buttonStyle(.glass)
-            }
         }
-        .buttonBorderShape(.roundedRectangle(radius: 10))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .buttonStyle(ChipPressButtonStyle(reduceMotion: reduceMotion))
+        .contentShape(shape)
+        .opacity(isDisabledByCap ? 0.42 : 1.0)
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .help(chipHelpText)
+        .accessibilityLabel(option)
+        .accessibilityValue(selectionState.variants.joined(separator: ", "))
+        .accessibilityHint(variants != nil ? "Right-click or press and hold to choose a type." : "")
+        .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .simultaneousGesture(variantHoldGesture)
         .gesture(RightClickGesture(onRightClick: presentVariantMenuFromRightClick))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isActive)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isDisabledByCap)
+    }
+
+    private var chipFill: Color {
+        if isActive {
+            return category.accentColor.opacity(0.18)
+        }
+        if isHovered && !isDisabledByCap {
+            return Color.primary.opacity(0.08)
+        }
+        return Color.primary.opacity(0.04)
+    }
+
+    private var chipBorderColor: Color {
+        if isHovered && !isDisabledByCap {
+            return Color.primary.opacity(0.20)
+        }
+        return Color.primary.opacity(0.11)
+    }
+
+    private var chipHelpText: String {
+        if isDisabledByCap, let capHelpText {
+            return capHelpText
+        }
+        if variants != nil {
+            return "Click to select. Right-click or press and hold for types."
+        }
+        return ""
     }
 
     private var chipLabel: some View {
@@ -88,16 +140,17 @@ struct IngredientOptionChip: View {
                 Text(option)
                     .font(.caption)
                     .fontWeight(isActive ? .semibold : .regular)
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !selectionState.variants.isEmpty {
                     Text(selectionState.variants.joined(separator: ", "))
-                        .font(.system(size: ChipLabelMetrics.variantFontSize))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+                        .font(.system(size: ChipLabelMetrics.variantFontSize, weight: .medium))
+                        .foregroundStyle(isActive ? category.accentColor : .secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -105,20 +158,18 @@ struct IngredientOptionChip: View {
 
             if variants != nil {
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(isActive ? category.accentColor.opacity(0.9) : .secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(minHeight: ChipLabelMetrics.minContentHeight, alignment: .center)
-        .frame(maxHeight: .infinity, alignment: .center)
     }
 
     private var variantHoldGesture: some Gesture {
-        LongPressGesture(minimumDuration: 0.38)
+        LongPressGesture(minimumDuration: 0.36)
             .sequenced(before: DragGesture(minimumDistance: 0, coordinateSpace: .global))
             .onChanged { value in
-                guard variants != nil else {
+                guard variants != nil, !isDisabledByCap else {
                     return
                 }
 
@@ -132,7 +183,7 @@ struct IngredientOptionChip: View {
                 }
             }
             .onEnded { value in
-                guard variants != nil else {
+                guard variants != nil, !isDisabledByCap else {
                     return
                 }
 
@@ -161,7 +212,7 @@ struct IngredientOptionChip: View {
     }
 
     private func presentVariantMenuFromRightClick() {
-        guard variants != nil else {
+        guard variants != nil, !isDisabledByCap else {
             return
         }
 
@@ -178,6 +229,10 @@ struct IngredientOptionChip: View {
 
         if isMenuPresented {
             isMenuPresented = false
+            return
+        }
+
+        if isDisabledByCap {
             return
         }
 
@@ -227,9 +282,21 @@ struct IngredientOptionChip: View {
     }
 }
 
+private struct ChipPressButtonStyle: ButtonStyle {
+    let reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1.0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
 private enum ChipLabelMetrics {
-    static let lineSpacing: CGFloat = 2
+    static let cornerRadius: CGFloat = 8
+    static let lineSpacing: CGFloat = 1.5
     static let labelSpacing: CGFloat = 4
-    static let variantFontSize: CGFloat = 9
-    static let minContentHeight: CGFloat = 28
+    static let variantFontSize: CGFloat = 10
+    static let singleLineHeight: CGFloat = 30
+    static let variantHeight: CGFloat = 40
 }

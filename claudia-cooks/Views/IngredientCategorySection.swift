@@ -2,120 +2,291 @@
 //  IngredientCategorySection.swift
 //  claudia-cooks
 //
+//
 
 import SwiftUI
 
 struct IngredientCategorySection: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let category: IngredientCategory
     @Binding var openVariantMenu: (category: IngredientCategory, option: String)?
     let selectionState: (String) -> IngredientOptionSelectionState
-    @Binding var otherText: String
+    let selectionCount: Int
+    let isAtCategoryCap: Bool
+    let isAtTotalCap: Bool
+    let customItems: [String]
+    let canAddCustomItem: Bool
     let onToggle: (String) -> Void
     let onToggleVariant: (String, String) -> Void
+    let onAddCustomItem: (String) -> Bool
+    let onRemoveCustomItem: (String) -> Void
+
+    @State private var isAddingCustom = false
+    @State private var customDraft = ""
+    @FocusState private var isCustomFieldFocused: Bool
 
     private let columns = [
-        GridItem(.adaptive(minimum: 96), spacing: 8)
+        GridItem(.adaptive(minimum: 96), spacing: 7)
     ]
 
+    private var isDimmedAtCap: Bool {
+        isAtCategoryCap || isAtTotalCap
+    }
+
+    private var capHelpText: String? {
+        if isAtTotalCap {
+            return "Dish limit reached (\(RecipeSelections.maxTotalIngredients) ingredients)."
+        }
+        if isAtCategoryCap {
+            return "\(category.title) limit reached (\(category.maxSelectionCount))."
+        }
+        return nil
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                Image(systemName: category.icon)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(category.accentColor)
+        VStack(alignment: .leading, spacing: 11) {
+            header
 
-                Text(category.title)
-                    .font(.headline)
-                    .foregroundStyle(category.accentColor)
-            }
+            VStack(alignment: .leading, spacing: 11) {
+                ForEach(ingredientCatalog.optionGroups(for: category), id: \.subgroup) { group in
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(group.subgroup)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
 
-            GlassEffectContainer(spacing: 8) {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(ingredientCatalog.optionGroups(for: category), id: \.subgroup) { group in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(group.subgroup)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(category.accentColor.opacity(0.85))
-
-                            LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
-                                ForEach(group.options, id: \.self) { option in
-                                    IngredientOptionChip(
-                                        option: option,
-                                        category: category,
-                                        selectionState: selectionState(option),
-                                        isMenuPresented: Binding(
-                                            get: {
-                                                openVariantMenu?.category == category
-                                                    && openVariantMenu?.option == option
-                                            },
-                                            set: { isPresented in
-                                                if isPresented {
-                                                    openVariantMenu = (category, option)
-                                                } else if openVariantMenu?.category == category,
-                                                          openVariantMenu?.option == option {
-                                                    openVariantMenu = nil
-                                                }
+                        LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                            ForEach(group.options, id: \.self) { option in
+                                IngredientOptionChip(
+                                    option: option,
+                                    category: category,
+                                    selectionState: selectionState(option),
+                                    isDimmedAtCap: isDimmedAtCap,
+                                    capHelpText: capHelpText,
+                                    isMenuPresented: Binding(
+                                        get: {
+                                            openVariantMenu?.category == category
+                                                && openVariantMenu?.option == option
+                                        },
+                                        set: { isPresented in
+                                            if isPresented {
+                                                openVariantMenu = (category, option)
+                                            } else if openVariantMenu?.category == category,
+                                                      openVariantMenu?.option == option {
+                                                openVariantMenu = nil
                                             }
-                                        ),
-                                        onToggle: { onToggle(option) },
-                                        onToggleVariant: { variant in
-                                            onToggleVariant(option, variant)
                                         }
-                                    )
-                                }
+                                    ),
+                                    onToggle: { onToggle(option) },
+                                    onToggleVariant: { variant in
+                                        onToggleVariant(option, variant)
+                                    }
+                                )
                             }
                         }
                     }
                 }
             }
 
-            TextField("Other \(category.title.lowercased())", text: $otherText)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            customIngredientRow
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(
+            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+            ZStack {
+                shape.fill(Color(nsColor: .controlBackgroundColor).opacity(0.45))
+                shape.fill(
                     LinearGradient(
                         colors: [
-                            category.accentColor.opacity(0.22),
-                            category.accentColor.opacity(0.10)
+                            category.accentColor.opacity(0.05),
+                            category.accentColor.opacity(0.02)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
+            }
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(category.accentColor.opacity(0.32), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+        }
+        .onChange(of: customDraft) { _, newValue in
+            if newValue.count > RecipeSelections.maxCustomItemLength {
+                customDraft = String(newValue.prefix(RecipeSelections.maxCustomItemLength))
+            }
+        }
+        .onChange(of: isCustomFieldFocused) { _, focused in
+            if !focused, isAddingCustom {
+                commitOrDismissCustomInput()
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 7) {
+            Image(systemName: category.icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(category.accentColor)
+
+            Text(category.title)
+                .font(.headline)
+                .foregroundStyle(.primary)
+
+            Spacer(minLength: 8)
+
+            if selectionCount > 0 {
+                Text("\(selectionCount) / \(category.maxSelectionCount)")
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(isAtCategoryCap ? Color.red.opacity(0.9) : .secondary)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        isAtCategoryCap
+                            ? Color.red.opacity(0.14)
+                            : Color.primary.opacity(0.07),
+                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    )
+                    .accessibilityLabel("\(selectionCount) of \(category.maxSelectionCount) selected")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var customIngredientRow: some View {
+        if !customItems.isEmpty || isAddingCustom || canAddCustomItem {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                ForEach(customItems, id: \.self) { item in
+                    customItemChip(item)
+                }
+
+                if isAddingCustom {
+                    customDraftField
+                } else if canAddCustomItem {
+                    addCustomButton
+                }
+            }
+        }
+    }
+
+    private func customItemChip(_ item: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        return HStack(spacing: 4) {
+            Text(item)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+
+            Spacer(minLength: 2)
+
+            Button {
+                onRemoveCustomItem(item)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(item)")
+        }
+        .padding(.leading, 9)
+        .padding(.trailing, 5)
+        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+        .background(category.accentColor.opacity(0.18), in: shape)
+        .overlay {
+            shape.strokeBorder(category.accentColor, lineWidth: 1.5)
+        }
+    }
+
+    private var addCustomButton: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        return Button {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                isAddingCustom = true
+            }
+            isCustomFieldFocused = true
+        } label: {
+            Label("Custom", systemImage: "plus")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, minHeight: 30)
+                .overlay {
+                    shape.strokeBorder(
+                        Color.primary.opacity(0.20),
+                        style: StrokeStyle(lineWidth: 0.75, dash: [4, 3])
+                    )
+                }
+        }
+        .buttonStyle(.plain)
+        .contentShape(shape)
+        .help("Add a custom \(category.title.lowercased()) ingredient (up to \(RecipeSelections.maxCustomItemLength) characters).")
+    }
+
+    private var customDraftField: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        return TextField("Add \(category.title.lowercased())", text: $customDraft)
+            .textFieldStyle(.plain)
+            .font(.caption)
+            .focused($isCustomFieldFocused)
+            .onSubmit {
+                commitOrDismissCustomInput()
+            }
+            .onExitCommand {
+                cancelCustomInput()
+            }
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 30)
+            .background(Color(nsColor: .textBackgroundColor).opacity(0.75), in: shape)
+            .overlay {
+                shape.strokeBorder(category.accentColor, lineWidth: 1.5)
+            }
+    }
+
+    private func commitOrDismissCustomInput() {
+        let trimmed = customDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            _ = onAddCustomItem(trimmed)
+        }
+        cancelCustomInput()
+    }
+
+    private func cancelCustomInput() {
+        customDraft = ""
+        isCustomFieldFocused = false
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+            isAddingCustom = false
         }
     }
 }
 
 #Preview {
-    @Previewable @State var otherText = ""
     @Previewable @State var selections = RecipeSelections()
-
     @Previewable @State var openVariantMenu: (category: IngredientCategory, option: String)?
 
     IngredientCategorySection(
         category: .protein,
         openVariantMenu: $openVariantMenu,
         selectionState: { selections.selectionState(for: $0, in: .protein) },
-        otherText: $otherText,
+        selectionCount: selections.selectionCount(for: .protein),
+        isAtCategoryCap: selections.isAtCategoryCap(.protein),
+        isAtTotalCap: selections.isAtTotalCap,
+        customItems: selections.customItems(for: .protein),
+        canAddCustomItem: selections.canAddCustomItem(in: .protein),
         onToggle: { selections.toggle($0, in: .protein) },
         onToggleVariant: { base, variant in
             selections.toggle(base: base, variant: variant, in: .protein)
-        }
+        },
+        onAddCustomItem: { selections.addCustomItem($0, in: .protein) },
+        onRemoveCustomItem: { selections.removeCustomItem($0, in: .protein) }
     )
     .padding()
-    .frame(width: 260)
+    .frame(width: 280)
     .environment(IngredientCatalogStore())
 }

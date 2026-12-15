@@ -253,11 +253,12 @@ struct EqualSizeBentoLayout: Layout {
 
 struct IngredientBentoGrid: View {
     let categories: [IngredientCategory]
-    let selectedOptions: (IngredientCategory) -> Set<String>
-    let otherText: (IngredientCategory) -> Binding<String>
+    let selections: RecipeSelections
     @Binding var openVariantMenu: (category: IngredientCategory, option: String)?
     let onToggle: (String, IngredientCategory) -> Void
     let onToggleVariant: (String, String, IngredientCategory) -> Void
+    let onAddCustomItem: (String, IngredientCategory) -> Bool
+    let onRemoveCustomItem: (String, IngredientCategory) -> Void
 
     private var layoutRows: [BentoRow] {
         categories.bentoLayout
@@ -280,32 +281,23 @@ struct IngredientBentoGrid: View {
             category: cell.category,
             openVariantMenu: $openVariantMenu,
             selectionState: { option in
-                selectionState(for: option, in: cell.category)
+                selections.selectionState(for: option, in: cell.category)
             },
-            otherText: otherText(cell.category),
+            selectionCount: selections.selectionCount(for: cell.category),
+            isAtCategoryCap: selections.isAtCategoryCap(cell.category),
+            isAtTotalCap: selections.isAtTotalCap,
+            customItems: selections.customItems(for: cell.category),
+            canAddCustomItem: selections.canAddCustomItem(in: cell.category),
             onToggle: { onToggle($0, cell.category) },
             onToggleVariant: { base, variant in
                 onToggleVariant(base, variant, cell.category)
+            },
+            onAddCustomItem: { text in
+                onAddCustomItem(text, cell.category)
+            },
+            onRemoveCustomItem: { item in
+                onRemoveCustomItem(item, cell.category)
             }
-        )
-    }
-
-    private func selectionState(
-        for option: String,
-        in category: IngredientCategory
-    ) -> IngredientOptionSelectionState {
-        let options = selectedOptions(category)
-        let variants = options.compactMap { selection -> String? in
-            guard IngredientSelectionLabel.baseOption(from: selection) == option else {
-                return nil
-            }
-            return IngredientSelectionLabel.variantLabel(from: selection)
-        }
-        .sorted()
-
-        return IngredientOptionSelectionState(
-            isBaseSelected: options.contains(option),
-            variants: variants
         )
     }
 }
@@ -316,21 +308,19 @@ struct IngredientBentoGrid: View {
 
     IngredientBentoGrid(
         categories: RecipeFramework.bowls.applicableCategories,
-        selectedOptions: { category in
-            selections.selectedOptions[category, default: []]
-        },
-        otherText: { category in
-            Binding(
-                get: { selections.otherText[category, default: ""] },
-                set: { selections.setOtherText($0, for: category) }
-            )
-        },
+        selections: selections,
         openVariantMenu: $openVariantMenu,
         onToggle: { option, category in
             selections.toggle(option, in: category)
         },
         onToggleVariant: { base, variant, category in
             selections.toggle(base: base, variant: variant, in: category)
+        },
+        onAddCustomItem: { text, category in
+            selections.addCustomItem(text, in: category)
+        },
+        onRemoveCustomItem: { item, category in
+            selections.removeCustomItem(item, in: category)
         }
     )
     .padding()

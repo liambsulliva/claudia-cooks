@@ -2,11 +2,18 @@
 //  FileSystemSection.swift
 //  claudia-cooks
 //
+//
 
 import AppKit
 import SwiftUI
 
 struct FileSystemSection: View {
+    private static let relativeDateFormatter: RelativeDateTimeFormatter = {
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .abbreviated
+        return formatter
+    }()
+
     let recipes: [SavedRecipe]
     let selectedRecipeID: UUID?
     let recipeMarkdown: (SavedRecipe) -> String?
@@ -18,10 +25,12 @@ struct FileSystemSection: View {
     let onAddMore: () -> Void
     var allowsKeyboardNavigation = true
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var recipePendingDeletion: SavedRecipe?
+    @State private var hoveredRecipeID: UUID?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             header
 
             if recipes.isEmpty {
@@ -29,14 +38,14 @@ struct FileSystemSection: View {
             } else {
                 ScrollViewReader { scrollProxy in
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 12) {
+                        HStack(spacing: 10) {
                             ForEach(recipes) { recipe in
                                 recipeCard(recipe)
                                     .id(recipe.id)
                             }
                         }
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 4)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 2)
                     }
                     .contentMargins(.horizontal, 0, for: .scrollContent)
                     .onChange(of: selectedRecipeID) { _, recipeID in
@@ -44,7 +53,7 @@ struct FileSystemSection: View {
                             return
                         }
 
-                        withAnimation(.easeInOut(duration: 0.22)) {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
                             scrollProxy.scrollTo(recipeID, anchor: .center)
                         }
                     }
@@ -58,26 +67,16 @@ struct FileSystemSection: View {
                 onRightArrow: { navigateSelection(by: 1) }
             )
         }
-        .padding(.vertical, 16)
+        .padding(.vertical, 12)
         .background {
-            ZStack(alignment: .top) {
-                Rectangle()
-                    .fill(.regularMaterial)
-                    .frame(height: 28)
-                    .offset(y: -28)
-
-                Rectangle()
-                    .fill(.regularMaterial)
-            }
+            SidebarVibrancyBackground()
+                .ignoresSafeArea(edges: .bottom)
         }
         .overlay(alignment: .top) {
-            LinearGradient(
-                colors: [.black.opacity(0.1), .clear],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .frame(height: 18)
-            .allowsHitTesting(false)
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(height: 0.5)
+                .allowsHitTesting(false)
         }
         .alert(
             "Delete Recipe?",
@@ -108,74 +107,81 @@ struct FileSystemSection: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             Label("Cabinet", systemImage: "folder.fill")
-                .font(.headline)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
 
             Spacer()
 
             Button {
                 onAddMore()
             } label: {
-                Label("Add more", systemImage: "plus")
+                Label("New Recipe", systemImage: "plus")
+                    .font(.callout.weight(.medium))
             }
             .buttonStyle(.glassProminent)
             .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .help("Start a new recipe framework")
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 20)
     }
 
     private var emptyState: some View {
-        HStack(spacing: 12) {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+        return HStack(spacing: 12) {
             Image(systemName: "doc.richtext")
-                .font(.title2)
+                .font(.title3)
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Recipes you generate will appear here.")
                     .font(.subheadline.weight(.semibold))
 
-                Text("Use Add more to start another framework when you are ready.")
+                Text("Use New Recipe to start another framework when you are ready.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Spacer()
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.opacity(0.55), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Color.primary.opacity(0.05), in: shape)
         .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(.separator.opacity(0.3), lineWidth: 1)
+            shape.strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 20)
     }
 
     private func recipeCard(_ recipe: SavedRecipe) -> some View {
         let isSelected = selectedRecipeID == recipe.id
-        let cardShape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let isHovered = hoveredRecipeID == recipe.id
+        let cardShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let thumbShape = RoundedRectangle(cornerRadius: 6, style: .continuous)
 
-        return HStack(spacing: 12) {
+        return HStack(spacing: 10) {
             MarkdownThumbnailView(
                 markdown: recipeMarkdown(recipe),
                 framework: recipe.framework,
                 isBlank: isBlank(recipe)
             )
-            .frame(width: 56, height: 74)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .frame(width: 54, height: 72)
+            .clipShape(thumbShape)
             .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(.separator.opacity(0.35), lineWidth: 1)
+                thumbShape.strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 5) {
                     Image(systemName: recipe.framework.icon)
+                        .font(.caption2.weight(.semibold))
                         .foregroundStyle(recipe.framework.accentColor)
 
                     Text(recipe.framework.title)
-                        .font(.caption.weight(.semibold))
+                        .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
 
@@ -185,26 +191,36 @@ struct FileSystemSection: View {
                     .foregroundStyle(.primary)
 
                 Text(relativeDate(for: recipe.createdAt))
-                    .font(.caption)
+                    .font(.caption2)
                     .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: 0)
         }
-        .padding(10)
-        .frame(width: 230, height: 96, alignment: .leading)
-        .glassEffect(
-            .regular.tint(recipe.framework.accentColor.opacity(isSelected ? 0.28 : 0.12)).interactive(),
-            in: cardShape
-        )
+        .padding(9)
+        .frame(width: 226, height: 92, alignment: .leading)
+        .background(cardFill(for: recipe, isSelected: isSelected, isHovered: isHovered), in: cardShape)
         .overlay {
             cardShape
-                .strokeBorder(recipe.framework.accentColor.opacity(isSelected ? 0.55 : 0.18), lineWidth: 1)
+                .strokeBorder(
+                    isSelected ? recipe.framework.accentColor : Color.primary.opacity(isHovered ? 0.18 : 0.10),
+                    lineWidth: isSelected ? 1.5 : 0.5
+                )
         }
         .contentShape(cardShape)
+        .onHover { hovering in
+            if hovering {
+                hoveredRecipeID = recipe.id
+            } else if hoveredRecipeID == recipe.id {
+                hoveredRecipeID = nil
+            }
+        }
         .onTapGesture {
             onSelectRecipe(recipe)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(recipe.title), \(recipe.framework.title)")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .recipeFileDragSource(fileURL: fileURL(recipe), isEnabled: !isBlank(recipe))
         .contextMenu {
             Button {
@@ -219,6 +235,17 @@ struct FileSystemSection: View {
                 Label("Delete…", systemImage: "trash")
             }
         }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isSelected)
+    }
+
+    private func cardFill(for recipe: SavedRecipe, isSelected: Bool, isHovered: Bool) -> Color {
+        if isSelected {
+            return recipe.framework.accentColor.opacity(0.16)
+        }
+        if isHovered {
+            return Color.primary.opacity(0.08)
+        }
+        return Color.primary.opacity(0.045)
     }
 
     private func navigateSelection(by offset: Int) {
@@ -243,9 +270,24 @@ struct FileSystemSection: View {
     }
 
     private func relativeDate(for date: Date) -> String {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter.localizedString(for: date, relativeTo: Date())
+        Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+//* matches native macOS sidebar vibrancy with behind-window frosted glass
+private struct SidebarVibrancyBackground: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = .sidebar
+        nsView.blendingMode = .behindWindow
+        nsView.state = .followsWindowActiveState
     }
 }
 

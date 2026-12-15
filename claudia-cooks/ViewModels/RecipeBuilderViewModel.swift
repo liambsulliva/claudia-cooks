@@ -27,6 +27,16 @@ final class RecipeBuilderViewModel {
         pendingRecipeEdit?.hasChanges == true
     }
 
+    var hasStaleSelections: Bool {
+        guard currentRecipe?.hasMinimumRecipeContent == true,
+              !isGenerating,
+              let lastGeneratedMakeup else {
+            return false
+        }
+
+        return selections.ingredientMakeup != lastGeneratedMakeup
+    }
+
     @ObservationIgnored var onRecipeGenerated: ((GeneratedRecipe, String) -> Void)?
     @ObservationIgnored var onRecipeMarkdownChanged: ((String) -> Void)?
     @ObservationIgnored var onRecipeDocumentCleared: (() -> Void)?
@@ -129,6 +139,43 @@ final class RecipeBuilderViewModel {
         scheduleGenerationIfMakeupChanged(debounced: true)
     }
 
+    @discardableResult
+    func addCustomIngredient(_ text: String, in category: IngredientCategory) -> Bool {
+        guard selections.addCustomItem(text, in: category) else {
+            return false
+        }
+
+        persistSelectionsAndRefreshPreview()
+        scheduleGenerationIfMakeupChanged()
+        return true
+    }
+
+    func removeCustomIngredient(_ item: String, in category: IngredientCategory) {
+        selections.removeCustomItem(item, in: category)
+        persistSelectionsAndRefreshPreview()
+        scheduleGenerationIfMakeupChanged()
+    }
+
+    func removeActiveIngredient(_ item: ActiveIngredientItem) {
+        selections.removeActiveIngredient(item)
+        persistSelectionsAndRefreshPreview()
+        scheduleGenerationIfMakeupChanged()
+    }
+
+    func clearAllIngredients() {
+        selections.clearAllIngredients()
+        persistSelectionsAndRefreshPreview()
+    }
+
+    func regenerateFromCurrentSelections() {
+        guard !isGenerating, selections.hasGenerationInput else {
+            return
+        }
+
+        pendingRecipeEdit = nil
+        scheduleGeneration(force: true)
+    }
+
     func loadRecipeState(
         selections newSelections: RecipeSelections,
         hadPersistedGeneratedRecipe: Bool
@@ -155,27 +202,28 @@ final class RecipeBuilderViewModel {
     }
 
     func submitRecipePrompt(_ prompt: String) {
-        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let capped = String(prompt.prefix(RecipeSelections.maxGenerationPromptLength))
+        let trimmed = capped.trimmingCharacters(in: .whitespacesAndNewlines)
         pendingRecipeEdit = nil
 
         if trimmed.isEmpty {
+            selections.customPrompt = ""
             guard selections.hasGenerationInput else {
                 return
             }
+            persistSelectionsAndRefreshPreview()
             scheduleGeneration(force: true)
             return
         }
 
-        selections.customPrompt = prompt
-        if !generationService.usesExplicitGenerateTrigger {
-            clearIngredientSelections()
-        }
+        selections.customPrompt = capped
         persistSelectionsAndRefreshPreview()
         scheduleGeneration(force: true)
     }
 
     func submitRecipeEditPrompt(_ prompt: String) {
-        let editPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let capped = String(prompt.prefix(RecipeSelections.maxEditPromptLength))
+        let editPrompt = capped.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !editPrompt.isEmpty else {
             return
         }
@@ -299,11 +347,6 @@ final class RecipeBuilderViewModel {
             viewModel.registerRecipeEditUndoRestoring(to: currentSnapshot)
         }
         recipeEditUndoManager.setActionName("Review Recipe Change")
-    }
-
-    private func clearIngredientSelections() {
-        selections.selectedOptions = [:]
-        selections.otherText = [:]
     }
 
     private func persistSelectionsAndRefreshPreview() {

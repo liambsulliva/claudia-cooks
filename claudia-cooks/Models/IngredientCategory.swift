@@ -64,6 +64,14 @@ enum IngredientCategory: String, CaseIterable, Identifiable, Hashable, Codable, 
         }
     }
 
+    var maxSelectionCount: Int {
+        switch self {
+        case .protein, .carbs, .dairy, .fats, .acids, .liquids: 2
+        case .aromatics, .enhancers: 3
+        case .produce, .spices: 4
+        }
+    }
+
     /// Resolves persisted selection keys and legacy classifier labels.
     init?(storageKey: String) {
         let normalized = storageKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

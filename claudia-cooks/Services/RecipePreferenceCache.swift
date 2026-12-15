@@ -40,6 +40,50 @@ final class RecipePreferenceCache {
         return extractPromptBullets(from: contents)
     }
 
+    nonisolated static func cachedPreferenceBullets(fileManager: FileManager = .default) -> [String] {
+        guard let context = promptContext(fileManager: fileManager) else {
+            return []
+        }
+
+        return context
+            .split(whereSeparator: \.isNewline)
+            .map { line -> String in
+                let trimmed = String(line).trimmingCharacters(in: .whitespacesAndNewlines)
+                return trimmed.hasPrefix("- ") ? String(trimmed.dropFirst(2)) : trimmed
+            }
+            .filter { !$0.isEmpty }
+    }
+
+    nonisolated static func removePreferenceBullet(at index: Int, fileManager: FileManager = .default) throws {
+        var bullets = cachedPreferenceBullets(fileManager: fileManager)
+        guard bullets.indices.contains(index) else {
+            return
+        }
+
+        bullets.remove(at: index)
+        let cacheURL = defaultLibraryURL(fileManager: fileManager)
+            .appendingPathComponent(fileName, isDirectory: false)
+
+        if bullets.isEmpty {
+            if fileManager.fileExists(atPath: cacheURL.path) {
+                try fileManager.removeItem(at: cacheURL)
+            }
+            return
+        }
+
+        let summaryBody = bullets.map { "- \($0)" }.joined(separator: "\n")
+        let document = summarizedCacheDocument(summaryBody)
+        try document.write(to: cacheURL, atomically: true, encoding: .utf8)
+    }
+
+    nonisolated static func clearPreferences(fileManager: FileManager = .default) throws {
+        let cacheURL = defaultLibraryURL(fileManager: fileManager)
+            .appendingPathComponent(fileName, isDirectory: false)
+        if fileManager.fileExists(atPath: cacheURL.path) {
+            try fileManager.removeItem(at: cacheURL)
+        }
+    }
+
     //* debounces markdown edit diffs per recipe so mid-word typing pauses are not logged
     func scheduleRecordRemovedMarkdown(
         recipeID: UUID,
@@ -305,7 +349,7 @@ final class RecipePreferenceCache {
         """
     }
 
-    private static func summarizedCacheDocument(_ summary: String) -> String {
+    private nonisolated static func summarizedCacheDocument(_ summary: String) -> String {
         let normalizedSummary = normalizedSummaryBody(summary)
         return """
         # Recipe Preference Cache
@@ -318,7 +362,7 @@ final class RecipePreferenceCache {
         """
     }
 
-    private static func normalizedSummaryBody(_ summary: String) -> String {
+    private nonisolated static func normalizedSummaryBody(_ summary: String) -> String {
         var trimmed = summary.trimmingCharacters(in: .whitespacesAndNewlines)
 
         if trimmed.hasPrefix("```") {

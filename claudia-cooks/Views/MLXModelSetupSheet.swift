@@ -44,20 +44,11 @@ struct MLXModelSetupSheet: View {
                 longDownloadNotice
             }
 
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 ForEach(MLXModelTier.allCases) { tier in
-                    Toggle(isOn: isSelected(tier)) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(tier.checkboxLabel)
-                            Text(tier.checklistDetail)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .disabled(isDownloading)
+                    tierOptionRow(tier)
                 }
             }
-            .padding(.leading, 4)
 
             if let downloadError {
                 Label(downloadError, systemImage: "exclamationmark.triangle.fill")
@@ -175,15 +166,49 @@ struct MLXModelSetupSheet: View {
         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private func isSelected(_ tier: MLXModelTier) -> Binding<Bool> {
-        Binding(
-            get: { selectedTier == tier },
-            set: { isOn in
-                if isOn {
-                    selectedTier = tier
+    private func tierOptionRow(_ tier: MLXModelTier) -> some View {
+        let isPicked = selectedTier == tier
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+
+        return Button {
+            selectedTier = tier
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: isPicked ? "inset.filled.circle" : "circle")
+                    .font(.body)
+                    .foregroundStyle(isPicked ? Color.accentColor : Color.secondary)
+                    .padding(.top, 1)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tier.checkboxLabel)
+                        .font(.callout.weight(isPicked ? .semibold : .regular))
+                        .foregroundStyle(.primary)
+
+                    Text(tier.checklistDetail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
+
+                Spacer(minLength: 0)
             }
-        )
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                isPicked ? Color.accentColor.opacity(0.10) : Color.primary.opacity(0.03),
+                in: shape
+            )
+            .overlay {
+                shape.strokeBorder(
+                    isPicked ? Color.accentColor : Color.primary.opacity(0.10),
+                    lineWidth: isPicked ? 1.5 : 0.5
+                )
+            }
+        }
+        .buttonStyle(.plain)
+        .contentShape(shape)
+        .disabled(isDownloading)
+        .accessibilityAddTraits(isPicked ? [.isButton, .isSelected] : .isButton)
     }
 }
 
