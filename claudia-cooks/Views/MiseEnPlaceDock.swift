@@ -204,7 +204,7 @@ struct MiseEnPlaceDock: View {
     static func fill(for colorScheme: ColorScheme) -> Color {
         (colorScheme == .dark
             ? Color.appRaised
-            : Color(red: 0.99, green: 0.97, blue: 0.92)).opacity(0.97)
+            : Color(red: 0.98, green: 0.972, blue: 0.955)).opacity(0.97)
     }
 
     private enum PrimaryAction {
