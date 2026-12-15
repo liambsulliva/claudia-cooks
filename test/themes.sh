@@ -67,7 +67,7 @@ precondition(themes.contains { $0.name == "Midnight Blue" })
 precondition(
     ThemeCatalog.standard.light == ThemePalette(
         background: .hex(0xFFFFFF), surface: .hex(0xFFFFFF), inset: .hex(0xFFFFFF), raised: .hex(0xFFFFFF),
-        sidebarTint: .hex(0xEDEDED), dock: .hex(0xF4F4F4),
+        sidebarTint: .hex(0xEDEDED, alpha: 0.5), dock: .hex(0xF4F4F4),
         secondaryText: ThemeColor(red: 0, green: 0, blue: 0, alpha: 0.6)
     )
 )
@@ -137,7 +137,10 @@ for theme in themes {
             for surface in surfaces(palette) {
                 precondition(!isWarm(surface.color), "\(label) \(surface.name) is warm")
             }
-            precondition(resolved(palette.sidebarTint).alpha == 1, "\(label) sidebar lets the glass colour through")
+            // the content behind the sidebar shows through, so the tint's own hue is checked as well as its mix
+            let tint = resolved(palette.sidebarTint)
+            precondition(!isWarm(tint), "\(label) sidebar tint is warm")
+            precondition((0.4...0.65).contains(tint.alpha), "\(label) sidebar tint is \(tint.alpha) strong")
 
             // only the carbs card may look cream
             for category in IngredientCategory.allCases where category != .carbs {

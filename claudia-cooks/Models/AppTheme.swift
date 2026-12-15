@@ -30,7 +30,7 @@ struct ThemePalette: Equatable {
     let surface: ThemeColor
     let inset: ThemeColor
     let raised: ThemeColor
-    // the light halves are opaque, since the glass under them picks up a warm cast from the ingredient cards
+    // laid over the sidebar's glass, so it keeps some alpha and the app content shows through
     let sidebarTint: ThemeColor
     let dock: ThemeColor
     let secondaryText: ThemeColor
@@ -60,7 +60,7 @@ enum ThemeCatalog {
             surface: .hex(0xFFFFFF),
             inset: .hex(0xFFFFFF),
             raised: .hex(0xFFFFFF),
-            sidebarTint: .hex(0xEDEDED),
+            sidebarTint: .hex(0xEDEDED, alpha: 0.5),
             dock: .hex(0xF4F4F4),
             secondaryText: .lightSecondaryText
         ),
@@ -83,7 +83,7 @@ enum ThemeCatalog {
             surface: .hex(0xF6F9FE),
             inset: .hex(0xFFFFFF),
             raised: .hex(0xEDF3FC),
-            sidebarTint: .hex(0xE3EEFD),
+            sidebarTint: .hex(0xE1EEFF, alpha: 0.6),
             dock: .hex(0xF1F5FC),
             secondaryText: .lightSecondaryText
         ),
@@ -106,7 +106,7 @@ enum ThemeCatalog {
             surface: .hex(0xF8F8F8),
             inset: .hex(0xFDFDFD),
             raised: .hex(0xF2F2F2),
-            sidebarTint: .hex(0xE9E9E9),
+            sidebarTint: .hex(0xE6E6E6, alpha: 0.6),
             dock: .hex(0xF5F5F5),
             secondaryText: .lightSecondaryText
         ),
@@ -129,7 +129,7 @@ enum ThemeCatalog {
             surface: .hex(0xF5FAF7),
             inset: .hex(0xFCFEFD),
             raised: .hex(0xECF4EE),
-            sidebarTint: .hex(0xE0F1E4),
+            sidebarTint: .hex(0xDBF2E1, alpha: 0.6),
             dock: .hex(0xF1F7F3),
             secondaryText: .lightSecondaryText
         ),
@@ -152,7 +152,7 @@ enum ThemeCatalog {
             surface: .hex(0xFBF8FC),
             inset: .hex(0xFFFFFF),
             raised: .hex(0xF4F0F7),
-            sidebarTint: .hex(0xF3EBF8),
+            sidebarTint: .hex(0xF4EAFB, alpha: 0.6),
             dock: .hex(0xF8F4FA),
             secondaryText: .lightSecondaryText
         ),
@@ -175,7 +175,7 @@ enum ThemeCatalog {
             surface: .hex(0xFFFFFF),
             inset: .hex(0xFFFFFF),
             raised: .hex(0xF8F8F8),
-            sidebarTint: .hex(0xECECEC),
+            sidebarTint: .hex(0xE8E8E8, alpha: 0.6),
             dock: .hex(0xFFFFFF),
             secondaryText: .lightSecondaryText
         ),
