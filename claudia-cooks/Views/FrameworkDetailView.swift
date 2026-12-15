@@ -272,6 +272,7 @@ struct FrameworkDetailView: View {
         FileSystemSection(
             recipes: libraryStore.recipes,
             selectedRecipeID: editingRecipeID,
+            generatingRecipeID: viewModel.isGenerating ? editingRecipeID : nil,
             accentColor: activeFramework.accentColor,
             activeModelDisplayName: viewModel.activeModelDisplayName,
             isModelReady: viewModel.mlxSetup.modelAvailability == nil,

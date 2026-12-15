@@ -21,6 +21,7 @@ struct FileSystemSection: View {
 
     let recipes: [SavedRecipe]
     let selectedRecipeID: UUID?
+    let generatingRecipeID: UUID?
     let accentColor: Color
     let activeModelDisplayName: String
     let isModelReady: Bool
@@ -275,9 +276,15 @@ struct FileSystemSection: View {
 
                     Spacer(minLength: 4)
 
-                    Text(relativeDate(for: recipe.createdAt))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                    if generatingRecipeID == recipe.id {
+                        Text("Working...")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.blue)
+                    } else {
+                        Text(relativeDate(for: recipe.createdAt))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
                 }
 
                 Text(recipe.title)
@@ -631,6 +638,7 @@ private struct MarkdownThumbnailView: View {
     FileSystemSection(
         recipes: [],
         selectedRecipeID: nil,
+        generatingRecipeID: nil,
         accentColor: RecipeFramework.bowls.accentColor,
         activeModelDisplayName: "Gemma 4 26B",
         isModelReady: true,
