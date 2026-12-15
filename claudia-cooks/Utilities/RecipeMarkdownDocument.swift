@@ -25,9 +25,9 @@ enum RecipeMarkdownDocument {
         framework: RecipeFramework,
         scene: RecipeSceneMode = .off
     ) -> String {
-        MarkdownToHTML.convert(
-            withScene(RecipeMarkdownFrontmatter.renderableBody(markdown), framework: framework, mode: scene)
-        )
+        let page = withScene(RecipeMarkdownFrontmatter.renderableBody(markdown), framework: framework, mode: scene)
+        let html = MarkdownToHTML.convert(RecipeMarkdownMacroChart.replacingNutrition(in: page))
+        return RecipeMarkdownIngredientIcons.annotate(RecipeMarkdownRichChips.annotate(html))
     }
 
     static func html(
@@ -143,6 +143,9 @@ enum RecipeMarkdownDocument {
         figure :is(th, td) { text-align: start; padding: .45em .7em; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
         figure th { background: color-mix(in srgb, currentColor 8%, transparent); }
         \(RecipeMarkdownScene.stylesheet)
+        \(RecipeMarkdownRichChips.stylesheet)
+        \(RecipeMarkdownMacroChart.stylesheet)
+        \(RecipeMarkdownIngredientIcons.stylesheet)
         </style>
         </head>
         <body
@@ -160,12 +163,167 @@ enum RecipeMarkdownDocument {
         \(RecipeMarkdownScene.script)
         };
         window.claudiaInitScene();
+        \(RecipeMarkdownIngredientIcons.script)
+        \(motionScript)
         \(updateBodyScript)
         </script>
         </body>
         </html>
         """
     }
+
+    //* compares the page before and after a swap, and animates what is new or has another number
+    private static let motionScript = """
+        (function() {
+            var PARTS = '.rich-chip, .ingredient-bullet-icon';
+            var ENTER = 220, UPDATE = 300, CHART_ENTER = 800, CHART_UPDATE = 500;
+            // the last page that wasn't a review, which is null until there is one
+            var shown = null;
+
+            function readPart(element) {
+                return { text: element.textContent, motion: element.claudiaMotion };
+            }
+
+            //* lists the paragraphs and list items with their place under a heading and the parts they hold
+            function readLines(root) {
+                var section = '';
+                var blocks = 0;
+                var lines = [];
+                Array.from(root.children).forEach(function(block) {
+                    if (block.matches('h1, h2')) {
+                        section = block.textContent;
+                        blocks = 0;
+                        return;
+                    }
+                    if (block.matches('figure, .scene, .macro-anchor')) return;
+                    var items = block.matches('ul, ol') ? Array.from(block.querySelectorAll('li')) : [block];
+                    items.forEach(function(item, index) {
+                        var counts = {};
+                        var parts = {};
+                        item.querySelectorAll(PARTS).forEach(function(element) {
+                            var kind = element.dataset.chipKind || 'icon';
+                            counts[kind] = (counts[kind] || 0) + 1;
+                            parts[kind + counts[kind]] = element;
+                        });
+                        lines.push({ section: section, place: blocks + '.' + index, text: item.textContent, parts: parts });
+                    });
+                    blocks += 1;
+                });
+                return lines;
+            }
+
+            function readChart(root) {
+                var chart = root.querySelector('.macro-chart');
+                if (!chart) return null;
+                var values = {};
+                var slices = {};
+                chart.querySelectorAll('.macro-value').forEach(function(element) {
+                    values[element.dataset.macro] = readPart(element);
+                });
+                chart.querySelectorAll('.macro-slice').forEach(function(slice) {
+                    var style = getComputedStyle(slice);
+                    slices[slice.dataset.macro] = {
+                        start: style.getPropertyValue('--start'), share: style.getPropertyValue('--share'),
+                        fromStart: slice.style.getPropertyValue('--from-start'), fromShare: slice.style.getPropertyValue('--from-share')
+                    };
+                });
+                return { nutrition: chart.dataset.nutrition, motion: chart.claudiaMotion, values: values, slices: slices };
+            }
+
+            function isRunning(motion) {
+                return !!motion && performance.now() - motion.started < motion.duration;
+            }
+
+            function begin(element, mode, duration, running) {
+                var motion = running || { mode: mode, duration: duration, started: performance.now() };
+                var elapsed = Math.round(performance.now() - motion.started);
+                element.claudiaMotion = motion;
+                element.style.setProperty('--chip-delay', (elapsed > 0 ? -elapsed : 0) + 'ms');
+                element.classList.add('is-' + motion.mode);
+                window.setTimeout(function() {
+                    if (element.claudiaMotion !== motion) return;
+                    element.claudiaMotion = null;
+                    element.classList.remove('is-' + motion.mode);
+                    element.style.removeProperty('--chip-delay');
+                }, motion.duration - elapsed + 60);
+            }
+
+            function compare(element, old, isStreaming) {
+                var text = element.textContent;
+                if (!old) {
+                    begin(element, 'entering', ENTER);
+                } else if (isRunning(old.motion) && (old.motion.mode === 'entering' || old.text === text)) {
+                    begin(element, '', 0, old.motion);
+                } else if (old.text !== text && !(isStreaming && text.indexOf(old.text) === 0)) {
+                    // a longer text in a recipe that is still being written is the same amount
+                    begin(element, 'updating', UPDATE);
+                }
+            }
+
+            function playLines(root) {
+                var before = shown.lines.slice();
+                function take(matches) {
+                    var index = before.findIndex(matches);
+                    return index < 0 ? null : before.splice(index, 1)[0];
+                }
+                var lines = readLines(root);
+                // lines that only moved are paired first, so adding one line doesn't change the rest
+                lines.forEach(function(line) {
+                    function isSame(old) { return old.section === line.section && old.text === line.text; }
+                    line.old = take(function(old) { return isSame(old) && old.place === line.place; }) || take(isSame);
+                });
+                lines.forEach(function(line) {
+                    var old = line.old || take(function(old) { return old.section === line.section && old.place === line.place; });
+                    Object.keys(line.parts).forEach(function(key) {
+                        compare(line.parts[key], old && old.parts[key], shown.isStreaming);
+                    });
+                });
+            }
+
+            function playChart(root) {
+                var chart = root.querySelector('.macro-chart');
+                var old = shown.chart;
+                if (!chart) return;
+                if (!old) {
+                    begin(chart, 'entering', CHART_ENTER);
+                    return;
+                }
+                var isSame = old.nutrition === chart.dataset.nutrition;
+                var running = isRunning(old.motion) && (isSame || old.motion.mode === 'entering') ? old.motion : null;
+                chart.querySelectorAll('.macro-value').forEach(function(element) {
+                    var value = old.values[element.dataset.macro];
+                    if (value) compare(element, value, false);
+                });
+                if (!running && isSame) return;
+                chart.querySelectorAll('.macro-slice').forEach(function(slice) {
+                    var from = old.slices[slice.dataset.macro];
+                    slice.style.setProperty('--from-start', from ? (running && from.fromStart) || from.start : slice.style.getPropertyValue('--start'));
+                    slice.style.setProperty('--from-share', from ? (running && from.fromShare) || from.share : '0');
+                });
+                begin(chart, 'updating', CHART_UPDATE, running);
+            }
+
+            window.claudiaMotion = {
+                remember: function(root) {
+                    if (root.querySelector('.diff-list, [data-change-id]')) return;
+                    shown = {
+                        isStreaming: document.body.dataset.interactive !== 'true',
+                        chart: readChart(root),
+                        lines: readLines(root).map(function(line) {
+                            Object.keys(line.parts).forEach(function(key) { line.parts[key] = readPart(line.parts[key]); });
+                            return line;
+                        })
+                    };
+                },
+                play: function(root) {
+                    if (!shown || root.querySelector('.diff-list, [data-change-id]')) return;
+                    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+                    playLines(root);
+                    playChart(root);
+                }
+            };
+        })();
+        """
 
     private static let updateBodyScript = """
         (function() {
@@ -177,7 +335,9 @@ enum RecipeMarkdownDocument {
                 if (window.claudiaCancelPendingEdit) {
                     window.claudiaCancelPendingEdit();
                 }
+                window.claudiaMotion.remember(root);
                 root.innerHTML = html;
+                window.claudiaMotion.play(root);
                 var interactive = isInteractive ? 'true' : 'false';
                 document.body.dataset.interactive = interactive;
                 document.body.setAttribute('contenteditable', interactive);
@@ -276,6 +436,19 @@ enum RecipeMarkdownDocument {
             }
 
             document.body.addEventListener('input', postMarkdownChange);
+
+            //! backspace at the start of the heading would delete the chart beside it, and the Nutrition section with it
+            document.body.addEventListener('beforeinput', function(event) {
+                var chart = document.querySelector('.macro-chart');
+                if (!chart || event.inputType.indexOf('delete') !== 0 || !window.getSelection().isCollapsed) return;
+                var isHit = event.getTargetRanges().some(function(target) {
+                    var range = document.createRange();
+                    range.setStart(target.startContainer, target.startOffset);
+                    range.setEnd(target.endContainer, target.endOffset);
+                    return range.intersectsNode(chart);
+                });
+                if (isHit) event.preventDefault();
+            });
             \(formatScript)
         })();
         """
@@ -287,7 +460,7 @@ enum RecipeMarkdownDocument {
         var BOLD = 1, ITALIC = 2, STRIKE = 4;
             var MARKS = { 1: '**', 2: '*', 4: '~~' };
             var BLOCK = /^(P|DIV|H[1-6]|UL|OL|LI|FIGURE|BLOCKQUOTE|PRE|TABLE|TBODY|THEAD|TR|TD|TH|SECTION|ARTICLE|HR)$/;
-            var HOLDS_BLOCKS = ':scope > :is(ul, ol, h1, h2, h3, figure, .scene)';
+            var HOLDS_BLOCKS = ':scope > :is(ul, ol, h1, h2, h3, figure, .scene, .macro-anchor)';
 
             function formatsOf(element, formats) {
                 var tag = element.tagName;
@@ -305,6 +478,8 @@ enum RecipeMarkdownDocument {
                 return formats;
             }
 
+            var DRAWN = '.ingredient-bullet-icon, .macro-chart, .macro-anchor';
+
             // the characters of each line with their formats, where a block or a br starts a new line
             function readLines(nodes) {
                 var lines = [[]];
@@ -313,7 +488,7 @@ enum RecipeMarkdownDocument {
                         Array.from(node.data).forEach(function(character) {
                             lines[lines.length - 1].push({ text: /\s/.test(character) ? ' ' : character, formats: formats });
                         });
-                    } else if (node.nodeType === Node.ELEMENT_NODE && node.tagName !== 'SCRIPT') {
+                    } else if (node.nodeType === Node.ELEMENT_NODE && node.tagName !== 'SCRIPT' && !node.matches(DRAWN)) {
                         var breaks = node.tagName === 'BR' || BLOCK.test(node.tagName);
                         if (breaks) lines.push([]);
                         node.childNodes.forEach(function(child) { add(child, formatsOf(node, formats)); });
@@ -410,6 +585,10 @@ enum RecipeMarkdownDocument {
                         if (node.dataset.layers) blocks.push('\#(RecipeLayers.label): ' + node.dataset.layers);
                         return;
                     }
+                    if (node.matches('.macro-chart, .macro-anchor')) {
+                        if (node.matches('.macro-anchor')) blocks.push(node);
+                        return;
+                    }
                     var lines = readLines([node]);
                     if (!lines.length) return;
 
@@ -438,7 +617,12 @@ enum RecipeMarkdownDocument {
 
             function serializeMarkdown() {
                 var root = document.getElementById('claudia-content') || document.body;
-                return serializeBlocks(root.childNodes).join('\n\n');
+                var blocks = serializeBlocks(root.childNodes);
+                var chart = root.querySelector('.macro-chart');
+                var nutrition = chart ? [chart.dataset.nutrition] : [];
+                var place = blocks.findIndex(function(block) { return typeof block !== 'string'; });
+                blocks.splice.apply(blocks, [place < 0 ? blocks.length : place, 0].concat(nutrition));
+                return blocks.filter(function(block) { return typeof block === 'string'; }).join('\n\n');
             }
         """#
     }

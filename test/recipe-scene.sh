@@ -141,8 +141,9 @@ precondition(body.contains("data-name=\"Salmon\" data-line=\"1\" data-category=\
 precondition(body.range(of: "class=\"scene\"")!.lowerBound < body.range(of: "<h2>Ingredients")!.lowerBound)
 precondition(body.range(of: "A quick dinner.")!.lowerBound < body.range(of: "class=\"scene\"")!.lowerBound)
 precondition(count("src=\"data:image/png;base64,", in: body) == 3 && count("src=", in: body) == 3)
+let assetless = page.replacingOccurrences(of: "url(\"data:", with: "").replacingOccurrences(of: "url(&quot;data:", with: "")
 for outside in ["http", "href=", "url(", "@import"] {
-    precondition(!page.contains(outside), "the page reaches outside with \(outside)")
+    precondition(!assetless.contains(outside), "the page reaches outside with \(outside)")
 }
 precondition(RecipeMarkdownDocument.html(markdown: old, framework: .bowls, scene: .settled).contains("data-layers=\"Rice &gt; Salmon\""))
 

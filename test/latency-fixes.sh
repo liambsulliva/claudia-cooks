@@ -207,6 +207,9 @@ precondition(partialPatch2.recipe.title == "Spicy Tofu Bowl")
 precondition(partialPatch2.changes.count == 2)
 
 // recipe paper HTML exposes in-place DOM update hooks without external assets
+func withoutInlineAssets(_ html: String) -> String {
+    html.replacingOccurrences(of: "url(\"data:", with: "").replacingOccurrences(of: "url(&quot;data:", with: "")
+}
 let markdown = RecipeMarkdownRenderer.render(recipe: base, framework: .bowls)
 let pageHTML = RecipeMarkdownDocument.html(markdown: markdown, framework: .bowls, isInteractive: false, scroll: .top, scene: .hidden)
 precondition(pageHTML.contains("<main id=\"claudia-content\">"))
@@ -214,7 +217,7 @@ precondition(pageHTML.contains("window.claudiaUpdateBody = function"))
 precondition(pageHTML.contains("window.claudiaInitScene = function"))
 precondition(pageHTML.contains(".diff-list"))
 for outside in ["http", "src=", "href=", "url(", "@import"] {
-    precondition(!pageHTML.contains(outside), "page HTML reached outside with \(outside)")
+    precondition(!withoutInlineAssets(pageHTML).contains(outside), "page HTML reached outside with \(outside)")
 }
 
 let diffPreview = RecipeEditPendingDiff(recipe: base)
@@ -223,7 +226,7 @@ let diffPage = RecipeMarkdownDocument.diffHTML(body: diffBody, framework: .bowls
 precondition(diffPage.contains("<main id=\"claudia-content\">"))
 precondition(diffPage.contains("window.claudiaUpdateBody = function"))
 for outside in ["http", "src=", "href=", "url(", "@import"] {
-    precondition(!diffPage.contains(outside), "diff HTML reached outside with \(outside)")
+    precondition(!withoutInlineAssets(diffPage).contains(outside), "diff HTML reached outside with \(outside)")
 }
 
 let trickyBody = "<p>O'Brien \"quote\" \\ </script>\nline\u{2028}sep\u{2029}end</p>"

@@ -135,7 +135,7 @@ enum RecipeMarkdownIngredientsParser {
         }
 
         let title = String(line.dropFirst(3))
-        return stripMarkup(title).trimmingCharacters(in: .whitespacesAndNewlines)
+        return MarkdownToHTML.strippingInlineMarkers(stripMarkup(title)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func bulletListItem(from line: String) -> String? {
@@ -144,8 +144,8 @@ enum RecipeMarkdownIngredientsParser {
         }
 
         let item = String(line.dropFirst(2))
-            .replacingOccurrences(of: #"^\s*\[[ xX]\]\s+|\*\*|__|`"#, with: "", options: .regularExpression)
-        return MarkdownToHTML.unescapeMarkdown(stripMarkup(item))
+            .replacingOccurrences(of: #"^\s*\[[ xX]\]\s+|__|`"#, with: "", options: .regularExpression)
+        return MarkdownToHTML.unescapeMarkdown(MarkdownToHTML.strippingInlineMarkers(stripMarkup(item)))
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
