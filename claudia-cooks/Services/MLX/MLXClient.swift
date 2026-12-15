@@ -296,7 +296,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         }
 
         let patch = RecipeEditToolCallApplier.apply(toolCalls, to: recipe)
-        guard !patch.changes.isEmpty, patch.recipe.hasMinimumRecipeContent else {
+        guard patch.changes.isEmpty || patch.recipe.hasMinimumRecipeContent else {
             throw MLXClientError.invalidRecipeEditPayload
         }
 

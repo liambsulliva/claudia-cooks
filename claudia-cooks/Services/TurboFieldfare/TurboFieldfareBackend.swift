@@ -303,7 +303,10 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         }
 
         let patch = RecipeEditToolCallApplier.apply(calls, to: recipe)
-        guard !patch.changes.isEmpty, patch.recipe.hasMinimumRecipeContent else {
+        guard !patch.changes.isEmpty else {
+            return patch
+        }
+        guard patch.recipe.hasMinimumRecipeContent else {
             throw TurboFieldfareError.invalidRecipeEditPayload
         }
 

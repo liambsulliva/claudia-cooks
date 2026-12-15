@@ -9,277 +9,186 @@ enum RecipeMarkdownDiffRenderer {
     static func html(
         pendingDiff: RecipeEditPendingDiff,
         framework: RecipeFramework,
-        isInteractive: Bool = false
+        isReviewEnabled: Bool,
+        scroll: RecipePageScroll = .firstChange
     ) -> String {
-        let recipe = pendingDiff.originalRecipe
-        let changes = pendingDiff.changes
-
-        var blocks = [
-            frameworkHeader(framework),
-            scalarBlockHTML(
-                section: .title,
-                fallback: recipe.title,
-                changes: changes,
-                tag: "h1",
-                className: "recipe-title",
-                style: "color: \(framework.htmlAccentHex)"
-            ),
-            scalarBlockHTML(
-                section: .summary,
-                fallback: recipe.summary,
-                changes: changes,
-                tag: "p",
-                className: "recipe-summary",
-                style: nil
-            ),
-            sectionHeading("Ingredients"),
-            listBlockHTML(section: .ingredients, items: recipe.ingredients, changes: changes),
-            sectionHeading("Steps"),
-            listBlockHTML(section: .steps, items: recipe.steps, changes: changes),
-            sectionHeading("Tips"),
-            listBlockHTML(section: .tips, items: recipe.tips, changes: changes)
-        ]
-
-        blocks += recipe.extras.map { RecipeFigure.html($0) }
-
-        if changes.contains(where: { $0.section == .macros }) {
-            let fallbackMacros = recipe.macros.map { RecipeLineFormatParser.formatMacrosSummary($0) } ?? ""
-            blocks.append(sectionHeading("Nutrition"))
-            blocks.append(
-                scalarBlockHTML(
-                    section: .macros,
-                    fallback: fallbackMacros,
-                    changes: changes,
-                    tag: "p",
-                    className: "recipe-summary",
-                    style: nil
-                )
-            )
-        }
-
-        let body = blocks
-            .filter { !$0.isEmpty }
-            .joined(separator: "\n")
-
-        return RecipeMarkdownDocument.diffHTML(
-            body: body,
+        RecipeMarkdownDocument.diffHTML(
+            body: body(pendingDiff: pendingDiff, framework: framework, isReviewEnabled: isReviewEnabled),
             framework: framework,
-            isInteractive: isInteractive
+            scroll: scroll
         )
     }
 
-    private static func frameworkHeader(_ framework: RecipeFramework) -> String {
-        "<p class=\"framework-label\">\(MarkdownToHTML.escapeHTML(framework.title.uppercased()))</p>"
+    static func body(
+        pendingDiff: RecipeEditPendingDiff,
+        framework: RecipeFramework,
+        isReviewEnabled: Bool
+    ) -> String {
+        let actions = actionsHTML(isEnabled: isReviewEnabled)
+
+        var blocks = [
+            "<p class=\"framework-label\">\(MarkdownToHTML.escapeHTML(framework.title.uppercased()))</p>",
+            scalarHTML(
+                pendingDiff.title,
+                tag: "h1",
+                attributes: " class=\"recipe-title\" style=\"color: \(framework.htmlAccentHex)\"",
+                actions: actions
+            ),
+            scalarHTML(pendingDiff.summary, tag: "p", attributes: "", actions: actions),
+            heading("Ingredients"),
+            listHTML(pendingDiff.ingredients, isOrdered: false, emptyMessage: "No ingredients generated yet.", actions: actions),
+            heading("Steps"),
+            listHTML(pendingDiff.steps, isOrdered: true, emptyMessage: "No steps generated yet.", actions: actions)
+        ]
+
+        if !pendingDiff.tips.isEmpty {
+            blocks.append(heading("Tips"))
+            blocks.append(listHTML(pendingDiff.tips, isOrdered: false, emptyMessage: nil, actions: actions))
+        }
+
+        blocks += pendingDiff.extras.map { RecipeFigure.html($0) }
+        blocks.append(nutritionHTML(pendingDiff.macros, actions: actions))
+
+        return blocks
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
     }
 
-    private static func sectionHeading(_ title: String) -> String {
+    static func markedHTML(from old: String, to new: String) -> String {
+        var html = ""
+        var previous: RecipeWordDiff.Segment.Kind?
+
+        for segment in RecipeWordDiff.segments(from: old, to: new) {
+            let followsRemoval = previous == .removed && segment.kind == .added
+            if previous != nil, segment.hasSpaceBefore || followsRemoval {
+                html += " "
+            }
+
+            let text = MarkdownToHTML.escapeHTML(segment.text)
+            switch segment.kind {
+            case .same: html += text
+            case .removed: html += "<del>\(text)</del>"
+            case .added: html += "<ins>\(text)</ins>"
+            }
+            previous = segment.kind
+        }
+
+        return html
+    }
+
+    private static func heading(_ title: String) -> String {
         "<h2>\(MarkdownToHTML.escapeHTML(title))</h2>"
     }
 
-    private static func scalarBlockHTML(
-        section: RecipeEditSection,
-        fallback: String,
-        changes: [RecipeEditAppliedChange],
+    private static func actionsHTML(isEnabled: Bool) -> String {
+        let disabled = isEnabled ? "" : " disabled"
+        let icon = "<svg viewBox=\"0 0 16 16\" width=\"12\" height=\"12\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\">"
+        return """
+        <span class="diff-actions" role="group" aria-label="Review change">\
+        <button type="button" class="diff-action" data-review="accept" aria-label="Accept change" title="Accept"\(disabled)>\
+        \(icon)<path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg></button>\
+        <button type="button" class="diff-action" data-review="reject" aria-label="Reject change" title="Reject"\(disabled)>\
+        \(icon)<path d="M4 4 12 12M12 4 4 12"/></svg></button>\
+        </span>
+        """
+    }
+
+    private static func scalarHTML(
+        _ value: RecipeEditPendingDiff.Text,
         tag: String,
-        className: String,
-        style: String?
+        attributes: String,
+        actions: String
     ) -> String {
-        let rows = RecipeDiffDisplayBuilder.scalarRows(
-            section: section,
-            fallback: fallback,
-            changes: changes
-        )
-
-        return renderGroupedRows(
-            rows,
-            lineTag: tag,
-            groupWrapperTag: "div",
-            groupWrapperClass: "diff-change-block",
-            className: className,
-            style: style
-        )
-    }
-
-    private static func listBlockHTML(
-        section: RecipeEditSection,
-        items: [String],
-        changes: [RecipeEditAppliedChange]
-    ) -> String {
-        let rows = RecipeDiffDisplayBuilder.listRows(
-            section: section,
-            items: items,
-            changes: changes
-        )
-
-        guard !rows.isEmpty else {
-            return "<p class=\"recipe-empty\">No content.</p>"
+        guard value.isChanged else {
+            return value.base.isEmpty ? "" : "<\(tag)\(attributes)>\(MarkdownToHTML.escapeHTML(value.base))</\(tag)>"
         }
 
-        let itemsHTML = renderGroupedRows(
-            rows,
-            lineTag: "div",
-            groupWrapperTag: "li",
-            groupWrapperClass: nil,
-            className: nil,
-            style: nil
-        )
-
-        return "<ul class=\"recipe-diff-list\">\n\(itemsHTML)\n</ul>"
+        let marked = markedHTML(from: value.base, to: value.proposed)
+        return "<\(tag)\(attributes) data-diff=\"replaced\" data-change-id=\"\(value.id.uuidString)\">"
+            + "<span class=\"diff-text\">\(marked)</span>\(actions)</\(tag)>"
     }
 
-    private struct RecipeDiffRowGroup {
-        var changeID: UUID?
-        var rows: [RecipeDiffDisplayRow]
-    }
-
-    private static func groupRows(_ rows: [RecipeDiffDisplayRow]) -> [RecipeDiffRowGroup] {
-        var groups: [RecipeDiffRowGroup] = []
-
-        for row in rows {
-            if row.kind != .unchanged, let changeID = row.changeID {
-                if let lastIndex = groups.indices.last,
-                   groups[lastIndex].changeID == changeID {
-                    groups[lastIndex].rows.append(row)
-                } else {
-                    groups.append(RecipeDiffRowGroup(changeID: changeID, rows: [row]))
-                }
-            } else {
-                groups.append(RecipeDiffRowGroup(changeID: nil, rows: [row]))
-            }
+    private static func listHTML(
+        _ lines: [RecipeEditPendingDiff.Line],
+        isOrdered: Bool,
+        emptyMessage: String?,
+        actions: String
+    ) -> String {
+        guard !lines.isEmpty else {
+            return emptyMessage.map { "<p>\(MarkdownToHTML.escapeHTML($0))</p>" } ?? ""
         }
 
-        return groups
-    }
-
-    private static func renderGroupedRows(
-        _ rows: [RecipeDiffDisplayRow],
-        lineTag: String,
-        groupWrapperTag: String,
-        groupWrapperClass: String?,
-        className: String?,
-        style: String?
-    ) -> String {
-        groupRows(rows).map { group in
-            if let changeID = group.changeID {
-                diffChangeGroupHTML(
-                    changeID: changeID,
-                    rows: group.rows,
-                    lineTag: lineTag,
-                    wrapperTag: groupWrapperTag,
-                    wrapperClass: groupWrapperClass,
-                    className: className,
-                    style: style
-                )
-            } else {
-                group.rows.map { row in
-                    unchangedLineHTML(
-                        row,
-                        tag: listUnchangedTag(for: lineTag),
-                        className: className,
-                        style: style
-                    )
-                }
-                .joined(separator: "\n")
-            }
-        }
-        .joined(separator: "\n")
-    }
-
-    private static func listUnchangedTag(for lineTag: String) -> String {
-        lineTag == "div" ? "li" : lineTag
-    }
-
-    private static func diffChangeGroupHTML(
-        changeID: UUID,
-        rows: [RecipeDiffDisplayRow],
-        lineTag: String,
-        wrapperTag: String,
-        wrapperClass: String?,
-        className: String?,
-        style: String?
-    ) -> String {
-        let wrapperClasses = ["diff-change-group", wrapperClass]
-            .compactMap { $0 }
-            .joined(separator: " ")
-
-        let lines = rows.enumerated().map { index, row in
-            diffLineInnerHTML(
-                row,
-                tag: lineTag,
-                className: className,
-                style: style,
-                reviewAnchor: index == rows.count - 1
+        var number = 0
+        let items = lines.map { line -> String in
+            if line.proposed != nil { number += 1 }
+            let marker = isOrdered ? (line.proposed == nil ? "" : "\(number).") : "•"
+            return lineHTML(
+                before: line.base,
+                after: line.proposed,
+                marker: marker,
+                changeID: line.isChanged ? line.id : nil,
+                actions: actions
             )
         }
-        .joined(separator: "\n")
 
-        return """
-        <\(wrapperTag) class="\(wrapperClasses)" data-change-id="\(changeID.uuidString)">
-        \(lines)
-        </\(wrapperTag)>
-        """
+        let tag = isOrdered ? "ol" : "ul"
+        return "<\(tag) class=\"diff-list\">\n\(items.joined(separator: "\n"))\n</\(tag)>"
     }
 
-    private static func diffReviewPopoverHTML() -> String {
-        """
-        <div class="diff-review-popover" contenteditable="false" role="group" aria-label="Review change">
-        <button type="button" class="diff-review-y" contenteditable="false" aria-label="Accept change" title="Accept" onclick="return window.claudiaReviewChange('accept', this, event)">Y</button>
-        <button type="button" class="diff-review-n" contenteditable="false" aria-label="Reject change" title="Reject" onclick="return window.claudiaReviewChange('deny', this, event)">N</button>
-        </div>
-        """
-    }
-
-    private static func unchangedLineHTML(
-        _ row: RecipeDiffDisplayRow,
-        tag: String,
-        className: String?,
-        style: String?
+    private static func lineHTML(
+        before: String?,
+        after: String?,
+        marker: String,
+        changeID: UUID?,
+        actions: String
     ) -> String {
-        let escapedText = MarkdownToHTML.escapeHTML(row.text)
-        let classes = [className, "diff-unchanged"]
-            .compactMap { $0 }
-            .joined(separator: " ")
-        let classAttribute = classes.isEmpty ? "" : " class=\"\(classes)\""
-        let styleAttribute = style.map { " style=\"\($0)\"" } ?? ""
-        return "<\(tag)\(classAttribute)\(styleAttribute)>\(escapedText)</\(tag)>"
-    }
+        let markerHTML = "<span class=\"diff-marker\">\(marker)</span>"
+        let change = changeID.map { " data-change-id=\"\($0.uuidString)\"" } ?? ""
 
-    private static func diffLineInnerHTML(
-        _ row: RecipeDiffDisplayRow,
-        tag: String,
-        className: String?,
-        style: String?,
-        reviewAnchor: Bool = false
-    ) -> String {
-        let escapedText = MarkdownToHTML.escapeHTML(row.text)
-        let classes = [
-            "diff-line",
-            reviewAnchor ? "diff-review-anchor" : nil,
-            className,
-            diffClassName(for: row.kind)
-        ]
-        .compactMap { $0 }
-        .joined(separator: " ")
-
-        let prefix = row.kind == .addition ? "+" : "−"
-        let editableAttribute = row.kind == .removal ? " contenteditable=\"false\"" : ""
-        let styleAttribute = style.map { " style=\"\($0)\"" } ?? ""
-        let popover = reviewAnchor ? diffReviewPopoverHTML() : ""
-
-        return """
-        <\(tag) class="\(classes)"\(styleAttribute)\(editableAttribute)>\
-        <span class="diff-prefix">\(prefix)</span>\
-        <span class="diff-text">\(escapedText)</span>\
-        \(popover)\
-        </\(tag)>
-        """
-    }
-
-    private static func diffClassName(for kind: RecipeDiffDisplayRow.Kind) -> String? {
-        switch kind {
-        case .unchanged: nil
-        case .addition: "diff-addition"
-        case .removal: "diff-removal"
+        switch (before, after) {
+        case (.some(let before), .some(let after)) where before == after:
+            return "<li>\(markerHTML)\(MarkdownToHTML.escapeHTML(after))</li>"
+        case (.some(let before), .some(let after)):
+            return "<li data-diff=\"replaced\"\(change)>\(markerHTML)"
+                + "<span class=\"diff-text\">\(markedHTML(from: before, to: after))</span>\(actions)</li>"
+        case (.none, .some(let after)):
+            return "<li data-diff=\"added\"\(change)>\(markerHTML)"
+                + "<span class=\"diff-text\">\(MarkdownToHTML.escapeHTML(after))</span>\(actions)</li>"
+        case (.some(let before), .none):
+            return "<li data-diff=\"removed\"\(change)>\(markerHTML)"
+                + "<span class=\"diff-text\">\(MarkdownToHTML.escapeHTML(before))</span>\(actions)</li>"
+        case (.none, .none):
+            return ""
         }
+    }
+
+    private static func nutritionHTML(
+        _ macros: RecipeEditPendingDiff.Macros,
+        actions: String
+    ) -> String {
+        let before = labelledLines(macros.base)
+        let after = labelledLines(macros.proposed)
+        let allLabels = labelledLines(RecipeMacros(servings: 0, calories: 0, proteinGrams: 0, carbsGrams: 0, fatGrams: 0))
+        let items = allLabels.compactMap { entry -> String? in
+            let old = before.first { $0.label == entry.label }?.line
+            let new = after.first { $0.label == entry.label }?.line
+            guard old != nil || new != nil else { return nil }
+            return lineHTML(before: old, after: new, marker: "•", changeID: nil, actions: "")
+        }
+        guard !items.isEmpty else {
+            return ""
+        }
+
+        let list = "<ul class=\"diff-list\">\n\(items.joined(separator: "\n"))\n</ul>"
+        guard macros.isChanged else {
+            return "\(heading("Nutrition"))\n\(list)"
+        }
+
+        return "\(heading("Nutrition"))\n<div data-diff=\"block\" data-change-id=\"\(macros.id.uuidString)\">\n\(list)\n\(actions)</div>"
+    }
+
+    //* pairs each macro line with the label before its colon, in the order RecipeMacros writes them
+    private static func labelledLines(_ macros: RecipeMacros?) -> [(label: String, line: String)] {
+        (macros?.markdownLines ?? []).map { (String($0.prefix { $0 != ":" }), $0) }
     }
 }

@@ -36,10 +36,16 @@ for w in stride(from: 780, through: 2580, by: 50) {
             let size = CGSize(width: width, height: CGFloat(h - 64))
             let isTall = size.height - 22 > (width - 24) * 1.3
             var first: FrameworkBuildScreenLayout?
-            for dock in [96, 130, 158, 215] {
-                let layout = FrameworkBuildScreenLayout(size: size, dockHeight: CGFloat(dock))
+            // queued prompts add to the dock until it reaches its limit, then they scroll
+            let limit = FrameworkBuildScreenLayout.dockHeightLimit(editorHeight: size.height)
+            for (base, rows) in [96, 130, 158, 215].flatMap({ base in [0, 2, 5].map { (CGFloat(base), $0) } }) {
+                let queue = FrameworkBuildScreenLayout.queueHeight(rows: rows, dockHeight: base, limit: limit)
+                precondition(rows == 0 ? queue == 0 : queue >= 36 && queue <= CGFloat(rows) * 28 + 8)
+                let dock = base + queue
+                let layout = FrameworkBuildScreenLayout(size: size, dockHeight: dock)
                 let b = layout.builder, p = layout.preview
-                let dockTop = size.height - 14 - CGFloat(dock)
+                let dockTop = size.height - 14 - dock
+                precondition(p.height >= 260 || queue == 36, "queued prompts squeeze the paper")
 
                 if let first {
                     precondition(first.builder == b && first.preview.width == p.width, "dock height moves the panels")
@@ -55,8 +61,8 @@ for w in stride(from: 780, through: 2580, by: 50) {
                 precondition(b.maxX <= p.minX && abs(p.maxY - dockTop - tuck) < 0.001, "paper doesn't tuck under the dock")
                 precondition(tuck < CGFloat(dock) && p.height == size.height - 34 - CGFloat(dock))
                 precondition(b.maxY == size.height, "builder stops short of the window's bottom edge")
-                let clearance = FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: CGFloat(dock))
-                precondition(b.maxY - clearance <= dockTop - 12 + 0.001, "the last card can't scroll clear of the dock")
+                let clearance = FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: dock)
+                precondition(b.maxY - clearance <= dockTop - 12 + 0.001, "the last card can't scroll clear of the dock and its queue")
                 sizes += 1
 
                 for depth in 0...7 {

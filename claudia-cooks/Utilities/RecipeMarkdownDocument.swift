@@ -5,11 +5,26 @@
 
 import Foundation
 
+enum RecipePageScroll: Equatable, Sendable {
+    case top
+    case firstChange
+    case offset(Double)
+
+    fileprivate var attribute: String {
+        switch self {
+        case .top: ""
+        case .firstChange: "change"
+        case .offset(let offset): String(offset)
+        }
+    }
+}
+
 enum RecipeMarkdownDocument {
     static func html(
         markdown: String,
         framework: RecipeFramework,
-        isInteractive: Bool = true
+        isInteractive: Bool = true,
+        scroll: RecipePageScroll = .top
     ) -> String {
         let body = MarkdownToHTML.convert(RecipeMarkdownFrontmatter.renderableBody(markdown))
         return documentHTML(
@@ -17,6 +32,7 @@ enum RecipeMarkdownDocument {
             framework: framework,
             isInteractive: isInteractive,
             includesDiffStyles: false,
+            scroll: scroll,
             script: editScript(framework: framework)
         )
     }
@@ -24,14 +40,15 @@ enum RecipeMarkdownDocument {
     static func diffHTML(
         body: String,
         framework: RecipeFramework,
-        isInteractive: Bool = false
+        scroll: RecipePageScroll = .firstChange
     ) -> String {
         documentHTML(
             body: body,
             framework: framework,
-            isInteractive: isInteractive,
+            isInteractive: false,
             includesDiffStyles: true,
-            script: diffAndEditScript(framework: framework)
+            scroll: scroll,
+            script: reviewScript
         )
     }
 
@@ -40,6 +57,7 @@ enum RecipeMarkdownDocument {
         framework: RecipeFramework,
         isInteractive: Bool,
         includesDiffStyles: Bool,
+        scroll: RecipePageScroll,
         script: String
     ) -> String {
         """
@@ -60,258 +78,66 @@ enum RecipeMarkdownDocument {
         </head>
         <body
             data-interactive="\(isInteractive ? "true" : "false")"
+            data-scroll="\(scroll.attribute)"
             contenteditable="\(isInteractive ? "true" : "false")"
             spellcheck="true"
         >
         \(body)
         <script>
         \(script)
+        \(scrollScript)
         </script>
         </body>
         </html>
         """
     }
 
-    private static func diffAndEditScript(framework: RecipeFramework) -> String {
-        """
+    private static let reviewScript = """
         (function() {
-            function postReviewDecision(handlerName, changeID) {
-                if (!changeID) {
+            document.addEventListener('click', function(event) {
+                var button = event.target.closest ? event.target.closest('button[data-review]') : null;
+                if (!button || button.disabled) {
                     return;
                 }
-                var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[handlerName];
-                if (handler) {
-                    handler.postMessage(changeID);
+                event.preventDefault();
+                var change = button.closest('[data-change-id]');
+                var name = button.dataset.review === 'accept' ? 'acceptChange' : 'denyChange';
+                var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[name];
+                if (change && handler) {
+                    handler.postMessage(change.getAttribute('data-change-id'));
                 }
-            }
-
-            window.claudiaReviewChange = function(action, button, event) {
-                if (event) {
-                    event.preventDefault();
-                    event.stopImmediatePropagation();
-                }
-                var group = button && button.closest
-                    ? button.closest('.diff-change-group[data-change-id]')
-                    : null;
-                var changeID = group ? group.getAttribute('data-change-id') : null;
-                postReviewDecision(action === 'accept' ? 'acceptChange' : 'denyChange', changeID);
-                return false;
-            };
-
-            function bindReviewPopovers() {
-                document.querySelectorAll('.diff-change-group[data-change-id]').forEach(function(group) {
-                    var changeID = group.getAttribute('data-change-id');
-                    var popover = group.querySelector('.diff-review-popover');
-                    var acceptButton = group.querySelector('.diff-review-y');
-                    var denyButton = group.querySelector('.diff-review-n');
-                    if (!changeID || !popover || !acceptButton || !denyButton) {
-                        return;
-                    }
-
-                    popover.setAttribute('contenteditable', 'false');
-                    [acceptButton, denyButton].forEach(function(button) {
-                        button.setAttribute('contenteditable', 'false');
-                        button.setAttribute('tabindex', '0');
-                    });
-
-                    function handleAccept(event) {
-                        if (event) {
-                            event.preventDefault();
-                            event.stopImmediatePropagation();
-                        }
-                        postReviewDecision('acceptChange', changeID);
-                        return false;
-                    }
-
-                    function handleDeny(event) {
-                        if (event) {
-                            event.preventDefault();
-                            event.stopImmediatePropagation();
-                        }
-                        postReviewDecision('denyChange', changeID);
-                        return false;
-                    }
-
-                    acceptButton.onclick = handleAccept;
-                    denyButton.onclick = handleDeny;
-                    acceptButton.onmousedown = handleAccept;
-                    denyButton.onmousedown = handleDeny;
-                    popover.onclick = function(event) {
-                        event.stopPropagation();
-                    };
-                });
-            }
-
-            window.bindDiffReviewPopovers = bindReviewPopovers;
-            bindReviewPopovers();
-
-            if (document.body.dataset.interactive !== 'true') {
-                return;
-            }
-
-            document.querySelectorAll('.diff-line.diff-removal').forEach(function(node) {
-                node.setAttribute('contenteditable', 'false');
             });
-
-            var pendingPost;
-
-            function cleanText(value) {
-                return (value || '').replace(/\\u00a0/g, ' ').replace(/[ \\t]+/g, ' ').trim();
-            }
-
-            function diffText(node) {
-                var span = node.querySelector('.diff-text');
-                return cleanText(span ? span.innerText : node.textContent);
-            }
-
-            function blockText(node) {
-                if (node.classList && (node.classList.contains('diff-removal') || node.classList.contains('diff-addition'))) {
-                    return diffText(node);
-                }
-                return cleanText(node.innerText || node.textContent || '');
-            }
-
-            function listItemText(item) {
-                if (item.classList && (item.classList.contains('diff-removal') || item.classList.contains('diff-addition'))) {
-                    return diffText(item);
-                }
-                return cleanText(item.innerText || item.textContent || '');
-            }
-
-            function collectAdditionEdits() {
-                return Array.from(document.querySelectorAll('.diff-change-group[data-change-id]')).map(function(group) {
-                    var addition = group.querySelector('.diff-line.diff-addition');
-                    if (!addition) {
-                        return null;
-                    }
-                    return {
-                        id: group.getAttribute('data-change-id'),
-                        text: diffText(addition)
-                    };
-                }).filter(function(edit) {
-                    return edit && edit.id && edit.text;
-                });
-            }
-
-            function appendSerializedLine(lines, ordered, stepNumberRef, text) {
-                if (!text) {
-                    return;
-                }
-                stepNumberRef.value += 1;
-                var marker = ordered ? stepNumberRef.value + '. ' : '- ';
-                lines.push(marker + text);
-            }
-
-            function serializeDiffGroupLines(group, ordered, lines, stepNumberRef) {
-                Array.from(group.querySelectorAll('.diff-line')).forEach(function(line) {
-                    if (line.classList.contains('diff-addition')) {
-                        return;
-                    }
-                    appendSerializedLine(lines, ordered, stepNumberRef, diffText(line));
-                });
-            }
-
-            function serializeList(list) {
-                var ordered = list.tagName.toLowerCase() === 'ol';
-                var lines = [];
-                var stepNumber = { value: 0 };
-
-                Array.from(list.children).forEach(function(item) {
-                    if (item.classList.contains('diff-change-group')) {
-                        serializeDiffGroupLines(item, ordered, lines, stepNumber);
-                        return;
-                    }
-
-                    if (!item.tagName || item.tagName.toLowerCase() === 'li' || item.classList.contains('diff-unchanged')) {
-                        var text = listItemText(item);
-                        appendSerializedLine(lines, ordered, stepNumber, text);
-                    }
-                });
-
-                return lines.join('\\n');
-            }
-
-            function serializeDiffBlock(group) {
-                var blocks = [];
-                Array.from(group.querySelectorAll('.diff-line')).forEach(function(line) {
-                    if (line.classList.contains('diff-addition')) {
-                        return;
-                    }
-
-                    var text = diffText(line);
-                    if (!text) {
-                        return;
-                    }
-
-                    var tag = (line.tagName || '').toLowerCase();
-                    if (tag === 'h1') {
-                        blocks.push('<h1 class="recipe-title" style="color: \(framework.htmlAccentHex)">' + text + '</h1>');
-                    } else if (tag === 'p') {
-                        blocks.push(text);
-                    }
-                });
-                return blocks.join('\\n\\n');
-            }
-
-            function serializeMarkdown() {
-                var blocks = [];
-                Array.from(document.body.children).forEach(function(node) {
-                    if (node.tagName && node.tagName.toLowerCase() === 'script') {
-                        return;
-                    }
-
-                    if (node.classList.contains('diff-change-group')) {
-                        var diffBlock = serializeDiffBlock(node);
-                        if (diffBlock) {
-                            blocks.push(diffBlock);
-                        }
-                        return;
-                    }
-
-                    var tag = (node.tagName || '').toLowerCase();
-                    var text = blockText(node);
-
-                    if (!text) {
-                        return;
-                    }
-
-                    if (tag === 'figure' && node.dataset.recipe) {
-                        blocks.push(node.outerHTML);
-                    } else if (node.classList.contains('framework-label')) {
-                        blocks.push('<p class="framework-label">' + text + '</p>');
-                    } else if (tag === 'h1') {
-                        blocks.push('<h1 class="recipe-title" style="color: \(framework.htmlAccentHex)">' + text + '</h1>');
-                    } else if (tag === 'h2') {
-                        blocks.push('## ' + text);
-                    } else if (tag === 'h3') {
-                        blocks.push('### ' + text);
-                    } else if (tag === 'ul' || tag === 'ol') {
-                        var list = serializeList(node);
-                        if (list) {
-                            blocks.push(list);
-                        }
-                    } else {
-                        blocks.push(text);
-                    }
-                });
-                return blocks.join('\\n\\n');
-            }
-
-            function postMarkdownChange() {
-                window.clearTimeout(pendingPost);
-                pendingPost = window.setTimeout(function() {
-                    var payload = {
-                        markdown: serializeMarkdown(),
-                        additions: collectAdditionEdits()
-                    };
-                    window.webkit.messageHandlers.markdownChange.postMessage(JSON.stringify(payload));
-                }, 250);
-            }
-
-            document.body.addEventListener('input', postMarkdownChange);
         })();
         """
-    }
+
+    private static let scrollScript = """
+        (function() {
+            var target = document.body.dataset.scroll || '';
+            var pendingPost;
+
+            window.claudiaApplyScroll = function() {
+                if (target === 'change') {
+                    var first = document.querySelector('[data-change-id]');
+                    if (first) {
+                        first.scrollIntoView({ block: 'center' });
+                    }
+                } else if (target) {
+                    document.body.scrollTop = parseFloat(target) || 0;
+                }
+            };
+            window.claudiaApplyScroll();
+
+            document.body.addEventListener('scroll', function() {
+                window.clearTimeout(pendingPost);
+                pendingPost = window.setTimeout(function() {
+                    var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.scrollChange;
+                    if (handler) {
+                        handler.postMessage(document.body.scrollTop);
+                    }
+                }, 80);
+            });
+        })();
+        """
 
     private static func editScript(framework: RecipeFramework) -> String {
         """
@@ -399,14 +225,6 @@ enum RecipeMarkdownDocument {
         :root {
             color-scheme: light dark;
             --accent: \(framework.htmlAccentHex);
-            --diff-popover-fg: #636366;
-            --diff-popover-border: rgba(0, 0, 0, 0.18);
-        }
-        @media (prefers-color-scheme: dark) {
-            :root {
-                --diff-popover-fg: #aeaeb2;
-                --diff-popover-border: rgba(255, 255, 255, 0.18);
-            }
         }
         * { box-sizing: border-box; }
         html {
@@ -486,150 +304,109 @@ enum RecipeMarkdownDocument {
         if includesDiffStyles {
             rules += """
 
-        .recipe-summary {
-            margin: 0 0 8px;
-            color: #636366;
-        }
-        .recipe-empty {
-            margin: 0 0 8px;
-            color: #aeaeb2;
-            font-size: 0.95rem;
-        }
-        ul.recipe-diff-list {
+        .diff-list {
             list-style: none;
             padding-left: 0;
-            margin: 0 0 8px;
         }
-        ul.recipe-diff-list > li {
-            display: block;
-            margin: 0 0 4px;
-            padding: 0;
-        }
-        ul.recipe-diff-list > li.diff-unchanged {
-            padding-left: 0;
-        }
-        ul.recipe-diff-list > li:last-child {
-            margin-bottom: 0;
-        }
-        .diff-change-group {
+        .diff-list > li {
             position: relative;
-            list-style: none;
+            padding-left: 16px;
         }
-        .diff-change-block {
-            margin: 0 0 8px;
-        }
-        .diff-line.diff-review-anchor {
-            position: relative;
-        }
-        .diff-change-group .diff-line {
-            display: block;
-            margin: 0 0 4px;
-        }
-        .diff-change-group .diff-line:last-of-type {
-            margin-bottom: 0;
-        }
-        .diff-review-popover {
-            display: inline-flex;
+        .diff-marker {
             position: absolute;
-            right: 0;
-            bottom: 0;
-            transform: translateY(calc(50% + 0.5lh));
-            z-index: 20;
-            align-items: stretch;
-            gap: 0;
-            padding: 0;
-            border-radius: 4px;
-            border: 1px solid var(--diff-popover-border);
-            background: #ffffff;
-            color: var(--diff-popover-fg);
-            overflow: hidden;
-            pointer-events: auto;
+            left: -8px;
+            width: 24px;
+            padding-right: 0.35em;
+            text-align: right;
             -webkit-user-select: none;
             user-select: none;
-            -webkit-user-modify: read-only;
         }
-        @media (prefers-color-scheme: dark) {
-            .diff-review-popover {
-                background: #2c2c2e;
-            }
+        [data-change-id] {
+            position: relative;
+            padding-right: 52px;
         }
-        .diff-review-y,
-        .diff-review-n {
-            width: 22px;
-            height: 16px;
-            min-width: 22px;
-            min-height: 16px;
-            max-width: 22px;
-            max-height: 16px;
-            padding: 0;
-            margin: 0;
-            border: none;
-            border-radius: 0;
-            font: 600 0.62rem/1 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
-            color: var(--diff-popover-fg);
-            background: transparent;
-            cursor: pointer;
-            flex: 0 0 auto;
-            box-sizing: border-box;
-            pointer-events: auto;
-            -webkit-user-select: none;
-            user-select: none;
-            -webkit-appearance: none;
-            appearance: none;
+        .diff-list > li:is([data-diff="added"], [data-diff="removed"]) {
+            margin: -2px -6px 2px;
+            padding: 2px 58px 2px 22px;
+            border-radius: 6px;
         }
-        .diff-review-y {
-            border-right: 1px solid var(--diff-popover-border);
+        .diff-list > li:is([data-diff="added"], [data-diff="removed"]):last-child {
+            margin-bottom: -2px;
         }
-        .diff-review-y:hover,
-        .diff-review-n:hover {
-            background: transparent;
-            color: var(--diff-popover-fg);
+        .diff-list > li:is([data-diff="added"], [data-diff="removed"]) > .diff-marker {
+            left: -2px;
         }
-        .diff-prefix {
-            display: inline-block;
-            width: 18px;
-            margin-right: 6px;
-            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-            font-size: 0.92em;
-            font-weight: 700;
-            vertical-align: baseline;
-            user-select: none;
-            -webkit-user-select: none;
+        [data-diff="block"] .diff-list {
+            margin-bottom: 0;
         }
-        .diff-text {
-            display: inline;
+        [data-diff="block"] {
+            margin-bottom: 8px;
         }
-        .diff-line.diff-addition,
-        .diff-addition {
+        [data-diff="block"] li:is([data-diff="added"], [data-diff="removed"]) {
+            padding-right: 6px;
+        }
+        [data-diff="added"], ins {
             color: #1b7f3b;
             background: rgba(27, 127, 59, 0.16);
-            border-radius: 6px;
-            padding: 2px 6px;
         }
-        .diff-line.diff-addition .diff-prefix,
-        .diff-addition .diff-prefix {
-            color: #1b7f3b;
-        }
-        .diff-line.diff-removal,
-        .diff-removal {
+        [data-diff="removed"], del {
             color: #b42318;
             background: rgba(180, 35, 24, 0.14);
-            border-radius: 6px;
-            padding: 2px 6px;
-            cursor: default;
         }
-        .diff-line.diff-removal .diff-text,
-        .diff-removal .diff-text {
+        [data-diff="removed"] .diff-text, del {
             text-decoration: line-through;
             text-decoration-color: currentColor;
         }
-        .diff-line.diff-removal .diff-prefix,
-        .diff-removal .diff-prefix {
-            color: #b42318;
+        ins, del {
+            padding: 0 2px;
+            border-radius: 3px;
+            -webkit-box-decoration-break: clone;
+            box-decoration-break: clone;
         }
-        h1.diff-line,
-        p.diff-line {
-            display: block;
+        ins {
+            text-decoration: none;
+        }
+        .diff-actions {
+            position: absolute;
+            top: 0;
+            right: 0;
+            display: flex;
+            align-items: center;
+            gap: 2px;
+            height: 1lh;
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        li:is([data-diff="added"], [data-diff="removed"]) > .diff-actions {
+            top: 2px;
+            right: 6px;
+        }
+        .diff-action {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 22px;
+            height: 18px;
+            margin: 0;
+            padding: 0;
+            border: 0;
+            border-radius: 6px;
+            background: transparent;
+            color: #636366;
+            cursor: pointer;
+            -webkit-appearance: none;
+            appearance: none;
+        }
+        .diff-action:hover {
+            background: rgba(0, 0, 0, 0.08);
+        }
+        .diff-action:active {
+            background: rgba(0, 0, 0, 0.14);
+        }
+        .diff-action:disabled {
+            background: transparent;
+            opacity: 0.35;
+            cursor: default;
         }
         """
         }

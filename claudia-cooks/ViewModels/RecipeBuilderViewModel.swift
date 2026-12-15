@@ -20,13 +20,35 @@ final class RecipeBuilderViewModel {
     var errorMessage: String?
     var promptError: RecipePromptError?
     private(set) var rejectedTag: UUID?
-
-    var canEditGeneratedRecipe: Bool {
-        currentRecipe?.hasMinimumRecipeContent == true && !isGenerating
-    }
+    var editPromptDraft = ""
+    private(set) var editQueue = RecipeEditPromptQueue()
+    private(set) var activeEditPrompt: String?
+    private(set) var showsNoChangesNotice = false
+    @ObservationIgnored var noChangesNoticeDuration: Duration = .seconds(3)
 
     var hasPendingRecipeEdit: Bool {
         pendingRecipeEdit?.hasChanges == true
+    }
+
+    var canReviewPendingRecipeEdit: Bool {
+        hasPendingRecipeEdit && !isGenerating && editQueue.isEmpty
+    }
+
+    //* true from the first edit prompt until its changes are all accepted or rejected
+    var isEditSessionActive: Bool {
+        activeEditPrompt != nil || !editQueue.isEmpty || hasPendingRecipeEdit
+    }
+
+    //* the dock takes edit prompts while this holds, and generation prompts otherwise
+    var acceptsEditPrompts: Bool {
+        if isGenerating || isEditSessionActive {
+            return true
+        }
+        return currentRecipe?.hasMinimumRecipeContent == true && !hasStaleSelections
+    }
+
+    var canSendEditPrompt: Bool {
+        !isGenerating || !editQueue.isFull
     }
 
     var hasStaleSelections: Bool {
@@ -57,7 +79,7 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private var lastGeneratedSelections: RecipeSelections?
     //* the last settled recipe, held from the moment a generation starts replacing it
     @ObservationIgnored private var generationRestorePoint: RecipeEditUndoSnapshot?
-    @ObservationIgnored private var activeEditPrompt: String?
+    @ObservationIgnored private var noChangesNoticeTask: Task<Void, Never>?
     @ObservationIgnored private let recipeEditUndoManager = UndoManager()
 
     var usesExplicitGenerateTrigger: Bool {
@@ -211,16 +233,20 @@ final class RecipeBuilderViewModel {
         persistSelectionsAndRefreshPreview()
     }
 
-    /// Stops the active request and puts back the recipe it was replacing.
-    /// Returns the prompt when the request was an edit, so it can be submitted again.
+    /// Stops the active request, clears the queue and puts back the recipe a generation was replacing.
+    /// A stopped edit prompt goes back to the draft, and the changes from earlier prompts stay pending.
     @discardableResult
     func stopGeneration() -> String? {
         guard isGenerating else { return nil }
+        let stoppedEditPrompt = activeEditPrompt
         cancelActiveGeneration()
         if let generationRestorePoint {
             restoreRecipeEditSnapshot(generationRestorePoint)
         }
-        return activeEditPrompt
+        if let stoppedEditPrompt {
+            returnEditPromptToDraft(stoppedEditPrompt)
+        }
+        return stoppedEditPrompt
     }
 
     private func holdGenerationRestorePoint() {
@@ -237,6 +263,9 @@ final class RecipeBuilderViewModel {
         isGenerating = false
         generationRestorePoint = nil
         errorMessage = nil
+        editQueue.removeAll()
+        activeEditPrompt = nil
+        recipeEditUndoManager.removeAllActions()
 
         promptError = nil
         selections = newSelections
@@ -270,6 +299,7 @@ final class RecipeBuilderViewModel {
         guard acceptsPrompt(trimmed) else { return }
         holdGenerationRestorePoint()
         pendingRecipeEdit = nil
+        editQueue.removeAll()
 
         if trimmed.isEmpty {
             selections.customPrompt = ""
@@ -286,91 +316,125 @@ final class RecipeBuilderViewModel {
         scheduleGeneration(force: true)
     }
 
-    func submitRecipeEditPrompt(_ prompt: String) {
+    //* runs the prompt at once when the model is idle, and queues it behind the running one otherwise
+    @discardableResult
+    func submitRecipeEditPrompt(_ prompt: String) -> Bool {
         let capped = String(prompt.prefix(RecipeSelections.maxEditPromptLength))
         let editPrompt = capped.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !editPrompt.isEmpty, acceptsPrompt(editPrompt) else {
-            return
+        guard !editPrompt.isEmpty, acceptsEditPrompt(editPrompt) else {
+            return false
         }
 
-        let recipe = currentRecipe ?? pendingRecipeEdit?.originalRecipe
-        guard let recipe else {
-            return
+        if isGenerating {
+            return editQueue.append(editPrompt)
         }
 
-        scheduleRecipeEdit(recipe: recipe, editPrompt: editPrompt)
+        guard currentRecipe?.hasMinimumRecipeContent == true else {
+            return false
+        }
+
+        errorMessage = mlxSetup.modelAvailability
+        startRecipeEdit(editPrompt)
+        return true
+    }
+
+    func submitEditPromptDraft() {
+        if submitRecipeEditPrompt(editPromptDraft) {
+            editPromptDraft = ""
+        }
+    }
+
+    func removeQueuedEditPrompt(_ id: UUID) {
+        editQueue.remove(id)
+    }
+
+    //* pulls a queued prompt into the draft, and a draft with text takes that prompt's place
+    func editQueuedEditPrompt(_ id: UUID) {
+        let typed = String(editPromptDraft.prefix(RecipeSelections.maxEditPromptLength))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard acceptsEditPrompt(typed), let text = editQueue.take(id, replacingWith: typed) else {
+            return
+        }
+        editPromptDraft = text
     }
 
     func acceptPendingRecipeEditChange(_ changeID: UUID) {
-        guard var pendingRecipeEdit,
-              let changeIndex = pendingRecipeEdit.changes.firstIndex(where: { $0.id == changeID }) else {
+        guard canReviewPendingRecipeEdit, var review = pendingRecipeEdit else {
             return
         }
 
-        registerRecipeEditUndo()
-
-        let change = pendingRecipeEdit.changes.remove(at: changeIndex)
-        let updatedRecipe = RecipeEditToolCallApplier.apply(
-            change,
-            to: currentRecipe ?? pendingRecipeEdit.originalRecipe
-        )
-
-        commitRecipeEdit(updatedRecipe)
-
-        if pendingRecipeEdit.changes.isEmpty {
-            self.pendingRecipeEdit = nil
-        } else {
-            pendingRecipeEdit.originalRecipe = updatedRecipe
-            self.pendingRecipeEdit = pendingRecipeEdit
+        let snapshot = captureRecipeEditSnapshot()
+        guard review.accept(changeID) else {
+            return
         }
+
+        registerRecipeEditUndo(restoring: snapshot)
+        commitRecipeEdit(review.acceptedRecipe)
+        pendingRecipeEdit = review.hasChanges ? review : nil
     }
 
     func denyPendingRecipeEditChange(_ changeID: UUID) {
-        guard var pendingRecipeEdit else {
+        guard canReviewPendingRecipeEdit, var review = pendingRecipeEdit else {
             return
         }
 
-        registerRecipeEditUndo()
-
-        pendingRecipeEdit.changes.removeAll { $0.id == changeID }
-
-        if pendingRecipeEdit.changes.isEmpty {
-            self.pendingRecipeEdit = nil
-        } else {
-            self.pendingRecipeEdit = pendingRecipeEdit
+        let snapshot = captureRecipeEditSnapshot()
+        guard review.reject(changeID) else {
+            return
         }
+
+        registerRecipeEditUndo(restoring: snapshot)
+        pendingRecipeEdit = review.hasChanges ? review : nil
     }
 
     func acceptAllPendingRecipeEditChanges() {
-        guard let pendingRecipeEdit else {
+        guard canReviewPendingRecipeEdit, let review = pendingRecipeEdit else {
             return
         }
 
-        registerRecipeEditUndo()
-
-        commitRecipeEdit(pendingRecipeEdit.proposedRecipe)
-        self.pendingRecipeEdit = nil
+        registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
+        commitRecipeEdit(review.proposedRecipe)
+        pendingRecipeEdit = nil
     }
 
-    func updateRecipeDuringPendingEdit(_ update: PendingDiffMarkdownUpdate) {
-        guard var pendingRecipeEdit,
-              let parsedRecipe = RecipeMarkdownRecipeParser.parse(update.markdown, framework: framework) else {
+    func rejectAllPendingRecipeEditChanges() {
+        guard canReviewPendingRecipeEdit else {
             return
         }
 
-        pendingRecipeEdit.originalRecipe = parsedRecipe
+        registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
+        pendingRecipeEdit = nil
+    }
 
-        for edit in update.additions {
-            guard let changeID = UUID(uuidString: edit.id),
-                  let changeIndex = pendingRecipeEdit.changes.firstIndex(where: { $0.id == changeID }) else {
-                continue
-            }
-
-            pendingRecipeEdit.changes[changeIndex].after = edit.text
+    private func acceptsEditPrompt(_ prompt: String) -> Bool {
+        do {
+            try RecipePromptError.validate(prompt)
+            promptError = nil
+            return true
+        } catch {
+            promptError = error
+            return false
         }
+    }
 
-        self.pendingRecipeEdit = pendingRecipeEdit
-        currentRecipe = parsedRecipe
+    private func returnEditPromptToDraft(_ prompt: String) {
+        let typed = editPromptDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let draft = typed.isEmpty ? prompt : prompt + "\n" + typed
+        editPromptDraft = String(draft.prefix(RecipeSelections.maxEditPromptLength))
+    }
+
+    private func showNoChangesNotice() {
+        noChangesNoticeTask?.cancel()
+        showsNoChangesNotice = true
+        let duration = noChangesNoticeDuration
+        noChangesNoticeTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: duration)
+            } catch {
+                return
+            }
+            self?.showsNoChangesNotice = false
+        }
     }
 
     private struct RecipeEditUndoSnapshot {
@@ -396,27 +460,26 @@ final class RecipeBuilderViewModel {
         onRecipeMarkdownChanged?(recipeMarkdown)
     }
 
-    private func registerRecipeEditUndo() {
-        let snapshot = captureRecipeEditSnapshot()
+    private func registerRecipeEditUndo(restoring snapshot: RecipeEditUndoSnapshot) {
         recipeEditUndoManager.registerUndo(withTarget: self) { viewModel in
             let currentSnapshot = viewModel.captureRecipeEditSnapshot()
             viewModel.restoreRecipeEditSnapshot(snapshot)
-            viewModel.registerRecipeEditUndoRestoring(to: currentSnapshot)
-        }
-        recipeEditUndoManager.setActionName("Review Recipe Change")
-    }
-
-    private func registerRecipeEditUndoRestoring(to snapshot: RecipeEditUndoSnapshot) {
-        recipeEditUndoManager.registerUndo(withTarget: self) { viewModel in
-            let currentSnapshot = viewModel.captureRecipeEditSnapshot()
-            viewModel.restoreRecipeEditSnapshot(snapshot)
-            viewModel.registerRecipeEditUndoRestoring(to: currentSnapshot)
+            // an accepted change is already in the saved file, so the restored recipe replaces it there
+            if let recipe = snapshot.currentRecipe, snapshot.recipeMarkdown != currentSnapshot.recipeMarkdown {
+                viewModel.onRecipeGenerated?(recipe, snapshot.recipeMarkdown)
+            }
+            viewModel.registerRecipeEditUndo(restoring: currentSnapshot)
         }
         recipeEditUndoManager.setActionName("Review Recipe Change")
     }
 
     private func persistSelectionsAndRefreshPreview() {
         onSelectionsChanged?(selections)
+
+        // ingredient changes wait for Regenerate while edit prompts run or their changes are in review
+        guard !isEditSessionActive else {
+            return
+        }
 
         if selections.ingredientMakeup.isEmpty {
             if selections.normalizedCustomPrompt.isEmpty {
@@ -428,7 +491,9 @@ final class RecipeBuilderViewModel {
         if selections.ingredientMakeup != lastGeneratedMakeup,
            !generationService.usesExplicitGenerateTrigger {
             holdGenerationRestorePoint()
+            let queuedForNextRecipe = editQueue
             cancelActiveGeneration()
+            editQueue = queuedForNextRecipe
             currentRecipe = nil
             pendingRecipeEdit = nil
             setRecipeMarkdown("")
@@ -451,6 +516,17 @@ final class RecipeBuilderViewModel {
         generationRequestID += 1
         isGenerating = false
         lastStreamRenderInstant = nil
+        activeEditPrompt = nil
+        editQueue.removeAll()
+    }
+
+    private func runNextQueuedEdit() {
+        activeEditPrompt = nil
+        guard let next = editQueue.popFirst() else {
+            isGenerating = false
+            return
+        }
+        startRecipeEdit(next)
     }
 
     private func scheduleGenerationIfMakeupChanged(debounced: Bool = false) {
@@ -476,7 +552,8 @@ final class RecipeBuilderViewModel {
             return
         }
 
-        guard !selections.ingredientMakeup.isEmpty,
+        guard !isEditSessionActive,
+              !selections.ingredientMakeup.isEmpty,
               selections.ingredientMakeup != lastGeneratedMakeup else {
             return
         }
@@ -516,33 +593,18 @@ final class RecipeBuilderViewModel {
         }
     }
 
-    private func scheduleRecipeEdit(recipe: GeneratedRecipe, editPrompt: String) {
+    private func startRecipeEdit(_ editPrompt: String) {
         debounceTask?.cancel()
         generationRestorePoint = nil
+        recipeEditUndoManager.removeAllActions()
         activeEditPrompt = editPrompt
+        isGenerating = true
+        lastStreamRenderInstant = nil
         generationRequestID += 1
         let requestID = generationRequestID
-        let framework = framework
-        let selections = selections
 
         debounceTask = Task { [weak self] in
-            do {
-                try await Task.sleep(for: .milliseconds(150))
-            } catch {
-                return
-            }
-
-            guard let self, requestID == self.generationRequestID else {
-                return
-            }
-
-            await self.performRecipeEdit(
-                requestID: requestID,
-                framework: framework,
-                selections: selections,
-                recipe: recipe,
-                editPrompt: editPrompt
-            )
+            await self?.performRecipeEdit(requestID: requestID, editPrompt: editPrompt)
         }
     }
 
@@ -568,6 +630,7 @@ final class RecipeBuilderViewModel {
 
         guard selections.hasGenerationInput else {
             isGenerating = false
+            editQueue.removeAll()
             return
         }
 
@@ -575,12 +638,14 @@ final class RecipeBuilderViewModel {
             guard !selections.ingredientMakeup.isEmpty,
                   selections.ingredientMakeup != lastGeneratedMakeup else {
                 isGenerating = false
+                editQueue.removeAll()
                 return
             }
         }
 
         if mlxSetup.modelAvailability != nil {
             isGenerating = false
+            editQueue.removeAll()
             return
         }
 
@@ -588,6 +653,7 @@ final class RecipeBuilderViewModel {
         lastStreamRenderInstant = nil
         holdGenerationRestorePoint()
         pendingRecipeEdit = nil
+        recipeEditUndoManager.removeAllActions()
 
         do {
             let recipe = try await generationService.generateRecipe(
@@ -618,7 +684,7 @@ final class RecipeBuilderViewModel {
             setRecipeMarkdown(renderedMarkdown, structuredRecipe: committedRecipe)
             lastGeneratedSelections = selections
             onRecipeGenerated?(committedRecipe, renderedMarkdown)
-            isGenerating = false
+            runNextQueuedEdit()
         } catch {
             guard requestID == generationRequestID else {
                 return
@@ -630,21 +696,12 @@ final class RecipeBuilderViewModel {
             }
 
             isGenerating = false
+            editQueue.removeAll()
             errorMessage = Self.userFacingGenerationError(error)
         }
     }
 
-    private func performRecipeEdit(
-        requestID: Int,
-        framework: RecipeFramework,
-        selections: RecipeSelections,
-        recipe: GeneratedRecipe,
-        editPrompt: String
-    ) async {
-        guard requestID == generationRequestID else {
-            return
-        }
-
+    private func performRecipeEdit(requestID: Int, editPrompt: String) async {
         if generationService.lastAvailability == nil {
             await mlxSetup.refreshAvailability()
         }
@@ -653,19 +710,18 @@ final class RecipeBuilderViewModel {
             return
         }
 
-        errorMessage = nil
-
-        guard mlxSetup.modelAvailability == nil else {
-            isGenerating = false
+        guard mlxSetup.modelAvailability == nil, let recipe = currentRecipe else {
+            errorMessage = mlxSetup.modelAvailability
+            returnEditPromptToDraft(editPrompt)
+            runNextQueuedEdit()
             return
         }
 
-        isGenerating = true
-        lastStreamRenderInstant = nil
+        var review = pendingRecipeEdit ?? RecipeEditPendingDiff(recipe: recipe)
 
         do {
             let patch = try await generationService.editRecipe(
-                recipe,
+                review.proposedRecipe,
                 framework: framework,
                 editPrompt: editPrompt
             )
@@ -674,21 +730,13 @@ final class RecipeBuilderViewModel {
                 return
             }
 
-            if var existingPendingEdit = pendingRecipeEdit, existingPendingEdit.hasChanges {
-                existingPendingEdit.changes.append(contentsOf: patch.changes)
-                existingPendingEdit.proposedRecipe = Self.recipe(
-                    byApplying: existingPendingEdit.changes,
-                    to: existingPendingEdit.originalRecipe
-                )
-                pendingRecipeEdit = existingPendingEdit
+            if patch.changes.isEmpty {
+                showNoChangesNotice()
             } else {
-                pendingRecipeEdit = RecipeEditPendingDiff(
-                    originalRecipe: recipe,
-                    proposedRecipe: patch.recipe,
-                    changes: patch.changes
-                )
+                review.merge(patch.changes)
+                pendingRecipeEdit = review.hasChanges ? review : nil
             }
-            isGenerating = false
+            runNextQueuedEdit()
         } catch {
             guard requestID == generationRequestID else {
                 return
@@ -699,8 +747,9 @@ final class RecipeBuilderViewModel {
                 return
             }
 
-            isGenerating = false
             errorMessage = Self.userFacingGenerationError(error)
+            returnEditPromptToDraft(editPrompt)
+            runNextQueuedEdit()
         }
     }
 
@@ -743,15 +792,6 @@ final class RecipeBuilderViewModel {
         onRecipeMarkdownChanged?(markdown)
     }
 
-    private static func recipe(
-        byApplying changes: [RecipeEditAppliedChange],
-        to recipe: GeneratedRecipe
-    ) -> GeneratedRecipe {
-        changes.reduce(recipe) { partialRecipe, change in
-            RecipeEditToolCallApplier.apply(change, to: partialRecipe)
-        }
-    }
-
     private func commitRecipeEdit(_ recipe: GeneratedRecipe) {
         let renderedMarkdown = RecipeMarkdownRenderer.render(
             recipe: recipe,
@@ -762,7 +802,8 @@ final class RecipeBuilderViewModel {
         committedRecipe.syncIngredientsFromEntries()
         currentRecipe = committedRecipe
         setRecipeMarkdown(renderedMarkdown, structuredRecipe: committedRecipe)
-        lastGeneratedSelections = selections
+        // selections changed during the review stay stale, so the dock offers Regenerate afterwards
+        lastGeneratedSelections = lastGeneratedSelections ?? selections
         onRecipeGenerated?(committedRecipe, renderedMarkdown)
     }
 

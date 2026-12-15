@@ -12,8 +12,8 @@ struct FramedMarkdownPreview: View {
     let framework: RecipeFramework
     var pendingDiff: RecipeEditPendingDiff? = nil
     var isInteractive: Bool = true
+    var isReviewEnabled: Bool = true
     var onMarkdownChange: ((String) -> Void)? = nil
-    var onPendingDiffMarkdownChange: ((PendingDiffMarkdownUpdate) -> Void)? = nil
     var onAcceptPendingChange: ((UUID) -> Void)? = nil
     var onDenyPendingChange: ((UUID) -> Void)? = nil
     var recipeEditUndoManager: UndoManager? = nil
@@ -25,8 +25,8 @@ struct FramedMarkdownPreview: View {
             framework: framework,
             pendingDiff: pendingDiff,
             isInteractive: isInteractive,
+            isReviewEnabled: isReviewEnabled,
             onMarkdownChange: onMarkdownChange,
-            onPendingDiffMarkdownChange: onPendingDiffMarkdownChange,
             onAcceptPendingChange: onAcceptPendingChange,
             onDenyPendingChange: onDenyPendingChange,
             recipeEditUndoManager: recipeEditUndoManager,
@@ -49,8 +49,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     let framework: RecipeFramework
     var pendingDiff: RecipeEditPendingDiff? = nil
     var isInteractive: Bool = true
+    var isReviewEnabled: Bool = true
     var onMarkdownChange: ((String) -> Void)? = nil
-    var onPendingDiffMarkdownChange: ((PendingDiffMarkdownUpdate) -> Void)? = nil
     var onAcceptPendingChange: ((UUID) -> Void)? = nil
     var onDenyPendingChange: ((UUID) -> Void)? = nil
     var recipeEditUndoManager: UndoManager? = nil
@@ -59,7 +59,6 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     func makeCoordinator() -> Coordinator {
         Coordinator(
             onMarkdownChange: onMarkdownChange,
-            onPendingDiffMarkdownChange: onPendingDiffMarkdownChange,
             onAcceptPendingChange: onAcceptPendingChange,
             onDenyPendingChange: onDenyPendingChange
         )
@@ -76,27 +75,25 @@ struct MarkdownRecipePreview: NSViewRepresentable {
 
     func updateNSView(_ webView: RecipePreviewWebView, context: Context) {
         context.coordinator.onMarkdownChange = onMarkdownChange
-        context.coordinator.onPendingDiffMarkdownChange = onPendingDiffMarkdownChange
         context.coordinator.onAcceptPendingChange = onAcceptPendingChange
         context.coordinator.onDenyPendingChange = onDenyPendingChange
         webView.recipeEditUndoManager = recipeEditUndoManager
 
-        let pendingDiffFingerprint = pendingDiff.map(PendingDiffDisplayFingerprint.init)
         let shouldReload: Bool
 
         let undoRevisionChanged = context.coordinator.lastRecipeEditReviewUndoRevision != recipeEditReviewUndoRevision
 
-        if pendingDiff?.hasChanges == true {
+        if let shownDiff {
             shouldReload = undoRevisionChanged
-                || context.coordinator.lastPendingDiffFingerprint != pendingDiffFingerprint
+                || context.coordinator.lastPendingDiff != shownDiff
                 || context.coordinator.lastFramework != framework
-                || context.coordinator.lastIsInteractive != isInteractive
+                || context.coordinator.lastIsReviewEnabled != isReviewEnabled
         } else {
             shouldReload = undoRevisionChanged
                 || context.coordinator.lastMarkdown != markdown
                 || context.coordinator.lastFramework != framework
                 || context.coordinator.lastIsInteractive != isInteractive
-                || context.coordinator.lastPendingDiffFingerprint != nil
+                || context.coordinator.lastPendingDiff != nil
         }
 
         if shouldReload {
@@ -115,26 +112,42 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         proposal.replacingUnspecifiedDimensions(by: .zero)
     }
 
+    private var shownDiff: RecipeEditPendingDiff? {
+        pendingDiff?.hasChanges == true ? pendingDiff : nil
+    }
+
     private func load(into webView: RecipePreviewWebView, coordinator: Coordinator) {
+        let scroll: RecipePageScroll
+        if shownDiff != nil, coordinator.lastPendingDiff == nil {
+            scroll = .firstChange
+        } else if shownDiff != nil || coordinator.lastPendingDiff != nil || coordinator.lastMarkdown == markdown {
+            scroll = .offset(coordinator.scrollOffset)
+        } else {
+            scroll = .top
+            coordinator.scrollOffset = 0
+        }
+
         coordinator.lastMarkdown = markdown
         coordinator.lastFramework = framework
         coordinator.lastIsInteractive = isInteractive
-        coordinator.lastPendingDiff = pendingDiff
-        coordinator.lastPendingDiffFingerprint = pendingDiff.map(PendingDiffDisplayFingerprint.init)
+        coordinator.lastIsReviewEnabled = isReviewEnabled
+        coordinator.lastPendingDiff = shownDiff
         coordinator.lastRecipeEditReviewUndoRevision = recipeEditReviewUndoRevision
 
         let html: String
-        if let pendingDiff, pendingDiff.hasChanges {
+        if let shownDiff {
             html = RecipeMarkdownDiffRenderer.html(
-                pendingDiff: pendingDiff,
+                pendingDiff: shownDiff,
                 framework: framework,
-                isInteractive: isInteractive
+                isReviewEnabled: isReviewEnabled,
+                scroll: scroll
             )
         } else {
             html = RecipeMarkdownDocument.html(
                 markdown: markdown,
                 framework: framework,
-                isInteractive: isInteractive
+                isInteractive: isInteractive,
+                scroll: scroll
             )
         }
 
@@ -145,23 +158,21 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         var lastMarkdown: String?
         var lastFramework: RecipeFramework?
         var lastIsInteractive = true
+        var lastIsReviewEnabled = true
         var lastPendingDiff: RecipeEditPendingDiff?
-        var lastPendingDiffFingerprint: PendingDiffDisplayFingerprint?
+        var scrollOffset: Double = 0
         var lastRecipeEditReviewUndoRevision: Int?
         weak var webView: RecipePreviewWebView?
         var onMarkdownChange: ((String) -> Void)?
-        var onPendingDiffMarkdownChange: ((PendingDiffMarkdownUpdate) -> Void)?
         var onAcceptPendingChange: ((UUID) -> Void)?
         var onDenyPendingChange: ((UUID) -> Void)?
 
         init(
             onMarkdownChange: ((String) -> Void)?,
-            onPendingDiffMarkdownChange: ((PendingDiffMarkdownUpdate) -> Void)?,
             onAcceptPendingChange: ((UUID) -> Void)?,
             onDenyPendingChange: ((UUID) -> Void)?
         ) {
             self.onMarkdownChange = onMarkdownChange
-            self.onPendingDiffMarkdownChange = onPendingDiffMarkdownChange
             self.onAcceptPendingChange = onAcceptPendingChange
             self.onDenyPendingChange = onDenyPendingChange
         }
@@ -170,7 +181,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             guard let preview = webView as? RecipePreviewWebView else { return }
             preview.prepareInlineScrolling()
             preview.syncTypographyToViewport()
-            webView.evaluateJavaScript("window.bindDiffReviewPopovers && window.bindDiffReviewPopovers();", completionHandler: nil)
+            // the type size above reflows the page, so the scroll target is applied again
+            webView.evaluateJavaScript("window.claudiaApplyScroll && window.claudiaApplyScroll();", completionHandler: nil)
         }
 
         func userContentController(
@@ -183,14 +195,12 @@ struct MarkdownRecipePreview: NSViewRepresentable {
                     return
                 }
 
-                if let data = payload.data(using: .utf8),
-                   let update = try? JSONDecoder().decode(PendingDiffMarkdownUpdate.self, from: data) {
-                    onPendingDiffMarkdownChange?(update)
-                    return
-                }
-
                 lastMarkdown = payload
                 onMarkdownChange?(payload)
+            case "scrollChange":
+                if let offset = message.body as? NSNumber {
+                    scrollOffset = offset.doubleValue
+                }
             case "acceptChange":
                 guard let changeIDString = messageBodyString(from: message.body),
                       let changeID = UUID(uuidString: changeIDString) else {
@@ -255,6 +265,7 @@ final class RecipePreviewWebView: WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.suppressesIncrementalRendering = true
         configuration.userContentController.add(messageHandler, name: "markdownChange")
+        configuration.userContentController.add(messageHandler, name: "scrollChange")
         configuration.userContentController.add(messageHandler, name: "acceptChange")
         configuration.userContentController.add(messageHandler, name: "denyChange")
         super.init(frame: .zero, configuration: configuration)
