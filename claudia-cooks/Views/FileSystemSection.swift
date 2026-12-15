@@ -6,6 +6,7 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @Observable
 final class RecipeHover {
@@ -101,17 +102,7 @@ struct FileSystemSection: View {
                                 Color.clear
                                     .frame(height: 36)
                                     .contentShape(Rectangle())
-                                    .onDrop(
-                                        of: [Self.dragType],
-                                        delegate: SidebarTrailingDropDelegate(
-                                            lastRecipeID: lastRecipe.id,
-                                            recipeIDs: recipes.map(\.id),
-                                            isFiltering: isSearchActive,
-                                            draggedRecipeID: $draggedRecipeID,
-                                            dropPlacement: $dropPlacement,
-                                            onMove: move
-                                        )
-                                    )
+                                    .onDrop(of: Self.dragTypes, delegate: dropDelegate(targetRecipeID: lastRecipe.id, rowHeight: nil))
                             }
                         }
                         .padding(.horizontal, 10)
@@ -398,32 +389,19 @@ struct FileSystemSection: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .onDrag {
             clearHover(for: recipe)
-            let provider = fileURL(recipe).flatMap { NSItemProvider(contentsOf: $0) } ?? NSItemProvider()
-            // keep Finder file drag working during search, while turning off list reorder
-            if !isSearchActive {
-                draggedRecipeID = recipe.id
-                let data = Data(recipe.id.uuidString.utf8)
-                provider.registerDataRepresentation(forTypeIdentifier: Self.dragType, visibility: .ownProcess) { completion in
-                    completion(data, nil)
-                    return nil
-                }
-            } else {
+            draggedRecipeID = canDragToReorder ? recipe.id : nil
+            dropPlacement = nil
+            return dragProvider(for: recipe)
+        }
+        .onDragSessionUpdated { session in
+            if case .ended = session.phase {
                 draggedRecipeID = nil
                 dropPlacement = nil
             }
-            return provider
         }
         .onDrop(
-            of: [Self.dragType],
-            delegate: SidebarRecipeDropDelegate(
-                targetRecipeID: recipe.id,
-                rowHeight: rowHeights[recipe.id] ?? 53,
-                recipeIDs: recipes.map(\.id),
-                isFiltering: isSearchActive,
-                draggedRecipeID: $draggedRecipeID,
-                dropPlacement: $dropPlacement,
-                onMove: move
-            )
+            of: Self.dragTypes,
+            delegate: dropDelegate(targetRecipeID: recipe.id, rowHeight: rowHeights[recipe.id] ?? 53)
         )
         .contextMenu {
             Button("Copy Recipe", systemImage: "doc.on.doc") { _ = copyRecipe(recipe) }
@@ -562,7 +540,37 @@ struct FileSystemSection: View {
         return parts.joined(separator: " ").lowercased()
     }
 
-    fileprivate static let dragType = "com.claudia-cooks.recipe-id"
+    //! SwiftUI drops undeclared types from onDrop, so keep these to types macOS declares
+    fileprivate static let dragTypes: [UTType] = [.fileURL, .plainText]
+
+    private var canDragToReorder: Bool {
+        !isSearchActive && renamingRecipeID == nil
+    }
+
+    private func dragProvider(for recipe: SavedRecipe) -> NSItemProvider {
+        if let file = fileURL(recipe).flatMap({ NSItemProvider(contentsOf: $0) }) {
+            return file
+        }
+        let provider = NSItemProvider()
+        provider.registerDataRepresentation(for: .utf8PlainText, visibility: .ownProcess) { completion in
+            completion(Data(), nil)
+            return nil
+        }
+        return provider
+    }
+
+    private func dropDelegate(targetRecipeID: UUID, rowHeight: CGFloat?) -> SidebarRecipeDropDelegate {
+        SidebarRecipeDropDelegate(
+            targetRecipeID: targetRecipeID,
+            rowHeight: rowHeight,
+            recipeIDs: recipes.map(\.id),
+            isLocked: !canDragToReorder,
+            draggedRecipeID: $draggedRecipeID,
+            dropPlacement: $dropPlacement,
+            onMove: move
+        )
+    }
+
     @Observable
     fileprivate final class RecipeClipboard {
         var contents: (recipe: SavedRecipe, markdown: String, change: Int)?
@@ -756,15 +764,15 @@ private struct RecipeTitleField: View {
 
 private struct SidebarRecipeDropDelegate: DropDelegate {
     let targetRecipeID: UUID
-    let rowHeight: CGFloat
+    let rowHeight: CGFloat? // nil below the last row
     let recipeIDs: [UUID]
-    let isFiltering: Bool
+    let isLocked: Bool
     @Binding var draggedRecipeID: UUID?
     @Binding var dropPlacement: SidebarRecipeReorder.DropPlacement?
     let onMove: (UUID, UUID) -> Void
 
     func validateDrop(info: DropInfo) -> Bool {
-        !isFiltering && info.hasItemsConforming(to: [FileSystemSection.dragType])
+        !isLocked && draggedRecipeID != nil && info.hasItemsConforming(to: FileSystemSection.dragTypes)
     }
 
     func dropEntered(info: DropInfo) {
@@ -772,12 +780,8 @@ private struct SidebarRecipeDropDelegate: DropDelegate {
     }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        guard !isFiltering else {
-            dropPlacement = nil
-            return DropProposal(operation: .cancel)
-        }
         updatePlacement(for: info)
-        return DropProposal(operation: .move)
+        return DropProposal(operation: isLocked ? .cancel : .move)
     }
 
     func dropExited(info: DropInfo) {
@@ -787,165 +791,37 @@ private struct SidebarRecipeDropDelegate: DropDelegate {
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        guard !isFiltering else {
-            dropPlacement = nil
+        defer {
             draggedRecipeID = nil
+            dropPlacement = nil
+        }
+        guard let draggedRecipeID, let destinationID = SidebarRecipeReorder.targetRecipeID(
+            moving: draggedRecipeID,
+            toHovered: targetRecipeID,
+            edge: edge(for: info),
+            in: recipeIDs,
+            isFiltering: isLocked
+        ) else {
             return false
         }
-
-        let edge = SidebarRecipeReorder.edge(forLocationY: info.location.y, rowHeight: rowHeight)
-        let sourceID = draggedRecipeID
-        dropPlacement = nil
-        draggedRecipeID = nil
-
-        if let sourceID {
-            guard let destinationID = SidebarRecipeReorder.targetRecipeID(
-                moving: sourceID,
-                toHovered: targetRecipeID,
-                edge: edge,
-                in: recipeIDs,
-                isFiltering: isFiltering
-            ) else {
-                return false
-            }
-            onMove(sourceID, destinationID)
-            return true
-        }
-
-        guard let provider = info.itemProviders(for: [FileSystemSection.dragType]).first else {
-            return false
-        }
-        let ids = recipeIDs
-        let targetID = targetRecipeID
-        let move = onMove
-        provider.loadDataRepresentation(forTypeIdentifier: FileSystemSection.dragType) { data, _ in
-            guard let data, let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else {
-                return
-            }
-            Task { @MainActor in
-                if let destinationID = SidebarRecipeReorder.targetRecipeID(
-                    moving: id,
-                    toHovered: targetID,
-                    edge: edge,
-                    in: ids,
-                    isFiltering: false
-                ) {
-                    move(id, destinationID)
-                }
-            }
-        }
+        onMove(draggedRecipeID, destinationID)
         return true
+    }
+
+    private func edge(for info: DropInfo) -> SidebarRecipeReorder.Edge {
+        rowHeight.map { SidebarRecipeReorder.edge(forLocationY: info.location.y, rowHeight: $0) } ?? .after
     }
 
     private func updatePlacement(for info: DropInfo) {
-        guard !isFiltering, let sourceID = draggedRecipeID else {
-            dropPlacement = nil
-            return
-        }
-        let edge = SidebarRecipeReorder.edge(forLocationY: info.location.y, rowHeight: rowHeight)
-        dropPlacement = SidebarRecipeReorder.dropPlacement(
-            moving: sourceID,
-            toHovered: targetRecipeID,
-            edge: edge,
-            in: recipeIDs,
-            isFiltering: isFiltering
-        )
-    }
-}
-
-private struct SidebarTrailingDropDelegate: DropDelegate {
-    let lastRecipeID: UUID
-    let recipeIDs: [UUID]
-    let isFiltering: Bool
-    @Binding var draggedRecipeID: UUID?
-    @Binding var dropPlacement: SidebarRecipeReorder.DropPlacement?
-    let onMove: (UUID, UUID) -> Void
-
-    func validateDrop(info: DropInfo) -> Bool {
-        !isFiltering && info.hasItemsConforming(to: [FileSystemSection.dragType])
-    }
-
-    func dropEntered(info: DropInfo) {
-        updatePlacement()
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        guard !isFiltering else {
-            dropPlacement = nil
-            return DropProposal(operation: .cancel)
-        }
-        updatePlacement()
-        return DropProposal(operation: .move)
-    }
-
-    func dropExited(info: DropInfo) {
-        if dropPlacement == SidebarRecipeReorder.DropPlacement(recipeID: lastRecipeID, edge: .after) {
-            dropPlacement = nil
-        }
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        guard !isFiltering else {
-            dropPlacement = nil
-            draggedRecipeID = nil
-            return false
-        }
-
-        let sourceID = draggedRecipeID
-        dropPlacement = nil
-        draggedRecipeID = nil
-
-        if let sourceID {
-            guard let destinationID = SidebarRecipeReorder.targetRecipeID(
-                moving: sourceID,
-                toHovered: lastRecipeID,
-                edge: .after,
+        dropPlacement = draggedRecipeID.flatMap {
+            SidebarRecipeReorder.dropPlacement(
+                moving: $0,
+                toHovered: targetRecipeID,
+                edge: edge(for: info),
                 in: recipeIDs,
-                isFiltering: isFiltering
-            ) else {
-                return false
-            }
-            onMove(sourceID, destinationID)
-            return true
+                isFiltering: isLocked
+            )
         }
-
-        guard let provider = info.itemProviders(for: [FileSystemSection.dragType]).first else {
-            return false
-        }
-        let ids = recipeIDs
-        let lastID = lastRecipeID
-        let move = onMove
-        provider.loadDataRepresentation(forTypeIdentifier: FileSystemSection.dragType) { data, _ in
-            guard let data, let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else {
-                return
-            }
-            Task { @MainActor in
-                if let destinationID = SidebarRecipeReorder.targetRecipeID(
-                    moving: id,
-                    toHovered: lastID,
-                    edge: .after,
-                    in: ids,
-                    isFiltering: false
-                ) {
-                    move(id, destinationID)
-                }
-            }
-        }
-        return true
-    }
-
-    private func updatePlacement() {
-        guard !isFiltering, let sourceID = draggedRecipeID else {
-            dropPlacement = nil
-            return
-        }
-        dropPlacement = SidebarRecipeReorder.dropPlacement(
-            moving: sourceID,
-            toHovered: lastRecipeID,
-            edge: .after,
-            in: recipeIDs,
-            isFiltering: isFiltering
-        )
     }
 }
 
