@@ -16,6 +16,7 @@
 		3B3F00082FCAA00000588A05 /* TurboFieldfareServerCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3B3F00172FCAA00000588A05 /* TurboFieldfareServerCore */; };
 		3B3F00092FCAA00000588A05 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B3F00212FCAA00000588A05 /* main.swift */; };
 		3B3F000A2FCAA00000588A05 /* TurboFieldfareServer in Embed TurboFieldfare Helper */ = {isa = PBXBuildFile; fileRef = 3B3F00202FCAA00000588A05 /* TurboFieldfareServer */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		3B3F000B2FCAA00000588A05 /* TurboFieldfareKit_TurboFieldfare.bundle in Copy TurboFieldfare Metal Bundle */ = {isa = PBXBuildFile; fileRef = 3B3F00242FCAA00000588A05 /* TurboFieldfareKit_TurboFieldfare.bundle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -40,6 +41,17 @@
 			name = "Embed TurboFieldfare Helper";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		3B3F00332FCAA00000588A05 /* Copy TurboFieldfare Metal Bundle */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 7;
+			files = (
+				3B3F000B2FCAA00000588A05 /* TurboFieldfareKit_TurboFieldfare.bundle in Copy TurboFieldfare Metal Bundle */,
+			);
+			name = "Copy TurboFieldfare Metal Bundle";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -47,6 +59,7 @@
 		3B3F00202FCAA00000588A05 /* TurboFieldfareServer */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = TurboFieldfareServer; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3F00212FCAA00000588A05 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		3B3F00222FCAA00000588A05 /* TurboFieldfareHelper.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TurboFieldfareHelper.entitlements; sourceTree = "<group>"; };
+		3B3F00242FCAA00000588A05 /* TurboFieldfareKit_TurboFieldfare.bundle */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TurboFieldfareKit_TurboFieldfare.bundle; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -215,30 +228,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
-
-/* Begin PBXShellScriptBuildPhase section */
-		3B3F00332FCAA00000588A05 /* Copy TurboFieldfare Metal Bundle */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-				"$(BUILT_PRODUCTS_DIR)/TurboFieldfareKit_TurboFieldfare.bundle",
-			);
-			name = "Copy TurboFieldfare Metal Bundle";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/TurboFieldfareKit_TurboFieldfare.bundle",
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "set -e\nSRC=\"${BUILT_PRODUCTS_DIR}/TurboFieldfareKit_TurboFieldfare.bundle\"\nDST=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/TurboFieldfareKit_TurboFieldfare.bundle\"\nif [ -d \"$SRC\" ]; then\n  rm -rf \"$DST\"\n  ditto \"$SRC\" \"$DST\"\nfi\n";
-		};
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		3B1AAE5B2FCA988100588A05 /* Sources */ = {
