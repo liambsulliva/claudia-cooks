@@ -120,11 +120,13 @@ struct MiseEnPlaceDock: View {
             draftPrompt = String(newValue.prefix(RecipeSelections.maxGenerationPromptLength))
         }
         .onChange(of: draftPrompt) { _, newValue in
+            viewModel.promptError = nil
             if newValue.count > RecipeSelections.maxGenerationPromptLength {
                 draftPrompt = String(newValue.prefix(RecipeSelections.maxGenerationPromptLength))
             }
         }
         .onChange(of: draftEditPrompt) { _, newValue in
+            viewModel.promptError = nil
             if newValue.count > RecipeSelections.maxEditPromptLength {
                 draftEditPrompt = String(newValue.prefix(RecipeSelections.maxEditPromptLength))
             }
@@ -205,7 +207,7 @@ struct MiseEnPlaceDock: View {
 
         if isEditingGeneratedRecipe {
             viewModel.submitRecipeEditPrompt(draftEditPrompt)
-            draftEditPrompt = ""
+            if viewModel.promptError == nil { draftEditPrompt = "" }
             return
         }
 

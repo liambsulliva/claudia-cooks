@@ -18,6 +18,7 @@ final class RecipeBuilderViewModel {
     private(set) var recipeEditReviewUndoRevision = 0
     var isGenerating = false
     var errorMessage: String?
+    var promptError: RecipePromptError?
 
     var canEditGeneratedRecipe: Bool {
         currentRecipe?.hasMinimumRecipeContent == true && !isGenerating
@@ -203,6 +204,7 @@ final class RecipeBuilderViewModel {
         isGenerating = false
         errorMessage = nil
 
+        promptError = nil
         selections = newSelections
         currentRecipe = nil
         pendingRecipeEdit = nil
@@ -218,9 +220,22 @@ final class RecipeBuilderViewModel {
         }
     }
 
+    private func acceptsPrompt(_ prompt: String) -> Bool {
+        do {
+            try RecipePromptError.validate(prompt)
+            promptError = nil
+            return true
+        } catch {
+            cancelActiveGeneration()
+            promptError = error
+            return false
+        }
+    }
+
     func submitRecipePrompt(_ prompt: String) {
         let capped = String(prompt.prefix(RecipeSelections.maxGenerationPromptLength))
         let trimmed = capped.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard acceptsPrompt(trimmed) else { return }
         pendingRecipeEdit = nil
 
         if trimmed.isEmpty {
@@ -241,7 +256,7 @@ final class RecipeBuilderViewModel {
     func submitRecipeEditPrompt(_ prompt: String) {
         let capped = String(prompt.prefix(RecipeSelections.maxEditPromptLength))
         let editPrompt = capped.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !editPrompt.isEmpty else {
+        guard !editPrompt.isEmpty, acceptsPrompt(editPrompt) else {
             return
         }
 
@@ -434,6 +449,7 @@ final class RecipeBuilderViewModel {
     }
 
     func scheduleGeneration(force: Bool = false) {
+        guard acceptsPrompt(selections.customPrompt) else { return }
         debounceTask?.cancel()
         generationRequestID += 1
         let requestID = generationRequestID

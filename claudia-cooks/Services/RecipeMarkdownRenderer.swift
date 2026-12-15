@@ -6,6 +6,17 @@
 import Foundation
 
 enum RecipeMarkdownRenderer {
+    static func render(error: RecipePromptError) -> String {
+        let message = MarkdownToHTML.escapeHTML(error.localizedDescription)
+        return """
+        <section role="alert" style="margin:15% auto 0;text-align:center;max-width:28em">
+        <svg aria-hidden="true" width="44" height="44" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"><path d="M16 3 30 28H2Z M16 12V19 M16 23V23.2"/></svg>
+        <h1 style="font-size:1.5em">Invalid prompt</h1>
+        <p>\(message)</p>
+        </section>
+        """
+    }
+
     static func render(
         recipe: GeneratedRecipe,
         framework: RecipeFramework

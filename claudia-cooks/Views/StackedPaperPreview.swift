@@ -18,6 +18,7 @@ struct StackedPaperPreview: View {
     let isGenerating: Bool
     let maxPaperHeight: CGFloat
     var hasStaleSelections: Bool = false
+    var promptError: RecipePromptError? = nil
     var pendingDiff: RecipeEditPendingDiff? = nil
     var menuOverlap: CGFloat = FrameworkBuildScreenLayout.paperOverlapIntoBar
     var topInset: CGFloat = FrameworkBuildScreenLayout.paperStackTopInset
@@ -127,7 +128,13 @@ struct StackedPaperPreview: View {
     @ViewBuilder
     private func paperView(for sheet: PaperSheet, isActive: Bool) -> some View {
         Group {
-            if let markdown = sheet.markdown {
+            if isActive, let promptError {
+                FramedMarkdownPreview(
+                    markdown: RecipeMarkdownRenderer.render(error: promptError),
+                    framework: sheet.framework,
+                    isInteractive: false
+                )
+            } else if let markdown = sheet.markdown {
                 FramedMarkdownPreview(
                     markdown: markdown,
                     framework: sheet.framework,
