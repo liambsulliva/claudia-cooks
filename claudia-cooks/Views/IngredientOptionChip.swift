@@ -54,14 +54,22 @@ struct IngredientOptionChip: View {
     var body: some View {
         chipButton
             .background {
-                GeometryReader { proxy in
-                    Color.clear
-                        .onAppear {
-                            chipGlobalFrame = proxy.frame(in: .global)
-                        }
-                        .onChange(of: proxy.frame(in: .global)) { _, frame in
-                            chipGlobalFrame = frame
-                        }
+                // only the chip with an open menu tracks its frame, so a scroll writes no state in the others
+                if isMenuPresented {
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear {
+                                chipGlobalFrame = proxy.frame(in: .global)
+                            }
+                            .onChange(of: proxy.frame(in: .global)) { _, frame in
+                                chipGlobalFrame = frame
+                            }
+                    }
+                }
+            }
+            .onChange(of: isMenuPresented) { _, isPresented in
+                if !isPresented {
+                    chipGlobalFrame = .zero
                 }
             }
             .ingredientVariantMenuPresentation(menuPresentation)
