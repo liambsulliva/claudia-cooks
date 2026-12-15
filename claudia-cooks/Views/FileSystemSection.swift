@@ -291,10 +291,9 @@ struct FileSystemSection: View {
         let thumbShape = RoundedRectangle(cornerRadius: 4, style: .continuous)
 
         return HStack(spacing: 10) {
-            MarkdownThumbnailView(
-                markdown: recipeMarkdown(recipe),
+            RecipePageThumbnail(
                 framework: recipe.framework,
-                isBlank: isBlank(recipe)
+                isBlank: isBlank(recipe) && !generatingRecipeIDs.contains(recipe.id)
             )
             .frame(width: 28, height: 36)
             .clipShape(thumbShape)
@@ -843,29 +842,19 @@ private struct SidebarIconButton: View {
     }
 }
 
-private struct MarkdownThumbnailView: View {
-    let markdown: String?
+private struct RecipePageThumbnail: View {
     let framework: RecipeFramework
-    var isBlank: Bool = false
+    let isBlank: Bool
 
     var body: some View {
-        Group {
-            if isBlank {
-                BlankPageView(framework: framework, style: .thumbnail)
-            } else if let markdown {
-                MarkdownRecipePreview(
-                    markdown: markdown,
-                    framework: framework,
-                    isInteractive: false
-                )
-                .allowsHitTesting(false)
-            } else {
-                Image(systemName: "doc.richtext")
-                    .font(.caption)
-                    .foregroundStyle(Color.appSecondaryText)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.white)
-            }
+        if isBlank {
+            BlankPageView(framework: framework, style: .thumbnail)
+        } else {
+            Image(systemName: framework.icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(framework.accentColor)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.white)
         }
     }
 }
