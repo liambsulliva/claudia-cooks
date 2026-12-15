@@ -76,16 +76,11 @@ struct ContentView: View {
 private struct BuilderMinimumWindowSize: ViewModifier {
     let mode: AppWindowMode
 
+    //! one frame for both modes, since a branch here would build a second editor and lock the split view's width
     func body(content: Content) -> some View {
-        switch mode {
-        case .builder:
-            content.frame(
-                minWidth: AppWindowMetrics.builderMinimumSize.width,
-                minHeight: AppWindowMetrics.builderMinimumSize.height
-            )
-        case .frameworkPicker:
-            content
-        }
+        let minimum = mode == .builder ? AppWindowMetrics.builderMinimumSize : nil
+
+        content.frame(minWidth: minimum?.width, minHeight: minimum?.height)
     }
 }
 
