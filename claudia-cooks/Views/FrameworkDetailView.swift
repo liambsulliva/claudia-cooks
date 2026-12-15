@@ -64,6 +64,7 @@ struct FrameworkDetailView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             fileSystemSection
+                .background { Color.appSidebarTint.ignoresSafeArea() }
                 .navigationSplitViewColumnWidth(
                     min: FrameworkBuildScreenLayout.sidebarMinWidth,
                     ideal: FrameworkBuildScreenLayout.sidebarIdealWidth,
