@@ -97,7 +97,7 @@ enum RecipeMarkdownRecipeParser {
             return nil
         }
 
-        return cleanText(String(line[range]))
+        return cleanPlainText(String(line[range]))
     }
 
     private static func parseUnorderedList(_ lines: [String]) -> [String] {
@@ -116,7 +116,11 @@ enum RecipeMarkdownRecipeParser {
     }
 
     private static func cleanText(_ text: String) -> String {
-        MarkdownToHTML.strippingInlineMarkers(stripHTMLTags(text))
+        cleanPlainText(MarkdownToHTML.strippingInlineMarkers(stripHTMLTags(text)))
+    }
+
+    private static func cleanPlainText(_ text: String) -> String {
+        stripHTMLTags(text)
             .replacingOccurrences(of: "&amp;", with: "&")
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
