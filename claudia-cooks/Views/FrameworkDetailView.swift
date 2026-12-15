@@ -108,6 +108,12 @@ struct FrameworkDetailView: View {
             }
         }
         .background { recipeNumberShortcuts }
+        .ingredientModalHost(
+            viewModel: viewModel,
+            recipes: libraryStore.recipes,
+            onOpenRecipe: selectRecipe,
+            onShowInGraph: showGraph
+        )
         .overlay {
             if showFrameworkPicker {
                 FrameworkPickerOverlay(
@@ -463,6 +469,12 @@ struct FrameworkDetailView: View {
 
         if isNewSelection {
             applyBuilderState(for: recipe)
+        }
+    }
+
+    private func showGraph() {
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08)) {
+            screenMode = .graph
         }
     }
 

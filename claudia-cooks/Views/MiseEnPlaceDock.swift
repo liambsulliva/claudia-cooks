@@ -12,6 +12,7 @@ struct MiseEnPlaceDock: View {
     var heightLimit: CGFloat = .infinity
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(IngredientInspector.self) private var inspector: IngredientInspector?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private let models = MLXModelSettingsViewModel.shared
     @State private var draftPrompt = ""
@@ -306,12 +307,22 @@ struct MiseEnPlaceDock: View {
 
     private func activeIngredientPill(_ item: ActiveIngredientItem) -> some View {
         HStack(spacing: 4) {
-            IngredientIconView(ingredient: item.rawValue)
+            Button {
+                inspector?.inspect(item.rawValue, category: item.category)
+            } label: {
+                HStack(spacing: 4) {
+                    IngredientIconView(ingredient: item.rawValue)
 
-            Text(item.label)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
+                    Text(item.label)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .clickablePointer()
+            .accessibilityHint("Opens its details.")
 
             Button {
                 viewModel.removeActiveIngredient(item)
