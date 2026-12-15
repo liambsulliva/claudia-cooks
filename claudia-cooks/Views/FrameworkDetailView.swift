@@ -26,6 +26,8 @@ struct FrameworkDetailView: View {
     @State private var openVariantMenu: (category: IngredientCategory, option: String)?
     @State private var didConfigureSession = false
     @State private var markdownSaveTask: Task<Void, Never>?
+    @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
+    private var preferredMeasurementSystem: CookingMeasurementSystem?
 
     init(
         framework: RecipeFramework,
@@ -128,6 +130,11 @@ struct FrameworkDetailView: View {
         .onChange(of: libraryStore.recipes) { _, _ in
             reconcileWithLibraryOnDisk()
         }
+        .onChange(of: preferredMeasurementSystem) { _, system in
+            if let system {
+                convertShownRecipe(to: system)
+            }
+        }
     }
 
     @ViewBuilder
@@ -216,6 +223,12 @@ struct FrameworkDetailView: View {
             recipeEditReviewUndoRevision: viewModel.recipeEditReviewUndoRevision,
             onResetStaleSelections: {
                 viewModel.resetSelectionsToGeneratedRecipe()
+            },
+            measurementSystem: shownMeasurementSystem,
+            canSwitchUnits: viewModel.canSwitchRecipeUnits,
+            onSwitchUnits: { system in
+                preferredMeasurementSystem = system
+                convertShownRecipe(to: system)
             }
         )
         .background(Color(nsColor: .windowBackgroundColor))
@@ -236,20 +249,46 @@ struct FrameworkDetailView: View {
                 return
             }
 
-            pendingMarkdown = nil
-            let libraryEntries = libraryStore.recipe(for: recipeID)?.ingredientEntries ?? []
-            let liveEntries = recipeID == session.sessionID
-                ? (viewModel.currentRecipe?.ingredientEntries ?? [])
-                : []
-            let structuredEntries = !GeneratedIngredient.sanitized(liveEntries).isEmpty
-                ? liveEntries
-                : libraryEntries
-            libraryStore.updateRecipeMarkdown(
-                markdown,
-                for: recipeID,
-                ingredientEntries: structuredEntries
-            )
+            savePendingMarkdown()
         }
+    }
+
+    private func savePendingMarkdown() {
+        guard let (recipeID, markdown) = pendingMarkdown else {
+            return
+        }
+
+        markdownSaveTask?.cancel()
+        pendingMarkdown = nil
+        let libraryEntries = libraryStore.recipe(for: recipeID)?.ingredientEntries ?? []
+        let liveEntries = recipeID == session.sessionID
+            ? (viewModel.currentRecipe?.ingredientEntries ?? [])
+            : []
+        let structuredEntries = !GeneratedIngredient.sanitized(liveEntries).isEmpty
+            ? liveEntries
+            : libraryEntries
+        libraryStore.updateRecipeMarkdown(
+            markdown,
+            for: recipeID,
+            ingredientEntries: structuredEntries
+        )
+    }
+
+    //* the units the paper is in, then the stored setting, then the ones the Mac's region uses
+    private var shownMeasurementSystem: CookingMeasurementSystem {
+        viewModel.recipeMeasurementSystem
+            ?? preferredMeasurementSystem
+            ?? (Locale.current.measurementSystem == .us ? .usCustomary : .metric)
+    }
+
+    private func convertShownRecipe(to system: CookingMeasurementSystem) {
+        guard viewModel.canSwitchRecipeUnits else {
+            return
+        }
+
+        // typed text still waiting on its save goes first, so it can't land on top of the converted recipe
+        savePendingMarkdown()
+        viewModel.switchRecipeUnits(to: system)
     }
 
     private var fileSystemSection: some View {

@@ -14,7 +14,7 @@ final class RecipeBuilderViewModel {
     var recipeMarkdown: String
     var currentRecipe: GeneratedRecipe?
     var pendingRecipeEdit: RecipeEditPendingDiff?
-    /// Bumped when undo/redo restores recipe review state so the preview reloads.
+    /// Bumped when undo, redo or a unit switch replaces the recipe, so the preview reloads in place.
     private(set) var recipeEditReviewUndoRevision = 0
     var isGenerating = false
     var errorMessage: String?
@@ -51,6 +51,18 @@ final class RecipeBuilderViewModel {
         !isGenerating || !editQueue.isFull
     }
 
+    var canSwitchRecipeUnits: Bool {
+        !isGenerating && !isEditSessionActive
+    }
+
+    //* the units the paper's amounts are in, or nil when it has none to tell by
+    var recipeMeasurementSystem: CookingMeasurementSystem? {
+        if let unitSwitch, isOnPaper(unitSwitch.markdown) {
+            return unitSwitch.system
+        }
+        return currentRecipe.flatMap { RecipeUnitConverter.system(of: $0) }
+    }
+
     var hasStaleSelections: Bool {
         guard currentRecipe?.hasMinimumRecipeContent == true,
               !isGenerating,
@@ -80,6 +92,7 @@ final class RecipeBuilderViewModel {
     //* the last settled recipe, held from the moment a generation starts replacing it
     @ObservationIgnored private var generationRestorePoint: RecipeEditUndoSnapshot?
     @ObservationIgnored private var noChangesNoticeTask: Task<Void, Never>?
+    private var unitSwitch: UnitSwitch?
     @ObservationIgnored private let recipeEditUndoManager = UndoManager()
 
     var usesExplicitGenerateTrigger: Bool {
@@ -265,7 +278,7 @@ final class RecipeBuilderViewModel {
         errorMessage = nil
         editQueue.removeAll()
         activeEditPrompt = nil
-        recipeEditUndoManager.removeAllActions()
+        dropRecipeHistory()
 
         promptError = nil
         selections = newSelections
@@ -406,6 +419,65 @@ final class RecipeBuilderViewModel {
         pendingRecipeEdit = nil
     }
 
+    //* converts the paper, or puts back the text from before the last switch while its result is still shown
+    func switchRecipeUnits(to system: CookingMeasurementSystem) {
+        guard canSwitchRecipeUnits, promptError == nil, let recipe = recipeOnPaper else {
+            return
+        }
+
+        if let unitSwitch, isOnPaper(unitSwitch.markdown) {
+            guard unitSwitch.system != system else {
+                return
+            }
+            if let origin = unitSwitch.origin {
+                registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
+                restoreRecipeEditSnapshot(origin)
+                if let restored = origin.currentRecipe {
+                    onRecipeGenerated?(restored, origin.recipeMarkdown)
+                }
+                self.unitSwitch = UnitSwitch(markdown: origin.recipeMarkdown, system: system, origin: nil)
+                return
+            }
+        }
+
+        let converted = RecipeUnitConverter.convert(recipe, to: system)
+        guard converted != recipe else {
+            return
+        }
+
+        let snapshot = captureRecipeEditSnapshot()
+        registerRecipeEditUndo(restoring: snapshot)
+        commitRecipeEdit(converted)
+        recipeEditReviewUndoRevision += 1
+        unitSwitch = UnitSwitch(markdown: recipeMarkdown, system: system, origin: snapshot)
+    }
+
+    //* the current recipe, with the paper's own ingredient lines when typing has moved them off the stored entries
+    private var recipeOnPaper: GeneratedRecipe? {
+        guard var recipe = currentRecipe else {
+            return nil
+        }
+        guard let typed = RecipeMarkdownRecipeParser.parse(recipeMarkdown, framework: framework)?.ingredients,
+              typed != recipe.markdownIngredientLines else {
+            return recipe
+        }
+
+        recipe.ingredients = typed
+        recipe.ingredientEntries = []
+        return recipe
+    }
+
+    private func isOnPaper(_ markdown: String) -> Bool {
+        markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+            == recipeMarkdown.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    //* undo steps and the kept unit copy belong to one recipe text, so both go when it's replaced
+    private func dropRecipeHistory() {
+        recipeEditUndoManager.removeAllActions()
+        unitSwitch = nil
+    }
+
     private func acceptsEditPrompt(_ prompt: String) -> Bool {
         do {
             try RecipePromptError.validate(prompt)
@@ -441,6 +513,13 @@ final class RecipeBuilderViewModel {
         var pendingRecipeEdit: RecipeEditPendingDiff?
         var recipeMarkdown: String
         var currentRecipe: GeneratedRecipe?
+    }
+
+    //* the text a unit switch left on the paper, with the recipe from before it for an exact way back
+    private struct UnitSwitch {
+        var markdown: String
+        var system: CookingMeasurementSystem
+        var origin: RecipeEditUndoSnapshot?
     }
 
     private func captureRecipeEditSnapshot() -> RecipeEditUndoSnapshot {
@@ -596,7 +675,7 @@ final class RecipeBuilderViewModel {
     private func startRecipeEdit(_ editPrompt: String) {
         debounceTask?.cancel()
         generationRestorePoint = nil
-        recipeEditUndoManager.removeAllActions()
+        dropRecipeHistory()
         activeEditPrompt = editPrompt
         isGenerating = true
         lastStreamRenderInstant = nil
@@ -653,7 +732,7 @@ final class RecipeBuilderViewModel {
         lastStreamRenderInstant = nil
         holdGenerationRestorePoint()
         pendingRecipeEdit = nil
-        recipeEditUndoManager.removeAllActions()
+        dropRecipeHistory()
 
         do {
             let recipe = try await generationService.generateRecipe(
@@ -758,6 +837,9 @@ final class RecipeBuilderViewModel {
         preservedIngredientEntries: [GeneratedIngredient] = []
     ) {
         if !isGenerating { generationRestorePoint = nil }
+        if !isOnPaper(markdown) {
+            dropRecipeHistory()
+        }
         recipeMarkdown = markdown
         guard var parsed = RecipeMarkdownRecipeParser.parse(markdown, framework: framework) else {
             onRecipeMarkdownChanged?(markdown)

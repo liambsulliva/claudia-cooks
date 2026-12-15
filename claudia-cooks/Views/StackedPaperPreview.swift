@@ -26,11 +26,18 @@ struct StackedPaperPreview: View {
     var recipeEditUndoManager: UndoManager?
     var recipeEditReviewUndoRevision: Int = 0
     var onResetStaleSelections: (() -> Void)?
+    var measurementSystem: CookingMeasurementSystem? = nil
+    var canSwitchUnits: Bool = true
+    var onSwitchUnits: ((CookingMeasurementSystem) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasRaisedStack = false
 
     private let maxStackDepth = 7
+
+    private var showsResetSelections: Bool {
+        hasStaleSelections && !isGenerating
+    }
 
     private var orderedSheets: [PaperSheet] {
         let selected = sheets.filter { $0.id == selectedSheetID }
@@ -43,7 +50,7 @@ struct StackedPaperPreview: View {
             let layout = FrameworkBuildScreenLayout.paper(
                 size: geometry.size,
                 depth: max(orderedSheets.count - 1, 0),
-                hasActions: hasStaleSelections && !isGenerating
+                hasActions: showsResetSelections || measurementSystem != nil
             )
 
             ZStack(alignment: .bottomTrailing) {
@@ -87,12 +94,23 @@ struct StackedPaperPreview: View {
                         .zIndex(Double(orderedSheets.count) + 1)
                 }
 
-                if hasStaleSelections, !isGenerating {
-                    resetSelectionsButton
-                        .frame(width: layout.width, height: layout.height, alignment: .topLeading)
-                        .offset(y: -40)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
-                        .zIndex(Double(orderedSheets.count) + 2)
+                if showsResetSelections || measurementSystem != nil {
+                    HStack(spacing: 8) {
+                        if showsResetSelections {
+                            resetSelectionsButton
+                                .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        }
+                        Spacer(minLength: 0)
+                        if let measurementSystem {
+                            MeasurementUnitToggle(system: measurementSystem) { system in
+                                onSwitchUnits?(system)
+                            }
+                            .disabled(!canSwitchUnits)
+                        }
+                    }
+                    .frame(width: layout.width, height: layout.height, alignment: .top)
+                    .offset(y: -40)
+                    .zIndex(Double(orderedSheets.count) + 2)
                 }
             }
             .padding(.leading, layout.overhang)
