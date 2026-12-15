@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../claudia-cooks"
+# the prompt builders are private, so their source is checked for anything that asks the model for Layers
+awk 'tolower($0) ~ /layers/ { print FILENAME ":" FNR ": " $0; found = 1 } END { exit found }' \
+    Services/TurboFieldfare/TurboFieldfareBackend.swift Services/MLX/MLXClient.swift
+for file in Services/TurboFieldfare/TurboFieldfareBackend.swift Services/MLX/MLXClient.swift; do
+    awk '/Storage: Chill overnight/ { found = 1 } END { exit !found }' "$file"
+done
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 cat > "$out/main.swift" <<'SWIFT'
@@ -178,14 +184,19 @@ precondition(RecipeMarkdownDiffRenderer.body(pendingDiff: review, framework: .bo
 for id in review.changes.map(\.id) { review.accept(id) }
 precondition(RecipeMarkdownRenderer.render(recipe: review.acceptedRecipe, framework: .bowls).contains("\nLayers: Rice > Tofu > Avocado\n"))
 
-// the prompt asks for one delimiter and 4 to 7 parts, and speaks of a repeated bread only for handhelds
+// the Layers guidance asks for one delimiter and 4 to 7 parts, and speaks of a repeated bread only for handhelds
 for framework in RecipeFramework.allCases {
-    let guidance = RecipeFigure.guidance(for: framework)
+    let guidance = RecipeLayers.guidance(for: framework)
     let example = RecipeLayers.slots(inBody: RecipeLayers.body(of: RecipeLayers.example(for: framework))!)!
     precondition(guidance.contains(RecipeLayers.example(for: framework)) && guidance.contains("4 to 7 parts"))
     precondition((4...7).contains(example.count))
     precondition(guidance.contains("first and last") == (framework == .handhelds))
     precondition((example.first == example.last) == (framework == .handhelds))
+
+    // the recipe prompt leaves it out and keeps the other optional sections
+    let sections = RecipeFigure.guidance(for: framework)
+    precondition(!sections.contains("Layers") && !sections.contains(" > "))
+    precondition(sections.contains("Add optional sections") && sections.contains("Storage: Chill overnight"))
 }
 
 let inspector = IngredientInspector()

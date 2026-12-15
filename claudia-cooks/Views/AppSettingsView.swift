@@ -34,7 +34,6 @@ private struct GeneralSettingsView: View {
     private var preferredMeasurementSystem: CookingMeasurementSystem?
     @State private var preferredGenerationLanguage = RecipeGenerationLanguagePreferenceStore.preferredLanguage
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
-    @AppStorage(RecipeAnimationsPreferenceStore.userDefaultsKey) private var showsRecipeAnimations = true
     @State private var savedPreferences: [String] = RecipePreferenceCache.cachedPreferenceBullets()
     @State private var showClearPreferencesConfirm = false
     @State private var preferenceError: String?
@@ -94,13 +93,6 @@ private struct GeneralSettingsView: View {
                     .foregroundStyle(Color.appSecondaryText)
 
                 Toggle("Macro calculations", isOn: $macroCalculationsEnabled)
-            }
-
-            Section("Recipe Animations") {
-                Text("Draws each recipe's main ingredients as a small scene above the ingredient list.")
-                    .foregroundStyle(Color.appSecondaryText)
-
-                Toggle("Show recipe animations", isOn: $showsRecipeAnimations)
             }
 
             Section("Recipe Language") {

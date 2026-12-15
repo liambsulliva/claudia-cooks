@@ -521,7 +521,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         \(RecipeFigure.guidance(for: framework))
         steps and tips must be JSON arrays of strings.
         Example shape:
-        {"steps":["Season the chicken.","Sear until golden, then finish in the oven."],"tips":["Rest before slicing."],"extras":["\(RecipeLayers.example(for: framework))"]}
+        {"steps":["Season the chicken.","Sear until golden, then finish in the oven."],"tips":["Rest before slicing."],"extras":["Storage: Chill overnight"]}
         """
     }
 
@@ -531,7 +531,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         Use tool calls only. Do not reply with a full rewritten recipe, markdown, commentary, or thinking tags.
 
         Supported tool call names:
-        set_title, set_summary, set_layers,
+        set_title, set_summary,
         add_ingredient, replace_ingredient, remove_ingredient,
         add_step, replace_step, remove_step,
         add_tip, replace_tip, remove_tip.
@@ -566,12 +566,6 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             recipeEditToolSchema(
                 name: "set_summary",
                 description: "Replace the recipe summary.",
-                properties: ["to": toProperty],
-                required: ["to"]
-            ),
-            recipeEditToolSchema(
-                name: "set_layers",
-                description: "Replace the Layers line, the main ingredients in order with > between them.",
                 properties: ["to": toProperty],
                 required: ["to"]
             ),
