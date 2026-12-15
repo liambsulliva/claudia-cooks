@@ -16,6 +16,9 @@ final class RecipeBuilderViewModel {
     var pendingRecipeEdit: RecipeEditPendingDiff?
     /// Bumped when undo, redo or a unit switch replaces the recipe, so the preview reloads in place.
     private(set) var recipeEditReviewUndoRevision = 0
+    //* bumped when a generation finishes, which is the one time the paper's scene plays its intro
+    private(set) var recipeIntroRevision = 0
+    @ObservationIgnored private var consumedRecipeIntroRevision = 0
     var isGenerating = false
     var errorMessage: String?
     var promptError: RecipePromptError?
@@ -266,6 +269,15 @@ final class RecipeBuilderViewModel {
         generationRestorePoint = generationRestorePoint ?? captureRecipeEditSnapshot()
     }
 
+    //* returns true once for the generation that just finished, so a fresh sheet plays its intro and later loads open settled
+    func consumeRecipeIntro() -> Bool {
+        guard consumedRecipeIntroRevision != recipeIntroRevision else {
+            return false
+        }
+        consumedRecipeIntroRevision = recipeIntroRevision
+        return true
+    }
+
     func loadRecipeState(
         selections newSelections: RecipeSelections,
         hadPersistedGeneratedRecipe: Bool
@@ -273,6 +285,7 @@ final class RecipeBuilderViewModel {
         debounceTask?.cancel()
         makeupDebounceTask?.cancel()
         generationRequestID += 1
+        consumedRecipeIntroRevision = recipeIntroRevision
         isGenerating = false
         generationRestorePoint = nil
         errorMessage = nil
@@ -760,6 +773,7 @@ final class RecipeBuilderViewModel {
             var committedRecipe = recipe
             committedRecipe.syncIngredientsFromEntries()
             currentRecipe = committedRecipe
+            recipeIntroRevision += 1
             setRecipeMarkdown(renderedMarkdown, structuredRecipe: committedRecipe)
             lastGeneratedSelections = selections
             onRecipeGenerated?(committedRecipe, renderedMarkdown)

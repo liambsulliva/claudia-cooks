@@ -29,8 +29,13 @@ struct StackedPaperPreview: View {
     var measurementSystem: CookingMeasurementSystem? = nil
     var canSwitchUnits: Bool = true
     var onSwitchUnits: ((CookingMeasurementSystem) -> Void)?
+    //* true while a new recipe streams onto the active sheet, which keeps its scene out of sight
+    var isStreamingRecipe: Bool = false
+    var sceneIntroRevision: Int = 0
+    var onConsumeSceneIntro: (() -> Bool)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(RecipeAnimationsPreferenceStore.userDefaultsKey) private var showsRecipeAnimations = true
     @State private var hasRaisedStack = false
 
     private let maxStackDepth = 7
@@ -128,6 +133,11 @@ struct StackedPaperPreview: View {
         }
     }
 
+    private func scene(isActive: Bool) -> RecipeSceneMode {
+        guard showsRecipeAnimations else { return .off }
+        return isActive && isStreamingRecipe ? .hidden : .settled
+    }
+
     @ViewBuilder
     private func paperView(for sheet: PaperSheet, isActive: Bool) -> some View {
         Group {
@@ -150,7 +160,10 @@ struct StackedPaperPreview: View {
                         onDenyPendingChange?(changeID)
                     } : nil,
                     recipeEditUndoManager: isActive ? recipeEditUndoManager : nil,
-                    recipeEditReviewUndoRevision: recipeEditReviewUndoRevision
+                    recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
+                    scene: scene(isActive: isActive),
+                    sceneIntroRevision: isActive ? sceneIntroRevision : nil,
+                    onConsumeSceneIntro: isActive ? onConsumeSceneIntro : nil
                 )
             } else if isActive, let pendingDiff, pendingDiff.hasChanges {
                 FramedMarkdownPreview(
@@ -166,7 +179,10 @@ struct StackedPaperPreview: View {
                         onDenyPendingChange?(changeID)
                     },
                     recipeEditUndoManager: recipeEditUndoManager,
-                    recipeEditReviewUndoRevision: recipeEditReviewUndoRevision
+                    recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
+                    scene: scene(isActive: true),
+                    sceneIntroRevision: sceneIntroRevision,
+                    onConsumeSceneIntro: onConsumeSceneIntro
                 )
             } else {
                 FramedBlankPagePreview(framework: sheet.framework)

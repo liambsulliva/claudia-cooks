@@ -22,6 +22,7 @@ struct RecipeEditAppliedChange: Equatable, Sendable {
 enum RecipeEditSection: String, Sendable {
     case title
     case summary
+    case layers
     case ingredients
     case steps
     case tips
@@ -430,6 +431,17 @@ enum RecipeEditToolCallApplier {
                     preferredValue: call.arguments.summary,
                     changes: &changes
                 )
+            case "setlayers", "updatelayers", "replacelayers":
+                var layers = editedRecipe.layersLine ?? ""
+                let value = newText(from: call.arguments)
+                applyTextEdit(
+                    section: .layers,
+                    currentValue: &layers,
+                    arguments: call.arguments,
+                    preferredValue: value.flatMap { RecipeLayers.body(of: $0) } ?? value,
+                    changes: &changes
+                )
+                editedRecipe.layersLine = layers
             case "setmacros", "updatemacros", "replacemacros":
                 applyMacrosEdit(
                     currentMacros: &editedRecipe.macros,

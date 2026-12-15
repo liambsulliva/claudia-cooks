@@ -210,6 +210,12 @@ enum RecipeLineFormatParser {
                 continue
             }
 
+            let extra = prefixValue("set X:", in: line) ?? prefixValue("X:", in: line) ?? prefixValue("set ", in: line) ?? line
+            if let layers = RecipeLayers.body(of: extra), !layers.isEmpty {
+                calls.append(RecipeEditToolCall(name: "set_layers", arguments: RecipeEditToolArguments(to: layers)))
+                continue
+            }
+
             if let call = parseListEditLine(line) {
                 calls.append(call)
             }

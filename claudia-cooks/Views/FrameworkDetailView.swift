@@ -248,6 +248,11 @@ struct FrameworkDetailView: View {
             onSwitchUnits: { system in
                 preferredMeasurementSystem = system
                 convertShownRecipe(to: system)
+            },
+            isStreamingRecipe: viewModel.isGenerating && viewModel.activeEditPrompt == nil,
+            sceneIntroRevision: viewModel.recipeIntroRevision,
+            onConsumeSceneIntro: {
+                viewModel.consumeRecipeIntro()
             }
         )
         .background(Color.appBackground)

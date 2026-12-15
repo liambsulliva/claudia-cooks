@@ -514,11 +514,11 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         Use the provided ingredient list exactly; do not add new ingredients beyond common pantry staples already listed.
         When mentioning amounts in steps, use the same measurement units as the ingredient list.\(recipeGenerationPromptSuffix)
         Reply with a single JSON object only. No markdown, no code fences, no commentary, no thinking tags.
-        Include steps. Omit tips when unnecessary. Optional extras is an array of strings.
-        \(RecipeFigure.guidance)
+        Include steps. Omit tips when unnecessary. extras is an array of strings, one per line below.
+        \(RecipeFigure.guidance(for: framework))
         steps and tips must be JSON arrays of strings.
         Example shape:
-        {"steps":["Season the chicken.","Sear until golden, then finish in the oven."],"tips":["Rest before slicing."]}
+        {"steps":["Season the chicken.","Sear until golden, then finish in the oven."],"tips":["Rest before slicing."],"extras":["\(RecipeLayers.example(for: framework))"]}
         """
     }
 
@@ -528,7 +528,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         Use tool calls only. Do not reply with a full rewritten recipe, markdown, commentary, or thinking tags.
 
         Supported tool call names:
-        set_title, set_summary,
+        set_title, set_summary, set_layers,
         add_ingredient, replace_ingredient, remove_ingredient,
         add_step, replace_step, remove_step,
         add_tip, replace_tip, remove_tip.
@@ -563,6 +563,12 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             recipeEditToolSchema(
                 name: "set_summary",
                 description: "Replace the recipe summary.",
+                properties: ["to": toProperty],
+                required: ["to"]
+            ),
+            recipeEditToolSchema(
+                name: "set_layers",
+                description: "Replace the Layers line, the main ingredients in order with > between them.",
                 properties: ["to": toProperty],
                 required: ["to"]
             ),

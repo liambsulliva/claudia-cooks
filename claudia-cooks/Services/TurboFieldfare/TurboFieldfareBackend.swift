@@ -439,8 +439,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             1. Concise cooking step.
             K:
             1. Concise tip.\(macroLine)
-            \(RecipeFigure.guidance)
-            Prefix each extra section with X: as in X: Layers: Bread > Filling > Bread
+            \(RecipeFigure.guidance(for: framework))
+            Prefix each of these lines with X: as in X: \(RecipeLayers.example(for: framework))
             """
         ]
         .compactMap { $0 }
@@ -506,7 +506,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         replace P2: ...
         add P2: ...
         remove P3
-        replace K1: ...\(macroRule)
+        replace K1: ...
+        set X: Layers: part > part > part (only if the main ingredients or their order change)\(macroRule)
         """
     }
 

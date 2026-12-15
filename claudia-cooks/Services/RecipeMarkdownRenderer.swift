@@ -14,13 +14,14 @@ enum RecipeMarkdownRenderer {
             [
                 htmlTitle(recipe.title, framework: framework),
                 paragraph(recipe.summary),
+                recipe.layersLine.map { RecipeLayers.line(body: MarkdownToHTML.escapeMarkdown($0)) } ?? "",
                 section("Ingredients"),
                 bullets(recipe.markdownIngredientLines, emptyMessage: "No ingredients generated yet."),
                 section("Steps"),
                 numbered(recipe.steps, emptyMessage: "No steps generated yet."),
                 recipe.tips.isEmpty ? "" : section("Tips"),
                 bullets(recipe.tips)
-            ] + recipe.extras.map { RecipeFigure.html($0) } + [
+            ] + recipe.figureLines.map { RecipeFigure.html($0) } + [
                 recipe.macros?.markdownLines.isEmpty == false ? section("Nutrition") : "",
                 bullets(recipe.macros?.markdownLines ?? [])
             ]

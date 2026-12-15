@@ -24,9 +24,12 @@ enum RecipeMarkdownDocument {
         markdown: String,
         framework: RecipeFramework,
         isInteractive: Bool = true,
-        scroll: RecipePageScroll = .top
+        scroll: RecipePageScroll = .top,
+        scene: RecipeSceneMode = .off
     ) -> String {
-        let body = MarkdownToHTML.convert(RecipeMarkdownFrontmatter.renderableBody(markdown))
+        let body = MarkdownToHTML.convert(
+            withScene(RecipeMarkdownFrontmatter.renderableBody(markdown), framework: framework, mode: scene)
+        )
         return documentHTML(
             body: body,
             framework: framework,
@@ -52,6 +55,38 @@ enum RecipeMarkdownDocument {
         )
     }
 
+    //* takes the Layers line off the page and puts the scene, which carries the line, above the first section
+    private static func withScene(_ markdown: String, framework: RecipeFramework, mode: RecipeSceneMode) -> String {
+        var kept: [String] = []
+        var layers: String?
+        var firstSection: Int?
+
+        for line in markdown.components(separatedBy: .newlines) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if firstSection == nil, let body = RecipeLayers.body(of: trimmed) {
+                layers = layers ?? body
+                continue
+            }
+            if let body = RecipeFigure.source(trimmed).flatMap({ RecipeLayers.body(of: $0) }) {
+                layers = layers ?? MarkdownToHTML.escapeMarkdown(body)
+                continue
+            }
+            if firstSection == nil, trimmed.hasPrefix("## ") {
+                firstSection = kept.count
+            }
+            kept.append(line)
+        }
+
+        guard let firstSection else { return markdown }
+        let parts = RecipeMarkdownRecipeParser.parse(markdown, framework: framework)
+            .map { RecipeLayers.parts(for: $0, framework: framework) } ?? []
+        let scene = RecipeMarkdownScene.html(parts: parts, framework: framework, mode: mode, layersMarkdown: layers)
+        if !scene.isEmpty {
+            kept.insert(contentsOf: [scene, ""], at: firstSection)
+        }
+        return kept.joined(separator: "\n")
+    }
+
     private static func documentHTML(
         body: String,
         framework: RecipeFramework,
@@ -60,7 +95,8 @@ enum RecipeMarkdownDocument {
         scroll: RecipePageScroll,
         script: String
     ) -> String {
-        """
+        let hasScene = body.contains("<div class=\"scene\"")
+        return """
         <!DOCTYPE html>
         <html lang="en">
         <head>
@@ -71,9 +107,8 @@ enum RecipeMarkdownDocument {
         figure[data-recipe] { margin: 1em 0; overflow-x: auto; }
         figure table { width: 100%; border-collapse: collapse; }
         figure :is(th, td) { text-align: start; padding: .45em .7em; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
-        figure th, figure .flow span { background: color-mix(in srgb, currentColor 8%, transparent); }
-        figure .flow { display: flex; align-items: center; flex-wrap: wrap; gap: .5em; }
-        figure .flow span { padding: .4em .8em; border-radius: .6em; }
+        figure th { background: color-mix(in srgb, currentColor 8%, transparent); }
+        \(hasScene ? RecipeMarkdownScene.stylesheet : "")
         </style>
         </head>
         <body
@@ -86,6 +121,7 @@ enum RecipeMarkdownDocument {
         <script>
         \(script)
         \(scrollScript)
+        \(hasScene ? RecipeMarkdownScene.script : "")
         </script>
         </body>
         </html>
@@ -176,6 +212,13 @@ enum RecipeMarkdownDocument {
                 var blocks = [];
                 Array.from(document.body.children).forEach(function(node) {
                     if (node.tagName && node.tagName.toLowerCase() === 'script') {
+                        return;
+                    }
+
+                    if (node.classList.contains('scene')) {
+                        if (node.dataset.layers) {
+                            blocks.push('\(RecipeLayers.label): ' + node.dataset.layers);
+                        }
                         return;
                     }
 

@@ -51,6 +51,8 @@ enum RecipeMarkdownRecipeParser {
 
             if let activeSection {
                 sections[activeSection, default: []].append(trimmed)
+            } else if let layers = RecipeLayers.body(of: cleanText(trimmed)) {
+                extras.insert(RecipeLayers.line(body: layers), at: 0)
             } else if !title.isEmpty || foundFrameworkLabel {
                 summaryLines.append(trimmed)
             }

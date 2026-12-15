@@ -49,6 +49,8 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
     private var source: GeneratedRecipe
     private(set) var title: Text
     private(set) var summary: Text
+    //* the body of the Layers line, empty when the recipe has none
+    private(set) var layers: Text
     private(set) var macros: Macros
     private(set) var ingredients: [Line]
     private(set) var steps: [Line]
@@ -65,6 +67,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         self.source = source
         title = Text(base: source.title, proposed: source.title)
         summary = Text(base: source.summary, proposed: source.summary)
+        layers = Text(base: source.layersLine ?? "", proposed: source.layersLine ?? "")
         macros = Macros(base: source.macros, proposed: source.macros)
         ingredients = source.ingredientEntries.map { entry in
             Line(base: entry.displayLine, proposed: entry.displayLine, baseEntry: entry, proposedEntry: entry)
@@ -73,14 +76,15 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         tips = source.tips.map { Line(base: $0, proposed: $0) }
     }
 
-    var extras: [String] {
-        source.extras
+    var figureLines: [String] {
+        source.figureLines
     }
 
     var acceptedRecipe: GeneratedRecipe {
         var recipe = source
         recipe.title = title.base
         recipe.summary = summary.base
+        recipe.layersLine = layers.base
         recipe.macros = macros.base
         recipe.steps = steps.compactMap(\.base)
         recipe.tips = tips.compactMap(\.base)
@@ -92,6 +96,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         var recipe = source
         recipe.title = title.proposed
         recipe.summary = summary.proposed
+        recipe.layersLine = layers.proposed
         recipe.macros = macros.proposed
         recipe.steps = steps.compactMap(\.proposed)
         recipe.tips = tips.compactMap(\.proposed)
@@ -106,6 +111,9 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         }
         if summary.isChanged {
             changes.append(RecipeEditPendingChange(id: summary.id, section: .summary, before: summary.base, after: summary.proposed))
+        }
+        if layers.isChanged {
+            changes.append(RecipeEditPendingChange(id: layers.id, section: .layers, before: layers.base, after: layers.proposed))
         }
         for (section, lines) in [(RecipeEditSection.ingredients, ingredients), (.steps, steps), (.tips, tips)] {
             changes += lines.filter(\.isChanged).map {
@@ -126,7 +134,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
     }
 
     var hasChanges: Bool {
-        title.isChanged || summary.isChanged || macros.isChanged
+        title.isChanged || summary.isChanged || layers.isChanged || macros.isChanged
             || [ingredients, steps, tips].contains { $0.contains(where: \.isChanged) }
     }
 
@@ -138,6 +146,8 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
                 if let after = change.after { title.proposed = after }
             case .summary:
                 if let after = change.after { summary.proposed = after }
+            case .layers:
+                if let after = change.after { layers.proposed = after }
             case .macros:
                 if let next = change.macros ?? change.after.flatMap({ RecipeLineFormatParser.parseMacrosLine($0) }) {
                     macros.proposed = next
@@ -169,6 +179,10 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         }
         if summary.id == changeID, summary.isChanged {
             if accepting { summary.base = summary.proposed } else { summary.proposed = summary.base }
+            return true
+        }
+        if layers.id == changeID, layers.isChanged {
+            if accepting { layers.base = layers.proposed } else { layers.proposed = layers.base }
             return true
         }
         if macros.id == changeID, macros.isChanged {

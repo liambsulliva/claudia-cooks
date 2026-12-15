@@ -1,10 +1,13 @@
 import Foundation
 
 enum RecipeFigure {
-    static let guidance = """
-    Add optional sections only when useful for this dish or request. Give each a specific heading.
-    Use one line per section, like "Storage: Chill overnight", "Layers: Bread > Filling > Bread" for a diagram or "Timing: Stage | Minutes; Prep | 5; Cook | 15" for a table. Use plain text.
-    """
+    static func guidance(for framework: RecipeFramework) -> String {
+        """
+        \(RecipeLayers.guidance(for: framework))
+        Add other optional sections only when useful for this dish or request. Give each a specific heading.
+        Use one line per section, like "Storage: Chill overnight" or "Timing: Stage | Minutes; Prep | 5; Cook | 15" for a table. Use plain text.
+        """
+    }
 
     private static let prefix = "<figure data-recipe=\""
 
@@ -34,11 +37,6 @@ enum RecipeFigure {
                 return "<tr>\(cells)</tr>"
             }.joined()
             content = "<table><tbody>\(table)</tbody></table>"
-        } else if body.contains(" > ") {
-            let nodes = body.components(separatedBy: " > ").map {
-                "<span>\(MarkdownToHTML.escapeHTML($0))</span>"
-            }
-            content = "<div class=\"flow\">\(nodes.joined(separator: " → "))</div>"
         } else {
             content = "<p>\(MarkdownToHTML.escapeHTML(body))</p>"
         }

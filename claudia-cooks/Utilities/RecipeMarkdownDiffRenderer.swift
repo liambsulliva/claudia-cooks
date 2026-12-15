@@ -10,10 +10,11 @@ enum RecipeMarkdownDiffRenderer {
         pendingDiff: RecipeEditPendingDiff,
         framework: RecipeFramework,
         isReviewEnabled: Bool,
-        scroll: RecipePageScroll = .firstChange
+        scroll: RecipePageScroll = .firstChange,
+        showsScene: Bool = false
     ) -> String {
         RecipeMarkdownDocument.diffHTML(
-            body: body(pendingDiff: pendingDiff, framework: framework, isReviewEnabled: isReviewEnabled),
+            body: body(pendingDiff: pendingDiff, framework: framework, isReviewEnabled: isReviewEnabled, showsScene: showsScene),
             framework: framework,
             scroll: scroll
         )
@@ -22,9 +23,21 @@ enum RecipeMarkdownDiffRenderer {
     static func body(
         pendingDiff: RecipeEditPendingDiff,
         framework: RecipeFramework,
-        isReviewEnabled: Bool
+        isReviewEnabled: Bool,
+        showsScene: Bool = false
     ) -> String {
         let actions = actionsHTML(isEnabled: isReviewEnabled)
+        //* the scene stays on the accepted recipe, and a changed Layers line reads as text under it until it is accepted
+        let scene = RecipeMarkdownScene.html(
+            parts: RecipeLayers.parts(for: pendingDiff.acceptedRecipe, framework: framework),
+            framework: framework,
+            mode: showsScene ? .settled : .off,
+            layersMarkdown: nil,
+            listIndexes: pendingDiff.ingredients.indices.filter { pendingDiff.ingredients[$0].base != nil }
+        )
+        let layers = pendingDiff.layers
+        let layersChange = !layers.isChanged ? "" : "<p data-diff=\"replaced\" data-change-id=\"\(layers.id.uuidString)\">"
+            + "<span class=\"diff-text\">\(RecipeLayers.label): \(markedHTML(from: layers.base, to: layers.proposed))</span>\(actions)</p>"
 
         var blocks = [
             "<p class=\"framework-label\">\(MarkdownToHTML.escapeHTML(framework.title.uppercased()))</p>",
@@ -35,6 +48,8 @@ enum RecipeMarkdownDiffRenderer {
                 actions: actions
             ),
             scalarHTML(pendingDiff.summary, tag: "p", attributes: "", actions: actions),
+            scene,
+            layersChange,
             heading("Ingredients"),
             listHTML(pendingDiff.ingredients, isOrdered: false, emptyMessage: "No ingredients generated yet.", actions: actions),
             heading("Steps"),
@@ -46,7 +61,7 @@ enum RecipeMarkdownDiffRenderer {
             blocks.append(listHTML(pendingDiff.tips, isOrdered: false, emptyMessage: nil, actions: actions))
         }
 
-        blocks += pendingDiff.extras.map { RecipeFigure.html($0) }
+        blocks += pendingDiff.figureLines.map { RecipeFigure.html($0) }
         blocks.append(nutritionHTML(pendingDiff.macros, actions: actions))
 
         return blocks
