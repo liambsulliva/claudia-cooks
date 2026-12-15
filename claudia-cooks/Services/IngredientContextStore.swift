@@ -42,7 +42,7 @@ final class IngredientContextStore {
         var failures: [String: Int] = [:]
     }
 
-    private struct Job: Equatable {
+    private struct Job: Equatable, Hashable {
         let recipeID: UUID
         let key: String
     }
@@ -52,6 +52,7 @@ final class IngredientContextStore {
     private var partialText = ""
 
     @ObservationIgnored var settleDelay: Duration = .seconds(2)
+    @ObservationIgnored var idleGraceDelay: Duration = .seconds(15)
     @ObservationIgnored var resumeDelay: Duration = .milliseconds(800)
     @ObservationIgnored var retryDelay: Duration = .seconds(30)
 
@@ -63,13 +64,20 @@ final class IngredientContextStore {
     @ObservationIgnored private var runID = 0
     @ObservationIgnored private var userWorkCount = 0
     @ObservationIgnored private var quietUntil = ContinuousClock.now
+    @ObservationIgnored private var backgroundGraceUntil = ContinuousClock.now
+    @ObservationIgnored private var prioritisedJobs: Set<Job> = []
     @ObservationIgnored private var hasWrittenSinceDrain = false
     @ObservationIgnored private var works: [IdleModelWork] = []
     @ObservationIgnored private var activeWorkID: String?
 
-    init(archive: IngredientContextArchive, backend: IngredientContextBackend) {
+    init(
+        archive: IngredientContextArchive,
+        backend: IngredientContextBackend,
+        idleGraceDelay: Duration = .seconds(15)
+    ) {
         self.archive = archive
         self.backend = backend
+        self.idleGraceDelay = idleGraceDelay
     }
 
     func state(of ingredient: String, in recipeID: UUID) -> IngredientContextState {
@@ -113,6 +121,7 @@ final class IngredientContextStore {
         if activeJob?.recipeID == recipeID {
             stopRun()
         }
+        prioritisedJobs = prioritisedJobs.filter { $0.recipeID != recipeID }
 
         var texts: [String: String] = [:]
         if let stored = archive.load(recipeID) {
@@ -128,7 +137,7 @@ final class IngredientContextStore {
             texts: texts,
             pending: subject.ingredients.map(\.key).filter { texts[$0] == nil }
         )
-        hold(for: settleDelay)
+        holdBackground(for: max(idleGraceDelay, settleDelay))
         pump()
     }
 
@@ -137,6 +146,7 @@ final class IngredientContextStore {
         if activeJob?.recipeID == recipeID {
             stopRun()
         }
+        prioritisedJobs = prioritisedJobs.filter { $0.recipeID != recipeID }
         if entries.removeValue(forKey: recipeID) != nil {
             order.removeAll { $0 == recipeID }
         }
@@ -151,7 +161,7 @@ final class IngredientContextStore {
         archive.prune(keeping: recipeIDs)
     }
 
-    //* writes this ingredient next, once the request that is running has finished
+    //* writes this ingredient next, starting right away during the idle grace window or once the running request finishes
     func prioritise(_ ingredient: String, in recipeID: UUID) {
         guard var entry = entries[recipeID],
               let key = entry.subject.key(matching: ingredient),
@@ -164,7 +174,9 @@ final class IngredientContextStore {
             entry.pending.insert(key, at: 0)
             entries[recipeID] = entry
         }
+        prioritisedJobs.insert(Job(recipeID: recipeID, key: key))
         moveToFront(recipeID)
+        wakeSleepingRun()
         pump()
     }
 
@@ -174,6 +186,7 @@ final class IngredientContextStore {
             return
         }
         works.append(work)
+        wakeSleepingRun()
         pump()
     }
 
@@ -188,8 +201,9 @@ final class IngredientContextStore {
         guard userWorkCount == 0 else {
             return
         }
-        //* queued edit prompts start one after another, and the pause keeps the writer from slipping in between two of them
+        //* queued edit prompts start one after another, and the grace window keeps follow-up edits on the warm recipe cache
         hold(for: resumeDelay)
+        holdBackground(for: idleGraceDelay)
         pump()
     }
 
@@ -212,6 +226,18 @@ final class IngredientContextStore {
 
     private func hold(for delay: Duration) {
         quietUntil = max(quietUntil, ContinuousClock.now + delay)
+    }
+
+    private func holdBackground(for delay: Duration) {
+        backgroundGraceUntil = max(backgroundGraceUntil, ContinuousClock.now + delay)
+    }
+
+    //* cancels a run that is only sleeping on the grace window, never one that is already streaming from the model
+    private func wakeSleepingRun() {
+        guard runTask != nil, activeJob == nil, activeWorkID == nil else {
+            return
+        }
+        stopRun()
     }
 
     private func stopRun() {
@@ -249,8 +275,20 @@ final class IngredientContextStore {
 
     //! every await may hand the model to the user, so each step checks that this run is still the current one
     private func run(_ id: Int) async {
-        while quietUntil > ContinuousClock.now {
-            try? await Task.sleep(for: quietUntil - ContinuousClock.now)
+        while true {
+            let now = ContinuousClock.now
+            let deadline: ContinuousClock.Instant
+            if !works.isEmpty {
+                deadline = quietUntil
+            } else if let job = nextJob, prioritisedJobs.contains(job) {
+                deadline = quietUntil
+            } else {
+                deadline = max(quietUntil, backgroundGraceUntil)
+            }
+            guard deadline > now else {
+                break
+            }
+            try? await Task.sleep(for: deadline - now)
             guard id == runID else {
                 return
             }
@@ -267,6 +305,7 @@ final class IngredientContextStore {
             }
             let dropped = works
             works = []
+            prioritisedJobs = []
             runTask = nil
             dropped.forEach { $0.didDrop() }
             return
@@ -363,6 +402,7 @@ final class IngredientContextStore {
     }
 
     private func finish(_ job: Job, with text: String) {
+        prioritisedJobs.remove(job)
         guard var entry = entries[job.recipeID] else {
             return
         }
@@ -379,6 +419,7 @@ final class IngredientContextStore {
 
     //* a failed ingredient goes to the back of its recipe's queue, and leaves it after the last attempt
     private func fail(_ job: Job) {
+        prioritisedJobs.remove(job)
         guard var entry = entries[job.recipeID] else {
             return
         }

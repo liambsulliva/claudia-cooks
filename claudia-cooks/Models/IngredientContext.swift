@@ -85,19 +85,68 @@ struct IngredientContextSubject: Equatable, Sendable {
         return words.isSubset(of: otherWords) || otherWords.isSubset(of: words)
     }
 
-    //* what the cook picked and the recipe left out, which is all a swap may be drawn from
+    static let maxSwapCandidates = 4
+
+    //* what the cook picked and the recipe left out
     var unusedPicks: [Pick] {
         selection.filter { pick in
             !ingredients.contains { Self.isSameIngredient($0.name, pick.name) }
         }
     }
 
-    //! the model offers a swap for every ingredient when left to judge the fit, so only an unused pick from the ingredient's own category is put to it
+    //* unused picks in the same category come first, then built-in catalog items from that category not already in the recipe
     func swapCandidates(for name: String) -> [String] {
-        guard let own = selection.first(where: { Self.isSameIngredient($0.name, name) }) else {
+        guard let category = category(for: name) else {
             return []
         }
-        return unusedPicks.filter { $0.category == own.category }.map(\.name)
+
+        var candidates: [String] = []
+        func appendIfEligible(_ candidate: String) {
+            guard candidates.count < Self.maxSwapCandidates,
+                  !Self.isSameIngredient(name, candidate),
+                  !ingredients.contains(where: { Self.isSameIngredient($0.name, candidate) }),
+                  !candidates.contains(where: { Self.isSameIngredient($0, candidate) }) else {
+                return
+            }
+            candidates.append(candidate)
+        }
+
+        for pick in unusedPicks where pick.category == category.rawValue {
+            appendIfEligible(pick.name)
+        }
+
+        let groups = IngredientCatalog.defaultOptionGroups(for: category)
+        let ownGroupIndex = groups.firstIndex { group in
+            group.options.contains { Self.isSameIngredient($0, name) }
+        }
+        let orderedGroups: [IngredientOptionGroup]
+        if let ownGroupIndex {
+            orderedGroups = [groups[ownGroupIndex]] + groups.indices.filter { $0 != ownGroupIndex }.map { groups[$0] }
+        } else {
+            orderedGroups = groups
+        }
+
+        for group in orderedGroups {
+            for option in group.options {
+                appendIfEligible(option)
+                if candidates.count == Self.maxSwapCandidates {
+                    return candidates
+                }
+            }
+        }
+        return candidates
+    }
+
+    private func category(for name: String) -> IngredientCategory? {
+        if let own = selection.first(where: { Self.isSameIngredient($0.name, name) }),
+           let category = IngredientCategory(rawValue: own.category) {
+            return category
+        }
+        return IngredientCategory.allCases.first { category in
+            IngredientCatalog.defaultOptionGroups(for: category).contains { group in
+                group.options.contains { Self.isSameIngredient($0, name) }
+            }
+        }
     }
 
     func request(for key: String) -> IngredientContextRequest? {

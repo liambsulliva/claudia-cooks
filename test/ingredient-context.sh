@@ -51,8 +51,12 @@ func until(_ what: String, _ condition: () -> Bool) async {
 }
 func settle() async { try? await Task.sleep(for: .milliseconds(120)) }
 
-func makeStore(_ model: StubModel, _ directory: URL) -> IngredientContextStore {
-    let store = IngredientContextStore(archive: IngredientContextArchive(directory: directory), backend: model.backend)
+func makeStore(_ model: StubModel, _ directory: URL, idleGraceDelay: Duration = .milliseconds(30)) -> IngredientContextStore {
+    let store = IngredientContextStore(
+        archive: IngredientContextArchive(directory: directory),
+        backend: model.backend,
+        idleGraceDelay: idleGraceDelay
+    )
     store.settleDelay = .milliseconds(30)
     store.resumeDelay = .milliseconds(30)
     store.retryDelay = .milliseconds(40)
@@ -119,15 +123,28 @@ precondition(first.key(matching: "salmon") == nil && first.key(matching: "") == 
 // every request for one recipe shares the prompt up to the ingredient's name, which comes last
 let garlic = first.request(for: "garlic clove")!
 let rice = first.request(for: "jasmine rice")!
-precondition(garlic.systemPrompt == rice.systemPrompt && garlic.userPrompt.hasSuffix("Ingredient: garlic cloves"))
-precondition(garlic.userPrompt.dropLast("garlic cloves".count) == rice.userPrompt.dropLast("jasmine rice".count))
-precondition(garlic.userPrompt.contains(first.recipeText) && !garlic.userPrompt.contains("tofu") && !garlic.allowsSwap)
+precondition(garlic.systemPrompt == rice.systemPrompt)
+let garlicPrefix = garlic.userPrompt.components(separatedBy: "\nIngredient: ").first!
+let ricePrefix = rice.userPrompt.components(separatedBy: "\nIngredient: ").first!
+precondition(garlicPrefix == ricePrefix && garlic.userPrompt.contains(first.recipeText))
+precondition(garlic.userPrompt.contains("Ingredient: garlic cloves\nSwap with: "))
 
-// a swap is offered only from a pick the recipe left out, and only for an ingredient of the same category
+// swaps put unused picks in the same category first, then fill from same-category built-in catalog items up to the cap
 let chicken = first.request(for: "boneless chicken thigh")!
-precondition(first.unusedPicks.map(\.name) == ["tofu"] && chicken.swapCandidates == ["tofu"] && rice.swapCandidates.isEmpty)
-precondition(chicken.userPrompt.hasSuffix("Ingredient: boneless chicken thighs\nSwap with: tofu"))
-precondition(first.request(for: "olive oil")!.swapCandidates.isEmpty, "an ingredient the cook never picked gets no swap")
+precondition(first.unusedPicks.map(\.name) == ["tofu"])
+precondition(chicken.swapCandidates.first == "tofu" && chicken.swapCandidates.count == IngredientContextSubject.maxSwapCandidates)
+precondition(chicken.swapCandidates == ["tofu", "Salmon", "Shrimp", "Beef"])
+precondition(chicken.userPrompt.hasSuffix("Ingredient: boneless chicken thighs\nSwap with: tofu or Salmon or Shrimp or Beef"))
+precondition(rice.swapCandidates == ["Noodles", "Pasta", "Bread", "Quinoa"])
+precondition(garlic.swapCandidates == ["Onion", "Shallot", "Scallions", "Leeks"])
+let oil = first.request(for: "olive oil")!
+precondition(oil.swapCandidates == ["Sesame Oil", "Avocado Oil", "Coconut Oil", "Vegetable Oil"])
+precondition(first.request(for: "soy sauce")!.swapCandidates == ["Mustard", "Hot Sauce", "Tahini", "Peanut Butter"])
+let uncategorised = IngredientContextSubject(
+    recipeID: bowl, fingerprint: "custom", recipeText: first.recipeText,
+    ingredientNames: ["dragon fruit"], selection: []
+)
+precondition(uncategorised.request(for: "dragon fruit")!.swapCandidates.isEmpty && !uncategorised.request(for: "dragon fruit")!.allowsSwap)
 precondition(garlic.systemPrompt.contains("Swap:") && !garlic.systemPrompt.contains("Spanish"))
 precondition(subject(bowl, markdown(), language: .spanish).request(for: "garlic clove")!.systemPrompt.contains("Spanish"))
 precondition(IngredientContextRequest.maxCompletionTokens <= 100, "each text stays short")
@@ -161,7 +178,7 @@ precondition(saved(bowl)?.texts == ["boneless chicken thigh": "The chicken is th
 // an ingredient the user opens is written next, after the request that is already running
 store.prioritise("soy sauce", in: bowl)
 precondition(model.calls.count == 2 && model.cancelled.isEmpty && store.state(of: "soy sauce", in: bowl) == .waiting)
-model.finish(1, "The rice carries the glaze. Swap: quinoa, which nobody offered.")
+model.finish(1, "The rice carries the glaze. Swap: quinoa, which was offered.")
 await until("third request") { model.calls.count == 3 }
 precondition(model.asked[2] == "soy sauce")
 
@@ -188,7 +205,7 @@ await until("the writer picks up again") { model.calls.count == 4 }
 precondition(model.asked[3] == "garlic cloves", "the opened ingredient goes first after the pause")
 model.finish(3, "Garlic flavours the glaze.")
 await until("the stopped ingredient again") { model.calls.count == 5 }
-precondition(store.state(of: "rice", in: bowl) == .done("The rice carries the glaze."), "a swap nobody asked for is cut from the text")
+precondition(store.state(of: "rice", in: bowl) == .done("The rice carries the glaze.\nSwap: quinoa, which was offered."))
 precondition(model.asked[4] == "soy sauce" && model.drains == 0)
 model.finish(4, "Soy sauce salts the glaze.")
 await until("last request") { model.calls.count == 6 }
@@ -274,9 +291,37 @@ offline.isReady = true
 waiting.recipeDidSettle(first)
 await until("the writer starts once the model is ready") { offline.calls.count == 1 }
 
+// default idle grace window is 15 seconds, holds automatic writes, resets on user activity, and lets modal clicks start at once
+let defaultStore = IngredientContextStore(archive: IngredientContextArchive(directory: folder), backend: StubModel().backend)
+precondition(defaultStore.idleGraceDelay == .seconds(15))
+
+let graceModel = StubModel()
+let graceStore = makeStore(graceModel, root.appendingPathComponent("grace-1"), idleGraceDelay: .milliseconds(320))
+graceStore.recipeDidSettle(first)
+try? await Task.sleep(for: .milliseconds(160))
+precondition(graceModel.calls.isEmpty, "automatic background writes wait for the idle grace window")
+graceStore.userWorkDidBegin()
+graceStore.userWorkDidEnd()
+try? await Task.sleep(for: .milliseconds(200))
+precondition(graceModel.calls.isEmpty, "new user inference activity resets the idle grace timer")
+await until("background write starts once the reset grace window expires") { graceModel.calls.count == 1 }
+precondition(graceModel.asked == ["boneless chicken thighs"])
+
+let clickModel = StubModel()
+let clickStore = makeStore(clickModel, root.appendingPathComponent("grace-2"), idleGraceDelay: .seconds(5))
+clickStore.recipeDidSettle(first)
+try? await Task.sleep(for: .milliseconds(80))
+precondition(clickModel.calls.isEmpty)
+clickStore.prioritise("garlic", in: bowl)
+await until("prioritised modal ingredient starts right away during the grace window") { clickModel.calls.count == 1 }
+precondition(clickModel.asked == ["garlic cloves"])
+clickModel.finish(0, "Garlic flavours the glaze.")
+try? await Task.sleep(for: .milliseconds(160))
+precondition(clickModel.calls.count == 1, "non-prioritised ingredients still wait for the grace window after the modal text finishes")
+
 let written = (try? FileManager.default.subpathsOfDirectory(atPath: root.path)) ?? []
 precondition(written.allSatisfy { !$0.hasSuffix(".md") }, "the texts never go into a markdown file")
-print("ingredient context:", model.calls.count, "requests,", model.cancelled.count, "stopped, queue order, priority, pre-emption, rewrite, retry, disk and offline pass")
+print("ingredient context:", model.calls.count, "requests,", model.cancelled.count, "stopped, catalog swaps, grace window, queue order, priority, pre-emption, rewrite, retry, disk and offline pass")
 SWIFT
 sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/")
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
