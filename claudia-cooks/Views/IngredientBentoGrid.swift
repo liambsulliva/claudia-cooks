@@ -112,6 +112,11 @@ struct EqualSizeBentoLayout: Layout {
         subviews: Subviews,
         cache: inout EqualSizeBentoLayoutCache
     ) {
+        let cachedWidth = cache.columnWidths.reduce(0, +) + gutter
+        if abs(cachedWidth - bounds.width) > 0.5 {
+            cache = computeLayout(subviews: subviews, proposedWidth: bounds.width)
+        }
+
         var y = bounds.minY
 
         for rowIndex in cache.rowHeights.indices {
@@ -147,26 +152,8 @@ struct EqualSizeBentoLayout: Layout {
         subviews: Subviews,
         proposedWidth: CGFloat?
     ) -> EqualSizeBentoLayoutCache {
-        var columnWidths = Array(repeating: CGFloat(0), count: BentoGridMetrics.columnCount)
-
-        for placement in placements {
-            let natural = subviews[placement.subviewIndex].sizeThatFits(.unspecified)
-
-            if placement.columnSpan == BentoGridMetrics.columnCount {
-                distributeFullSpanWidth(
-                    needed: natural.width,
-                    columnWidths: &columnWidths
-                )
-            } else {
-                let column = placement.column
-                columnWidths[column] = max(columnWidths[column], natural.width)
-            }
-        }
-
-        if let proposedWidth {
-            expandColumnsToWidth(proposedWidth, columnWidths: &columnWidths)
-        }
-
+        let width = proposedWidth.flatMap { $0.isFinite ? $0 : nil } ?? 500
+        let columnWidths = Array(repeating: max(0, width - gutter) / 2, count: BentoGridMetrics.columnCount)
         var rowHeights = Array(repeating: CGFloat(0), count: rows.count)
 
         for placement in placements {
@@ -185,45 +172,6 @@ struct EqualSizeBentoLayout: Layout {
             columnWidths: columnWidths,
             rowHeights: rowHeights
         )
-    }
-
-    private func distributeFullSpanWidth(
-        needed: CGFloat,
-        columnWidths: inout [CGFloat]
-    ) {
-        let current = columnWidths.reduce(0, +) + gutter * CGFloat(columnWidths.count - 1)
-        guard needed > current else {
-            return
-        }
-
-        if current <= 0 {
-            let perColumn = (needed - gutter) / CGFloat(columnWidths.count)
-            for index in columnWidths.indices {
-                columnWidths[index] = perColumn
-            }
-            return
-        }
-
-        let scale = needed / current
-        for index in columnWidths.indices {
-            columnWidths[index] *= scale
-        }
-    }
-
-    private func expandColumnsToWidth(
-        _ proposedWidth: CGFloat,
-        columnWidths: inout [CGFloat]
-    ) {
-        let current = columnWidths.reduce(0, +) + gutter * CGFloat(columnWidths.count - 1)
-        let extra = proposedWidth - current
-        guard extra > 0 else {
-            return
-        }
-
-        let share = extra / CGFloat(columnWidths.count)
-        for index in columnWidths.indices {
-            columnWidths[index] += share
-        }
     }
 
     private func columnOffset(_ column: Int, columnWidths: [CGFloat]) -> CGFloat {
@@ -253,6 +201,7 @@ struct EqualSizeBentoLayout: Layout {
 
 struct IngredientBentoGrid: View {
     let categories: [IngredientCategory]
+    var singleColumn = false
     let selections: RecipeSelections
     @Binding var openVariantMenu: (category: IngredientCategory, option: String)?
     let onToggle: (String, IngredientCategory) -> Void
@@ -261,7 +210,10 @@ struct IngredientBentoGrid: View {
     let onRemoveCustomItem: (String, IngredientCategory) -> Void
 
     private var layoutRows: [BentoRow] {
-        categories.bentoLayout
+        if singleColumn {
+            return categories.map { BentoRow(cells: [BentoCell(category: $0, columnSpan: 2)]) }
+        }
+        return categories.bentoLayout
     }
 
     private var layoutCells: [BentoCell] {

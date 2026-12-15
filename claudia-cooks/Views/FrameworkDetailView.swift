@@ -12,7 +12,6 @@ struct FrameworkDetailView: View {
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var modeSwitcherNamespace
     @State private var viewModel: RecipeBuilderViewModel
     @State private var pendingMarkdown: (id: UUID, text: String)?
     @State private var session: RecipeSessionController
@@ -20,14 +19,11 @@ struct FrameworkDetailView: View {
     @State private var didAutoCollapseSidebar = false
     @State private var isProgrammaticallyUpdatingSidebar = false
     @State private var lastSplitWidth: CGFloat?
-    @State private var sidebarManualOpenWidth: CGFloat?
-    @State private var detailSize = CGSize(width: 960, height: 680)
-    @State private var showFrameworkPicker = false
-    @State private var builderPanelWidth = FrameworkBuildScreenLayout.defaultBuilderPanelWidth
-    @State private var previewPanelWidth = FrameworkBuildScreenLayout.defaultPreviewPanelWidth
+    @State private var screenWidth = NSScreen.main?.frame.width ?? 1440
     @State private var dockHeight: CGFloat = 108
+    @State private var sidebarManualOpenWidth: CGFloat?
+    @State private var showFrameworkPicker = false
     @State private var screenMode: FrameworkDetailScreenMode = .editor
-    @State private var hoveredScreenMode: FrameworkDetailScreenMode?
     @State private var openVariantMenu: (category: IngredientCategory, option: String)?
     @State private var didConfigureSession = false
     @State private var markdownSaveTask: Task<Void, Never>?
@@ -75,12 +71,17 @@ struct FrameworkDetailView: View {
                 .disabled(showFrameworkPicker)
         } detail: {
             detailContent
+                .overlay(alignment: .top) {
+                    Color(nsColor: .windowBackgroundColor)
+                        .ignoresSafeArea(edges: .top)
+                        .frame(height: 0)
+                        .allowsHitTesting(false)
+                }
                 .navigationTitle(activeFramework.title)
-                .toolbarBackground(Color(nsColor: .windowBackgroundColor), for: .windowToolbar)
-                .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
-                        screenModePicker
+                        ScreenModePicker(selection: $screenMode)
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
@@ -128,92 +129,59 @@ struct FrameworkDetailView: View {
         }
     }
 
+    @ViewBuilder
     private var detailContent: some View {
-        let useCenterStage = detailSize.width > FrameworkBuildScreenLayout.centerStageBreakpoint
-        let dockScrollClearance = dockHeight + 34
-        let topInset = FrameworkBuildScreenLayout.editorContentTopInset
-            + (useCenterStage ? FrameworkBuildScreenLayout.centerStageTopInset : 0)
-        let paperSink: CGFloat = 18
-        let availablePreviewHeight = max(detailSize.height - topInset + paperSink, 180)
-        let maxPaperHeight = max(
-            min(
-                detailSize.height * 0.96,
-                availablePreviewHeight - FrameworkBuildScreenLayout.paperStackTopInset
-            ),
-            180
-        )
-
-        return Group {
-            switch screenMode {
-            case .editor:
-                editorScreen(
-                    maxPaperHeight: maxPaperHeight,
-                    availablePreviewHeight: availablePreviewHeight,
-                    dockScrollClearance: dockScrollClearance,
-                    topInset: topInset,
-                    paperSink: paperSink,
-                    useCenterStage: useCenterStage
-                )
-                .transition(.opacity)
-
-            case .graph:
-                IngredientGraphView(
-                    recipes: libraryStore.recipes,
-                    contentRefreshKey: viewModel.recipeMarkdown
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .transition(.opacity)
-            }
+        switch screenMode {
+        case .editor:
+            editorScreen
+        case .graph:
+            IngredientGraphView(
+                recipes: libraryStore.recipes,
+                contentRefreshKey: viewModel.recipeMarkdown
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGSize.self) { proxy in
-            proxy.size
-        } action: { newSize in
-            if abs(detailSize.width - newSize.width) > 1 || abs(detailSize.height - newSize.height) > 1 {
-                detailSize = newSize
-            }
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: useCenterStage)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: screenMode)
     }
 
-    private func editorScreen(
-        maxPaperHeight: CGFloat,
-        availablePreviewHeight: CGFloat,
-        dockScrollClearance: CGFloat,
-        topInset: CGFloat,
-        paperSink: CGFloat,
-        useCenterStage: Bool
-    ) -> some View {
-        ZStack(alignment: .bottom) {
-            buildScreen(
-                maxPaperHeight: maxPaperHeight,
-                availablePaperHeight: availablePreviewHeight,
-                dockScrollClearance: dockScrollClearance,
-                topInset: topInset,
-                paperSink: paperSink
+    private var editorScreen: some View {
+        GeometryReader { editor in
+            let windowWidth = lastSplitWidth ?? editor.size.width
+            let layout = FrameworkBuildScreenLayout(
+                size: editor.size,
+                dockHeight: dockHeight,
+                windowWidth: windowWidth,
+                screenWidth: screenWidth
             )
-            .frame(maxWidth: useCenterStage ? FrameworkBuildScreenLayout.centerStageMaxWidth : .infinity)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, useCenterStage ? FrameworkBuildScreenLayout.centerStageHorizontalInset : 0)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .backgroundExtensionEffect(isEnabled: columnVisibility != .detailOnly)
 
-            MiseEnPlaceDock(
-                framework: activeFramework,
-                viewModel: viewModel
-            )
-            .onGeometryChange(for: CGFloat.self) { proxy in
-                proxy.size.height
-            } action: { newHeight in
-                if abs(dockHeight - newHeight) > 1 {
-                    dockHeight = newHeight
-                }
+            EditorPanelsLayout(windowWidth: windowWidth, screenWidth: screenWidth) {
+                FrameworkBuilderPanel(
+                    framework: activeFramework,
+                    viewModel: viewModel,
+                    openVariantMenu: $openVariantMenu,
+                    singleColumn: layout.singleColumn,
+                    isDrawer: layout.usesDrawer,
+                    showsHeader: !layout.compactDock,
+                    bottomClearance: layout.usesDrawer
+                        ? dockHeight + FrameworkBuildScreenLayout.dockBottomMargin + 16
+                        : 16
+                )
+                .zIndex(layout.usesDrawer ? 1 : -1)
+
+                previewPanel(covered: layout.covered)
+
+                MiseEnPlaceDock(
+                    framework: activeFramework,
+                    viewModel: viewModel,
+                    compact: layout.compactDock
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { dockHeight = $0 }
+                .zIndex(2)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 14)
-            .zIndex(15)
         }
+        .background(WindowScreenReader(screenWidth: $screenWidth))
+        .background(Color(nsColor: .windowBackgroundColor))
+        .backgroundExtensionEffect(isEnabled: columnVisibility != .detailOnly)
         .ingredientVariantMenuHost(
             selectionState: { option, category in
                 viewModel.selections.selectionState(for: option, in: category)
@@ -231,71 +199,18 @@ struct FrameworkDetailView: View {
         }
     }
 
-    private func buildScreen(
-        maxPaperHeight: CGFloat,
-        availablePaperHeight: CGFloat,
-        dockScrollClearance: CGFloat,
-        topInset: CGFloat,
-        paperSink: CGFloat
-    ) -> some View {
-        let sheetCount = libraryStore.recipes.count
-
-        return HoverSplitView(
-            leadingWidth: $builderPanelWidth,
-            trailingWidth: $previewPanelWidth,
-            panelSpacing: FrameworkBuildScreenLayout.builderPaperSpacing,
-            minLeadingWidth: FrameworkBuildScreenLayout.minBuilderPanelWidth,
-            maxLeadingWidth: FrameworkBuildScreenLayout.maxBuilderPanelWidth,
-            minTrailingWidth: FrameworkBuildScreenLayout.minPreviewPanelWidth,
-            strategicLeadingWidth: { totalWidth, totalHeight in
-                FrameworkBuildScreenLayout.strategicLeadingWidth(
-                    totalWidth: totalWidth,
-                    availablePaperHeight: max(totalHeight - topInset + paperSink, 180),
-                    maxPaperHeight: maxPaperHeight,
-                    sheetCount: sheetCount
-                )
-            },
-            strategicLayoutDependency: sheetCount
-        ) {
-            FrameworkBuilderPanel(
-                framework: activeFramework,
-                viewModel: viewModel,
-                openVariantMenu: $openVariantMenu,
-                bottomScrollClearance: dockScrollClearance
-            )
-            .padding(.top, topInset)
-        } trailing: {
-            previewPanel(
-                maxPaperHeight: maxPaperHeight,
-                topInset: topInset,
-                paperSink: paperSink
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            .padding(.trailing, FrameworkBuildScreenLayout.paperStackTrailingMargin)
-            .padding(.bottom, -paperSink)
-            .zIndex(1)
-        }
-    }
-
-    private func previewPanel(
-        maxPaperHeight: CGFloat,
-        topInset: CGFloat,
-        paperSink: CGFloat
-    ) -> some View {
+    private func previewPanel(covered: CGFloat) -> some View {
         StackedPaperPreview(
             sheets: session.paperSheets(
                 libraryStore: libraryStore,
                 sessionMarkdown: viewModel.recipeMarkdown
             ),
             selectedSheetID: session.activeSheetID,
+            covered: covered,
             isGenerating: session.selectedRecipe == nil && viewModel.isGenerating,
-            maxPaperHeight: maxPaperHeight,
             hasStaleSelections: viewModel.promptError == nil && viewModel.hasStaleSelections,
             promptError: viewModel.promptError,
             pendingDiff: viewModel.promptError == nil ? viewModel.pendingRecipeEdit : nil,
-            menuOverlap: 0,
-            topInset: FrameworkBuildScreenLayout.paperStackTopInset + topInset,
-            containerWidth: previewPanelWidth,
             onMarkdownChange: { recipeID, markdown in
                 updateMarkdown(markdown, for: recipeID)
             },
@@ -318,58 +233,6 @@ struct FrameworkDetailView: View {
             }
         )
         .background(Color(nsColor: .windowBackgroundColor))
-    }
-
-    private var screenModePicker: some View {
-        let outerRadius: CGFloat = 18
-        let inset: CGFloat = 3
-        let innerRadius = outerRadius - inset
-
-        return HStack(spacing: 0) {
-            ForEach(FrameworkDetailScreenMode.allCases) { mode in
-                let isSelected = screenMode == mode
-                let isHovered = hoveredScreenMode == mode
-
-                Button {
-                    withAnimation(reduceMotion ? nil : .spring(duration: 0.2, bounce: 0.08)) {
-                        screenMode = mode
-                    }
-                } label: {
-                    SolarIcon(mode.solarIcon, size: 16)
-                        .foregroundStyle(
-                            Color.primary.opacity(isSelected ? 1.0 : (isHovered ? 0.92 : 0.58))
-                        )
-                        .frame(width: 64, height: innerRadius * 2)
-                        .background {
-                            if isSelected {
-                                Capsule()
-                                    .fill(Color.primary.opacity(isHovered ? 0.24 : 0.16))
-                                    .matchedGeometryEffect(id: "modeSelection", in: modeSwitcherNamespace)
-                            } else if isHovered {
-                                Capsule()
-                                    .fill(Color.primary.opacity(0.09))
-                            }
-                        }
-                        .brightness(isHovered ? 0.06 : 0)
-                }
-                .buttonStyle(.plain)
-                .contentShape(Capsule())
-                .onHover { hovering in
-                    if hovering {
-                        hoveredScreenMode = mode
-                    } else if hoveredScreenMode == mode {
-                        hoveredScreenMode = nil
-                    }
-                }
-                .help(mode.title)
-                .accessibilityLabel(mode.title)
-                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            }
-        }
-        .padding(inset)
-        .fixedSize()
-        .glassEffect(.regular, in: Capsule())
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoveredScreenMode)
     }
 
     private func updateMarkdown(_ markdown: String, for recipeID: UUID) {
@@ -656,27 +519,6 @@ struct FrameworkDetailView: View {
     private func closeFrameworkPicker() {
         withAnimation(.easeInOut(duration: 0.18)) {
             showFrameworkPicker = false
-        }
-    }
-}
-
-private enum FrameworkDetailScreenMode: String, CaseIterable, Identifiable {
-    case editor
-    case graph
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .editor: "Editor"
-        case .graph: "Graph"
-        }
-    }
-
-    var solarIcon: String {
-        switch self {
-        case .editor: "solar-document-text"
-        case .graph: "solar-graph"
         }
     }
 }

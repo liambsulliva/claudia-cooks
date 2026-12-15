@@ -19,6 +19,7 @@ final class RecipeBuilderViewModel {
     var isGenerating = false
     var errorMessage: String?
     var promptError: RecipePromptError?
+    private(set) var rejectedTag: UUID?
 
     var canEditGeneratedRecipe: Bool {
         currentRecipe?.hasMinimumRecipeContent == true && !isGenerating
@@ -140,13 +141,21 @@ final class RecipeBuilderViewModel {
     }
 
     func toggle(_ option: String, in category: IngredientCategory) {
-        selections.toggle(option, in: category)
-        persistSelectionsAndRefreshPreview()
-        scheduleGenerationIfMakeupChanged()
+        applyTagChange { $0.toggle(option, in: category) }
     }
 
     func toggleVariant(_ variant: String, for base: String, in category: IngredientCategory) {
-        selections.toggle(base: base, variant: variant, in: category)
+        applyTagChange { $0.toggle(base: base, variant: variant, in: category) }
+    }
+
+    private func applyTagChange(_ change: (inout RecipeSelections) -> Void) {
+        var updated = selections
+        change(&updated)
+        guard updated != selections else {
+            rejectedTag = UUID()
+            return
+        }
+        selections = updated
         persistSelectionsAndRefreshPreview()
         scheduleGenerationIfMakeupChanged()
     }
@@ -160,6 +169,7 @@ final class RecipeBuilderViewModel {
     @discardableResult
     func addCustomIngredient(_ text: String, in category: IngredientCategory) -> Bool {
         guard selections.addCustomItem(text, in: category) else {
+            if !selections.canAddCustomItem(in: category) { rejectedTag = UUID() }
             return false
         }
 

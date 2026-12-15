@@ -9,6 +9,7 @@ import SwiftUI
 struct MiseEnPlaceDock: View {
     let framework: RecipeFramework
     @Bindable var viewModel: RecipeBuilderViewModel
+    let compact: Bool
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -17,27 +18,23 @@ struct MiseEnPlaceDock: View {
     @State private var draftEditPrompt = ""
 
     var body: some View {
+        let shouldReduceMotion = reduceMotion
         let dockShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         let ingredients = viewModel.selections.activeIngredients(for: framework.applicableCategories)
 
-        VStack(spacing: 12) {
+        PromptDockLayout(hasTags: !ingredients.isEmpty) {
             if !ingredients.isEmpty {
-                IngredientTagLayout {
-                    ForEach(ingredients) { item in
-                        activeIngredientPill(item)
-                            .transition(.scale(scale: 0.9).combined(with: .opacity))
-                    }
-                }
-                .padding(.horizontal, 5)
-                .padding(.top, 4)
-                .transition(.offset(y: 6).combined(with: .opacity))
+                ingredientTags(ingredients)
+                    .padding(.horizontal, 5)
+                    .padding(.top, 4)
+                    .transition(.offset(y: 6).combined(with: .opacity))
             }
 
             TextField(promptPlaceholder, text: promptBinding, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
-                .lineLimit(1...4)
+                .lineLimit(1...(compact ? 2 : 4))
                 .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
                 .padding(.horizontal, 7)
                 .padding(.top, 6)
@@ -94,7 +91,6 @@ struct MiseEnPlaceDock: View {
             }
         }
         .padding(10)
-        .frame(maxWidth: 460)
         .background {
             dockShape.fill((colorScheme == .dark
                 ? Color(red: 0.16, green: 0.155, blue: 0.15)
@@ -109,9 +105,27 @@ struct MiseEnPlaceDock: View {
         .overlay {
             dockShape
                 .strokeBorder(Color.primary.opacity(0.17), lineWidth: 1)
+                .overlay {
+                    dockShape.strokeBorder(Color.red, lineWidth: 2)
+                        .keyframeAnimator(initialValue: 0.0, trigger: viewModel.rejectedTag) { border, opacity in
+                            border.opacity(opacity)
+                        } keyframes: { _ in
+                            LinearKeyframe(1.0, duration: 0.04)
+                            LinearKeyframe(1.0, duration: 0.6)
+                            LinearKeyframe(0.0, duration: 0.16)
+                        }
+                }
                 .allowsHitTesting(false)
         }
         .animation(reduceMotion ? nil : .spring(duration: 0.26, bounce: 0.16), value: ingredients)
+        .keyframeAnimator(initialValue: CGFloat(1), trigger: viewModel.rejectedTag) { content, stretch in
+            content.scaleEffect(x: shouldReduceMotion ? 1 : stretch, y: 1, anchor: .bottom)
+        } keyframes: { _ in
+            CubicKeyframe(1.024, duration: 0.09)
+            CubicKeyframe(0.996, duration: 0.06)
+            CubicKeyframe(1.014, duration: 0.07)
+            SpringKeyframe(1, spring: Spring(duration: 0.2, bounce: 0.3))
+        }
         .shadow(color: .black.opacity(0.22), radius: 20, x: 0, y: 8)
         .onAppear {
             draftPrompt = String(viewModel.selections.customPrompt.prefix(RecipeSelections.maxGenerationPromptLength))
@@ -133,6 +147,15 @@ struct MiseEnPlaceDock: View {
         }
     }
 
+    private func ingredientTags(_ ingredients: [ActiveIngredientItem]) -> some View {
+        IngredientTagLayout {
+            ForEach(ingredients) { item in
+                activeIngredientPill(item)
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+    }
+
     private func activeIngredientPill(_ item: ActiveIngredientItem) -> some View {
         HStack(spacing: 4) {
             Text(item.label)
@@ -150,6 +173,7 @@ struct MiseEnPlaceDock: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(item.label)")
         }
+        .help(item.label)
         .padding(.leading, 8)
         .padding(.trailing, 6)
         .padding(.vertical, 4)
@@ -215,36 +239,61 @@ struct MiseEnPlaceDock: View {
     }
 }
 
-private struct IngredientTagLayout: Layout {
-    private let spacing: CGFloat = 6
+private struct PromptDockLayout: Layout {
+    let hasTags: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(subviews, width: proposal.width ?? .infinity)
+        let tagWidth = hasTags ? subviews.first?.sizeThatFits(.unspecified).width ?? 0 : 0
+        let width = min(proposal.width ?? .infinity, max(IngredientTagRows.baseWidth + 10, tagWidth))
+        let height = arrange(subviews, width: width)
+        return CGSize(width: width, height: height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         _ = arrange(subviews, width: bounds.width, origin: bounds.origin)
     }
 
-    private func arrange(_ subviews: Subviews, width: CGFloat, origin: CGPoint? = nil) -> CGSize {
-        var x: CGFloat = 0
+    private func arrange(_ subviews: Subviews, width: CGFloat, origin: CGPoint? = nil) -> CGFloat {
+        let proposal = ProposedViewSize(width: width, height: nil)
         var y: CGFloat = 0
-        var size = CGSize.zero
-        for tag in subviews {
-            let ideal = tag.sizeThatFits(.unspecified)
-            let proposal = ProposedViewSize(width: min(width, ideal.width), height: nil)
-            let tagSize = tag.sizeThatFits(proposal)
-            if x > 0, x + tagSize.width > width {
-                x = 0
-                y = size.height + spacing
-            }
+        for view in subviews {
+            if y > 0 { y += 12 }
             if let origin {
-                tag.place(at: CGPoint(x: origin.x + x, y: origin.y + y), anchor: .topLeading, proposal: proposal)
+                view.place(at: CGPoint(x: origin.x, y: origin.y + y), anchor: .topLeading, proposal: proposal)
             }
-            size.width = max(size.width, x + tagSize.width)
-            size.height = max(size.height, y + tagSize.height)
-            x += tagSize.width + spacing
+            y += view.sizeThatFits(proposal).height
         }
-        return CGSize(width: width.isFinite ? width : size.width, height: size.height)
+        return y
+    }
+}
+
+private struct IngredientTagLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(subviews, width: proposal.width)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        _ = arrange(subviews, width: bounds.width, origin: bounds.origin)
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat?, origin: CGPoint? = nil) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let plan = IngredientTagRows(widths: sizes.map(\.width), limit: width)
+        let height = sizes.map(\.height).max() ?? 0
+        let spacing = IngredientTagRows.spacing
+        if let origin {
+            for (row, indices) in plan.rows.enumerated() {
+                var x = origin.x
+                for index in indices {
+                    let point = CGPoint(x: x, y: origin.y + CGFloat(row) * (height + spacing))
+                    subviews[index].place(
+                        at: point, anchor: .topLeading,
+                        proposal: ProposedViewSize(width: plan.widths[index], height: height)
+                    )
+                    x += plan.widths[index] + spacing
+                }
+            }
+        }
+        return CGSize(width: plan.width, height: plan.rows.count == 2 ? height * 2 + spacing : height)
     }
 }

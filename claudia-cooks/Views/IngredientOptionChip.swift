@@ -212,7 +212,12 @@ struct IngredientOptionChip: View {
     }
 
     private func presentVariantMenuFromRightClick() {
-        guard variants != nil, !isDisabledByCap else {
+        guard variants != nil else {
+            return
+        }
+
+        if isDisabledByCap {
+            onToggle()
             return
         }
 
@@ -229,10 +234,6 @@ struct IngredientOptionChip: View {
 
         if isMenuPresented {
             isMenuPresented = false
-            return
-        }
-
-        if isDisabledByCap {
             return
         }
 

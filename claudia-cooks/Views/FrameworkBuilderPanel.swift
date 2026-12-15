@@ -10,16 +10,26 @@ struct FrameworkBuilderPanel: View {
     let framework: RecipeFramework
     @Bindable var viewModel: RecipeBuilderViewModel
     @Binding var openVariantMenu: (category: IngredientCategory, option: String)?
-    var bottomScrollClearance: CGFloat = 148
+    let singleColumn: Bool
+    let isDrawer: Bool
+    let showsHeader: Bool
+    let bottomClearance: CGFloat
 
     var body: some View {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: isDrawer ? 20 : 0,
+            topTrailingRadius: isDrawer ? 20 : 0,
+            style: .continuous
+        )
+
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                header
+                if showsHeader { header }
                 statusBanner
 
                 IngredientBentoGrid(
                     categories: framework.applicableCategories,
+                    singleColumn: singleColumn,
                     selections: viewModel.selections,
                     openVariantMenu: $openVariantMenu,
                     onToggle: { option, category in
@@ -38,9 +48,19 @@ struct FrameworkBuilderPanel: View {
             }
             .padding(.horizontal, FrameworkBuildScreenLayout.builderPanelContentPadding)
             .padding(.top, 12)
-            .padding(.bottom, bottomScrollClearance)
+            .padding(.bottom, bottomClearance)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .clipShape(shape)
+        .background {
+            shape
+                .fill(Color(nsColor: .windowBackgroundColor))
+                .shadow(color: .black.opacity(isDrawer ? 0.22 : 0), radius: 16, y: -4)
+        }
+        .overlay {
+            shape
+                .strokeBorder(Color.primary.opacity(isDrawer ? 0.14 : 0), lineWidth: 0.5)
+                .allowsHitTesting(false)
+        }
     }
 
     private var header: some View {

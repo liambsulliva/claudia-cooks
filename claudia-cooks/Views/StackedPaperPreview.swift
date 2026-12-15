@@ -15,14 +15,11 @@ struct PaperSheet: Identifiable, Equatable {
 struct StackedPaperPreview: View {
     let sheets: [PaperSheet]
     let selectedSheetID: UUID
+    var covered: CGFloat = 0
     let isGenerating: Bool
-    let maxPaperHeight: CGFloat
     var hasStaleSelections: Bool = false
     var promptError: RecipePromptError? = nil
     var pendingDiff: RecipeEditPendingDiff? = nil
-    var menuOverlap: CGFloat = FrameworkBuildScreenLayout.paperOverlapIntoBar
-    var topInset: CGFloat = FrameworkBuildScreenLayout.paperStackTopInset
-    var containerWidth: CGFloat?
     var onMarkdownChange: ((UUID, String) -> Void)?
     var onAcceptPendingChange: ((UUID) -> Void)?
     var onDenyPendingChange: ((UUID) -> Void)?
@@ -35,18 +32,22 @@ struct StackedPaperPreview: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasRaisedStack = false
 
-    private let trailingPadding: CGFloat = 42
     private let maxStackDepth = 7
 
     private var orderedSheets: [PaperSheet] {
         let selected = sheets.filter { $0.id == selectedSheetID }
         let background = sheets.filter { $0.id != selectedSheetID }
-        return background + selected
+        return Array(background.suffix(maxStackDepth)) + selected
     }
 
     var body: some View {
         GeometryReader { geometry in
-            let layout = paperLayout(in: geometry.size)
+            let layout = FrameworkBuildScreenLayout.paper(
+                size: geometry.size,
+                depth: max(orderedSheets.count - 1, 0),
+                hasActions: pendingDiff?.hasChanges == true || (hasStaleSelections && !isGenerating),
+                covered: covered
+            )
 
             ZStack(alignment: .bottomTrailing) {
                 ForEach(Array(orderedSheets.enumerated()), id: \.element.id) { index, sheet in
@@ -56,11 +57,11 @@ struct StackedPaperPreview: View {
 
                     paperView(for: sheet, isActive: isActive)
                         .frame(width: layout.width, height: layout.height)
-                        .scaleEffect(scale(forDepth: depthFromTop), anchor: .bottomTrailing)
-                        .rotationEffect(.degrees(rotation(forDepth: depthFromTop)))
+                        .scaleEffect(FrameworkBuildScreenLayout.sheetScale(depth: depthFromTop), anchor: .bottomTrailing)
+                        .rotationEffect(.degrees(FrameworkBuildScreenLayout.sheetAngle(depth: depthFromTop, step: layout.step)))
                         .offset(
-                            x: xOffset(forDepth: depthFromTop),
-                            y: yOffset(forDepth: depthFromTop)
+                            x: -CGFloat(depthFromTop) * layout.step,
+                            y: CGFloat(depthFromTop) * layout.step * 0.4
                         )
                         .opacity(isDimmedBackground ? 0.72 : 1.0)
                         .saturation(isDimmedBackground ? 0.85 : 1.0)
@@ -84,7 +85,7 @@ struct StackedPaperPreview: View {
                 if isGenerating {
                     generatingBadge
                         .padding(.trailing, 22)
-                        .padding(.bottom, min(layout.height - 48, 28))
+                        .padding(.bottom, min(layout.height - covered - 48, 28) + covered)
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         .zIndex(Double(orderedSheets.count) + 1)
                 }
@@ -102,10 +103,10 @@ struct StackedPaperPreview: View {
                         .zIndex(Double(orderedSheets.count) + 2)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-            .padding(.top, topInset)
-            .padding(.bottom, menuOverlap)
-            .padding(.trailing, trailingPadding)
+            .padding(.leading, layout.overhang)
+            .padding(.top, layout.actions)
+            .padding(.bottom, layout.drop)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.bottom, hasRaisedStack || reduceMotion ? 0 : -110)
             .animation(nil, value: layout.width)
             .animation(nil, value: layout.height)
@@ -177,6 +178,7 @@ struct StackedPaperPreview: View {
                 FramedBlankPagePreview(framework: sheet.framework)
             }
         }
+        .padding(.bottom, max(0, covered - 6))
         .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -251,41 +253,6 @@ struct StackedPaperPreview: View {
     private var stackAnimationKey: String {
         orderedSheets.map(\.id.uuidString).joined(separator: "-") + "-\(selectedSheetID.uuidString)-\(isGenerating)"
     }
-
-    private func paperLayout(in containerSize: CGSize) -> (width: CGFloat, height: CGFloat) {
-        let clampedWidth = min(containerSize.width, containerWidth ?? containerSize.width)
-        let availableWidth = max(clampedWidth - trailingPadding, 1)
-        let reservedVerticalSpace = topInset + menuOverlap + 8
-        let availableHeight = max(containerSize.height - reservedVerticalSpace, 1)
-
-        let naturalHeight = min(maxPaperHeight, availableHeight)
-        let naturalWidth = naturalHeight * 0.77
-        let stackOverhang = CGFloat(min(max(orderedSheets.count - 1, 0), maxStackDepth)) * 18
-        let widthScale = min(1, availableWidth / max(naturalWidth + stackOverhang, 1))
-        let heightScale = min(1, availableHeight / max(naturalHeight, 1))
-        let fitScale = min(widthScale, heightScale)
-
-        return (
-            width: max(naturalWidth * fitScale, 120),
-            height: max(naturalHeight * fitScale, 156)
-        )
-    }
-
-    private func xOffset(forDepth depth: Int) -> CGFloat {
-        -CGFloat(min(depth, maxStackDepth)) * 18
-    }
-
-    private func yOffset(forDepth depth: Int) -> CGFloat {
-        hasRaisedStack ? CGFloat(min(depth, maxStackDepth)) * 10 : 150
-    }
-
-    private func scale(forDepth depth: Int) -> CGFloat {
-        1 - CGFloat(min(depth, maxStackDepth)) * 0.012
-    }
-
-    private func rotation(forDepth depth: Int) -> Double {
-        -Double(min(depth, maxStackDepth)) * 0.6
-    }
 }
 
 #Preview {
@@ -298,9 +265,7 @@ struct StackedPaperPreview: View {
             PaperSheet(id: selectedID, markdown: nil, isBlank: true, framework: .handhelds)
         ],
         selectedSheetID: selectedID,
-        isGenerating: true,
-        maxPaperHeight: 540,
-        containerWidth: 520
+        isGenerating: true
     )
     .frame(width: 520, height: 680)
 }

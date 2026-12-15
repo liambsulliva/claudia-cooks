@@ -438,7 +438,6 @@ enum RecipeMarkdownDocument {
         }
         body[data-interactive="true"] {
             cursor: text;
-            padding-bottom: 164px;
         }
         .framework-label {
             margin: 0 0 12px;
