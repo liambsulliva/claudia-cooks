@@ -172,6 +172,34 @@ struct RecipeMacros: Codable, Equatable, Sendable {
         return macros
     }
 
+    //* reads a serving count from a full or servings-only N: line in Arm D output
+    static func parseServings(fromLineFormat text: String) -> Int? {
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard line.count >= 2,
+                  line.prefix(2).caseInsensitiveCompare("N:") == .orderedSame else {
+                continue
+            }
+            let body = String(line.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
+            let patterns = [
+                #"(\d+)\s*(?:servings?|serves?|yield|porciones?|portions?|人前|인분|份)"#,
+                #"^\s*(\d+)\b"#
+            ]
+            for pattern in patterns {
+                guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                      let match = regex.firstMatch(in: body, range: NSRange(body.startIndex..., in: body)),
+                      match.numberOfRanges > 1,
+                      let range = Range(match.range(at: 1), in: body),
+                      let count = Int(body[range]),
+                      count > 0 else {
+                    continue
+                }
+                return count
+            }
+        }
+        return nil
+    }
+
     static func parsingJSONObject(_ object: [String: Any]) -> RecipeMacros? {
         var macros = RecipeMacros()
         macros.servings = intValue(from: object["servings"])

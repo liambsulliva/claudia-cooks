@@ -28,7 +28,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let framework: RecipeFramework
         let language: RecipeGenerationLanguage
         let measurementSystem: CookingMeasurementSystem?
-        let includeMacros: Bool
+        let macroPromptMode: RecipeMacroCalculator.MacroPromptMode
         let preferences: String?
         let ingredientPrefix: String?
     }
@@ -94,6 +94,11 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         lastPrewarmedFramework = framework
         lastPrewarmedSelections = selections
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
+        let macroPromptMode = RecipeMacroCalculator.promptMode(
+            includeMacros: includeMacros,
+            framework: framework,
+            selections: selections
+        )
         let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
         let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()
@@ -104,7 +109,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             framework: framework,
             language: language,
             measurementSystem: measurementSystem,
-            includeMacros: includeMacros,
+            macroPromptMode: macroPromptMode,
             preferences: preferences,
             ingredientPrefix: ingredientPrefix
         )
@@ -148,11 +153,11 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                     return
                 }
 
-                let systemPrompt = self.generationSystemPrompt(
+                let systemPrompt = Self.generationSystemPrompt(
                     framework: framework,
                     language: language,
                     measurementSystem: measurementSystem,
-                    includeMacros: includeMacros,
+                    macroPromptMode: macroPromptMode,
                     preferences: preferences
                 )
                 let messages = [
@@ -192,15 +197,20 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         let baseURL = try await serverController.ensureRunning()
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
+        let macroPromptMode = RecipeMacroCalculator.promptMode(
+            includeMacros: includeMacros,
+            framework: framework,
+            selections: selections
+        )
         let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
         let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()
 
-        let systemPrompt = generationSystemPrompt(
+        let systemPrompt = Self.generationSystemPrompt(
             framework: framework,
             language: language,
             measurementSystem: measurementSystem,
-            includeMacros: includeMacros,
+            macroPromptMode: macroPromptMode,
             preferences: preferences
         )
         let userPrompt = Self.generationUserPrompt(
@@ -251,7 +261,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             framework: framework,
             language: language,
             measurementSystem: measurementSystem,
-            includeMacros: includeMacros,
+            macroPromptMode: macroPromptMode,
             preferences: preferences,
             ingredientPrefix: ingredientPrefix
         )
@@ -264,12 +274,16 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             throw TurboFieldfareError.invalidRecipePayload
         }
 
-        //! fail soft on macros so a malformed N: line never discards a good recipe
-        if !includeMacros {
+        recipe.syncIngredientsFromEntries()
+
+        //! prefer deterministic USDA totals when coverage is high, falling back to the model's N: estimate
+        if includeMacros {
+            let servings = recipe.macros?.servings ?? RecipeMacros.parseServings(fromLineFormat: completion.content)
+            recipe.macros = RecipeMacroCalculator.resolvedMacros(for: recipe, servings: servings)
+        } else {
             recipe.macros = nil
         }
 
-        recipe.syncIngredientsFromEntries()
         onPartialResponse?(recipe)
 
         //! store raw assistant text byte-for-byte without sanitization for KV reuse
@@ -474,11 +488,11 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
     // MARK: - Prompt builders
 
-    private func generationSystemPrompt(
+    static func generationSystemPrompt(
         framework: RecipeFramework,
         language: RecipeGenerationLanguage,
         measurementSystem: CookingMeasurementSystem?,
-        includeMacros: Bool,
+        macroPromptMode: RecipeMacroCalculator.MacroPromptMode,
         preferences: String?
     ) -> String {
         let unitLine: String? = measurementSystem.map { system in
@@ -492,7 +506,14 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let langLine: String? = language == .english
             ? nil
             : "Language: write all recipe text, ingredient names, and variants in \(language.promptLanguageName). Keep section markers T:, S:, I:, P:, K:, N: in English."
-        let macroLine = includeMacros ? "\nN: 4 servings, 520 kcal, 38 P, 42 C, 22 F" : ""
+        let macroLine: String = switch macroPromptMode {
+        case .off:
+            ""
+        case .servingsOnly:
+            "\nN: 4 servings"
+        case .full:
+            "\nN: 4 servings, 520 kcal, 38 P, 42 C, 22 F"
+        }
         let exampleIngredients = measurementSystem == .metric
             ? """
             1. 450 g | chicken | breast

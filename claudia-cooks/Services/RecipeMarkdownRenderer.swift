@@ -8,9 +8,14 @@ import Foundation
 enum RecipeMarkdownRenderer {
     static func render(
         recipe: GeneratedRecipe,
-        framework: RecipeFramework
+        framework: RecipeFramework,
+        factsLibrary: IngredientFactsLibrary? = nil
     ) -> String {
-        renderDocument(framework: framework) {
+        let renderedTips = factsLibrary.map {
+            recipe.tips + offlineGuidanceTips(for: recipe, library: $0)
+        } ?? recipe.tips
+
+        return renderDocument(framework: framework) {
             [
                 htmlTitle(recipe.title, framework: framework),
                 paragraph(recipe.summary),
@@ -19,13 +24,76 @@ enum RecipeMarkdownRenderer {
                 bullets(recipe.markdownIngredientLines, emptyMessage: "No ingredients generated yet."),
                 section("Steps"),
                 numbered(recipe.steps, emptyMessage: "No steps generated yet."),
-                recipe.tips.isEmpty ? "" : section("Tips"),
-                bullets(recipe.tips)
+                renderedTips.isEmpty ? "" : section("Tips"),
+                bullets(renderedTips)
             ] + recipe.figureLines.map { RecipeFigure.html($0) } + [
                 recipe.macros?.markdownLines.isEmpty == false ? section("Nutrition") : "",
                 bullets(recipe.macros?.markdownLines ?? [])
             ]
         }
+    }
+
+    //* surfaces up to limit vetted offline prep or storage notes from IngredientFactsLibrary when not already covered
+    static func offlineGuidanceTips(
+        for recipe: GeneratedRecipe,
+        library: IngredientFactsLibrary = .shared,
+        limit: Int = 2
+    ) -> [String] {
+        let existingOfflineCount = recipe.tips.filter {
+            $0.contains(" prep: ") || $0.contains(" storage: ")
+        }.count
+        let remaining = limit - existingOfflineCount
+        guard remaining > 0 else {
+            return []
+        }
+
+        let existingText = (recipe.steps + recipe.tips + recipe.extras)
+            .joined(separator: " ")
+            .lowercased()
+        let hasStorageGuidance = ["storage:", "store ", "refrigerat", "fridge", "leftover", "chill overnight"]
+            .contains { existingText.contains($0) }
+
+        let entries = GeneratedIngredient.sanitized(recipe.ingredientEntries)
+        let names = entries.isEmpty
+            ? recipe.ingredients.map { GeneratedIngredient.fromIngredientLine($0).name }
+            : entries.map(\.name)
+
+        var notes: [String] = []
+        var seenKeys = Set<String>()
+        var addedStorage = hasStorageGuidance
+
+        for name in names {
+            guard notes.count < remaining,
+                  let facts = RecipeMacroCalculator.facts(for: name, in: library) else {
+                continue
+            }
+            let key = IngredientNameKey.key(facts.name)
+            guard !key.isEmpty, seenKeys.insert(key).inserted else {
+                continue
+            }
+
+            let prep = facts.prep.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !prep.isEmpty, !existingText.contains(prep.lowercased()) {
+                notes.append("\(facts.name) prep: \(prep)")
+                if notes.count == remaining {
+                    break
+                }
+            }
+
+            if !addedStorage {
+                let storage = facts.storage.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !storage.isEmpty, !existingText.contains(storage.lowercased()) {
+                    let duration = facts.fridgeDays.map { " (\(IngredientFacts.formattedFridgeDuration($0)) in the fridge)." } ?? ""
+                    let cleanStorage = duration.isEmpty
+                        ? storage
+                        : storage.trimmingCharacters(in: CharacterSet(charactersIn: ".")) + duration
+                    notes.append("\(facts.name) storage: \(cleanStorage)")
+                    addedStorage = true
+                }
+            }
+        }
+
+        return notes
     }
 
     private static func renderDocument(

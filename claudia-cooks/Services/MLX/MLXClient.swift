@@ -192,7 +192,10 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         onPartialResponse?(recipe)
 
         if MacroCalculationsPreferenceStore.isEnabled {
-            if let macrosResponse = try? await streamChatResponse(
+            if let calculated = RecipeMacroCalculator.calculate(for: recipe) {
+                recipe.macros = calculated
+                onPartialResponse?(recipe)
+            } else if let macrosResponse = try? await streamChatResponse(
                 container: container,
                 instructions: macrosSystemPrompt(for: framework),
                 userMessage: macrosUserPrompt(
@@ -217,7 +220,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                let macrosRecipe = GeneratedRecipe.decodePartialAssistantResponse(macrosResponse),
                let macros = macrosRecipe.macros,
                macros.hasMinimumContent {
-                recipe.macros = macros
+                recipe.macros = RecipeMacroCalculator.resolvedMacros(for: recipe, servings: macros.servings) ?? macros
             }
         }
 
