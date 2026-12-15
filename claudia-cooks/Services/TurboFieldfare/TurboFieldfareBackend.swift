@@ -326,8 +326,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         return patch
     }
 
-    func writeIngredientContext(
-        _ request: IngredientContextRequest,
+    func writeIdleText(
+        _ request: IdleModelRequest,
         onPartialText: (@Sendable (String) -> Void)?
     ) async throws -> String {
         let baseURL = try await serverController.ensureRunning()
@@ -342,14 +342,14 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 ChatMessage(role: "system", content: request.systemPrompt),
                 ChatMessage(role: "user", content: Self.sanitizeUntrustedInput(request.userPrompt))
             ],
-            maxCompletionTokens: IngredientContextRequest.maxCompletionTokens,
-            temperature: IngredientContextRequest.temperature
+            maxCompletionTokens: request.maxCompletionTokens,
+            temperature: request.temperature
         ) { accumulated in
             onPartialText?(accumulated)
         }
 
         await serverController.markHealthy()
-        logMetrics(completion.metrics, phase: "ingredient_context")
+        logMetrics(completion.metrics, phase: "idle_text")
         return completion.content
     }
 

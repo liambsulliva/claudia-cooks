@@ -303,8 +303,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         return patch
     }
 
-    func writeIngredientContext(
-        _ request: IngredientContextRequest,
+    func writeIdleText(
+        _ request: IdleModelRequest,
         onPartialText: (@Sendable (String) -> Void)?
     ) async throws -> String {
         guard let modelName = await resolvedGenerationModel() else {
@@ -321,7 +321,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             container: container,
             instructions: request.systemPrompt,
             userMessage: sanitizePromptText(request.userPrompt),
-            maxTokens: IngredientContextRequest.maxCompletionTokens,
+            maxTokens: request.maxCompletionTokens,
             onPartialText: onPartialText
         )
     }

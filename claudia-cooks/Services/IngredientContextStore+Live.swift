@@ -26,7 +26,7 @@ extension IngredientContextBackend {
                 await RecipeGenerationService.isReadyForBackgroundWriting()
             },
             write: { request, onPartialText in
-                try await RecipeGenerationService.writeIngredientContext(request, onPartialText: onPartialText)
+                try await RecipeGenerationService.writeIdleText(request, onPartialText: onPartialText)
             },
             didDrain: {
                 RecipeGenerationService.backgroundWritingDidDrain()

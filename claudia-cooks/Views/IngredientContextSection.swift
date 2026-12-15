@@ -70,7 +70,7 @@ struct IngredientContextSection: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("In this recipe")
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
 
             content()
         }
@@ -94,7 +94,7 @@ struct IngredientContextSection: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("Swap")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.appSecondaryText)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(Color.primary.opacity(0.08), in: Capsule())
@@ -128,7 +128,7 @@ extension EnvironmentValues {
 }
 
 //* three dots that take turns to brighten while the model writes, and sit still with Reduce Motion
-private struct WritingMark: View {
+struct WritingMark: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -170,7 +170,9 @@ private struct WritingMark: View {
         backend: IngredientContextBackend(
             isReady: { true },
             write: { request, onPartialText in
-                let text = texts[request.ingredient] ?? "Garlic gives the glaze its sharp, savoury edge."
+                let line = request.userPrompt.split(separator: "\n").last { $0.hasPrefix("Ingredient: ") } ?? ""
+                let ingredient = String(line.dropFirst("Ingredient: ".count))
+                let text = texts[ingredient] ?? "Garlic gives the glaze its sharp, savoury edge."
                 for end in stride(from: 8, through: text.count, by: 8) {
                     try await Task.sleep(for: .milliseconds(220))
                     onPartialText(String(text.prefix(end)))

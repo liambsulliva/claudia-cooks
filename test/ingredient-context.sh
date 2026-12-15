@@ -9,7 +9,7 @@ import Foundation
 // stands in for the model, and holds every request open until the test finishes it
 final class StubModel {
     struct Call {
-        let request: IngredientContextRequest
+        let request: IdleModelRequest
         let partial: @Sendable (String) -> Void
     }
     var isReady = true
@@ -33,7 +33,13 @@ final class StubModel {
             didDrain: { self.drains += 1 }
         )
     }
-    var asked: [String] { calls.map(\.request.ingredient) }
+    // the ingredient is the prompt's last line, or the one before a swap line
+    var asked: [String] {
+        calls.map { call in
+            let line = call.request.userPrompt.split(separator: "\n").last { $0.hasPrefix("Ingredient: ") } ?? ""
+            return String(line.dropFirst("Ingredient: ".count))
+        }
+    }
     var running: Int { open.count - cancelled.filter { open[$0] != nil }.count }
     func finish(_ index: Int, _ text: String) { open.removeValue(forKey: index)!.resume(returning: text) }
     func fail(_ index: Int) { open.removeValue(forKey: index)!.resume(throwing: URLError(.timedOut)) }
@@ -210,14 +216,14 @@ let edited = subject(bowl, markdown(lastStep: "Serve the chicken over the rice w
 store.recipeDidSettle(edited)
 precondition(store.state(of: "garlic", in: bowl) == .waiting && saved(bowl) == nil)
 await until("rewrite starts") { model.calls.count == 7 }
-precondition(model.calls[6].request.recipeText.contains("with lime"))
+precondition(model.calls[6].request.userPrompt.contains("with lime"))
 let editedAgain = subject(bowl, markdown(lastStep: "Serve the chicken over the rice with lime and chilli."))
 store.recipeDidSettle(editedAgain)
 precondition(store.state(of: "chicken", in: bowl) == .waiting)
 await until("the stale request is cancelled") { model.cancelled.contains(6) }
 model.finish(6, "A text about the older recipe.")
 await until("rewrite restarts") { model.calls.count == 8 }
-precondition(model.calls[7].request.recipeText.contains("and chilli") && model.asked[7] == "boneless chicken thighs")
+precondition(model.calls[7].request.userPrompt.contains("and chilli") && model.asked[7] == "boneless chicken thighs")
 precondition(store.state(of: "chicken", in: bowl) == .writing("") && saved(bowl) == nil)
 
 // a second recipe that settles goes ahead of the first one's remaining texts
@@ -226,7 +232,7 @@ let second = subject(soup, markdown(title: "Garlic Chicken Soup"))
 store.recipeDidSettle(second)
 model.finish(7, "The chicken is the main protein.")
 await until("the newer recipe's text") { model.calls.count == 9 }
-precondition(model.calls[8].request.recipeText.contains("Soup") && saved(bowl)?.fingerprint == editedAgain.fingerprint)
+precondition(model.calls[8].request.userPrompt.contains("Soup") && saved(bowl)?.fingerprint == editedAgain.fingerprint)
 
 // a failed request is tried once more at the back of its recipe, and an ingredient that fails twice is left with nothing
 model.fail(8)
@@ -245,7 +251,7 @@ await until("the empty one again") { model.calls.count == 15 }
 precondition(model.asked[14] == "jasmine rice" && store.state(of: "chicken", in: soup) == .none)
 model.finish(14, "The rice thickens the soup.")
 await until("back to the first recipe") { model.calls.count == 16 }
-precondition(!model.calls[15].request.recipeText.contains("Soup") && saved(soup)?.texts.count == 4)
+precondition(!model.calls[15].request.userPrompt.contains("Soup") && saved(soup)?.texts.count == 4)
 
 // forgetting a recipe stops its request and removes its file, and pruning does the same for recipes that left the library
 store.forget(bowl)

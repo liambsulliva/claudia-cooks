@@ -62,6 +62,7 @@ private struct IngredientModal: View {
     let onShowInGraph: () -> Void
 
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
+    private let typedFacts = TypedIngredientFactsStore.shared
     @State private var usage: IngredientLibraryUsage?
     @State private var isVariantMenuOpen = false
     @FocusState private var isFocused: Bool
@@ -108,6 +109,13 @@ private struct IngredientModal: View {
         .onExitCommand(perform: inspector.close)
         .onChange(of: usageSource, initial: true) { _, source in
             usage = IngredientLibraryUsage(source: source)
+        }
+        .task(id: inspected.name) {
+            let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
+            typedFacts.ensureFacts(
+                for: inspected.name,
+                languageName: language == .english ? nil : language.promptLanguageName
+            )
         }
         .onAppear {
             DispatchQueue.main.async {
@@ -159,6 +167,9 @@ private struct IngredientModal: View {
         VStack(alignment: .leading, spacing: 20) {
             if let facts = IngredientFactsLibrary.shared.facts(for: inspected.name) {
                 IngredientFactsBlock(facts: facts)
+            } else if typedFacts.isWriting(inspected.name) {
+                WritingMark()
+                    .accessibilityLabel("Writing")
             }
 
             inThisRecipe(usage, accent: accent)

@@ -159,15 +159,15 @@ final class RecipeGenerationService {
         return try await MLXClient().summarizeRecipePreferenceCache(cacheText)
     }
 
-    static func writeIngredientContext(
-        _ request: IngredientContextRequest,
+    static func writeIdleText(
+        _ request: IdleModelRequest,
         onPartialText: @escaping @Sendable (String) -> Void
     ) async throws -> String {
         if TurboFieldfareModelStore.isTurboFieldfareModel(MLXClient().activeModel) {
-            return try await TurboFieldfareBackend.shared.writeIngredientContext(request, onPartialText: onPartialText)
+            return try await TurboFieldfareBackend.shared.writeIdleText(request, onPartialText: onPartialText)
         }
 
-        return try await MLXClient().writeIngredientContext(request, onPartialText: onPartialText)
+        return try await MLXClient().writeIdleText(request, onPartialText: onPartialText)
     }
 
     static func isReadyForBackgroundWriting() async -> Bool {

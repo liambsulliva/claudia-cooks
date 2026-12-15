@@ -8,11 +8,24 @@ import Observation
 
 //* the model work the store hands out, so a test can stand in for the model
 struct IngredientContextBackend {
-    var isReady: () async -> Bool
     //* streams one text, reporting the text so far, and returns the whole of it
-    var write: (IngredientContextRequest, @escaping @Sendable (String) -> Void) async throws -> String
+    typealias Write = (IdleModelRequest, @escaping @Sendable (String) -> Void) async throws -> String
+
+    var isReady: () async -> Bool
+    var write: Write
     //* called when the queue runs empty after some writing
     var didDrain: () -> Void = {}
+}
+
+//* other background writing that shares the queue, runs ahead of the recipe texts and is stopped the same way
+struct IdleModelWork {
+    let id: String
+    //* throws when the model's reply is no use, which drops the work
+    var run: (IngredientContextBackend.Write) async throws -> Void
+    //* the user took the model mid-request, and the work runs again afterwards
+    var didStop: () -> Void = {}
+    //* the work left the queue without finishing
+    var didDrop: () -> Void = {}
 }
 
 /// Holds the text about each ingredient of a recipe, and writes the missing ones while the model has nothing else to do.
@@ -51,6 +64,8 @@ final class IngredientContextStore {
     @ObservationIgnored private var userWorkCount = 0
     @ObservationIgnored private var quietUntil = ContinuousClock.now
     @ObservationIgnored private var hasWrittenSinceDrain = false
+    @ObservationIgnored private var works: [IdleModelWork] = []
+    @ObservationIgnored private var activeWorkID: String?
 
     init(archive: IngredientContextArchive, backend: IngredientContextBackend) {
         self.archive = archive
@@ -153,6 +168,15 @@ final class IngredientContextStore {
         pump()
     }
 
+    //* queues work the user is waiting on, such as the facts of an ingredient whose modal is open
+    func enqueue(_ work: IdleModelWork) {
+        guard !works.contains(where: { $0.id == work.id }) else {
+            return
+        }
+        works.append(work)
+        pump()
+    }
+
     //* a generation or an edit prompt takes the model, so the running request stops here and keeps its place in the queue
     func userWorkDidBegin() {
         userWorkCount += 1
@@ -194,6 +218,10 @@ final class IngredientContextStore {
         runID += 1
         runTask?.cancel()
         runTask = nil
+        if let activeWorkID {
+            self.activeWorkID = nil
+            works.first { $0.id == activeWorkID }?.didStop()
+        }
         if activeJob != nil {
             activeJob = nil
             partialText = ""
@@ -204,7 +232,7 @@ final class IngredientContextStore {
         guard runTask == nil, userWorkCount == 0 else {
             return
         }
-        guard nextJob != nil else {
+        guard nextJob != nil || !works.isEmpty else {
             if hasWrittenSinceDrain {
                 hasWrittenSinceDrain = false
                 backend.didDrain()
@@ -237,7 +265,50 @@ final class IngredientContextStore {
             for recipeID in entries.keys where entries[recipeID]?.pending.isEmpty == false {
                 entries[recipeID]?.pending = []
             }
+            let dropped = works
+            works = []
             runTask = nil
+            dropped.forEach { $0.didDrop() }
+            return
+        }
+
+        if let work = works.first {
+            activeWorkID = work.id
+            let write: IngredientContextBackend.Write = { [weak self] request, onPartialText in
+                guard let self, id == self.runID else {
+                    throw CancellationError()
+                }
+                let raw = try await self.backend.write(request) { [weak self] partial in
+                    Task { @MainActor [weak self] in
+                        guard let self, id == self.runID else {
+                            return
+                        }
+                        onPartialText(partial)
+                    }
+                }
+                guard id == self.runID else {
+                    throw CancellationError()
+                }
+                return raw
+            }
+            var didFail = false
+            do {
+                try await work.run(write)
+            } catch {
+                didFail = true
+            }
+            guard id == runID else {
+                return
+            }
+
+            activeWorkID = nil
+            works.removeAll { $0.id == work.id }
+            hasWrittenSinceDrain = true
+            runTask = nil
+            if didFail {
+                work.didDrop()
+            }
+            pump()
             return
         }
 
@@ -252,7 +323,7 @@ final class IngredientContextStore {
         var didFail = false
 
         do {
-            let raw = try await backend.write(request) { [weak self] partial in
+            let raw = try await backend.write(request.modelRequest) { [weak self] partial in
                 Task { @MainActor [weak self] in
                     self?.show(IngredientContextText.clean(partial, allowsSwap: request.allowsSwap), run: id)
                 }

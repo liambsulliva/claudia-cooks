@@ -178,6 +178,14 @@ nonisolated extension IngredientContextSubject {
     }
 }
 
+//* a short prompt for the model to answer while nothing else needs it
+nonisolated struct IdleModelRequest: Equatable, Sendable {
+    let systemPrompt: String
+    let userPrompt: String
+    let maxCompletionTokens: Int
+    let temperature: Double
+}
+
 //* one model request, for one ingredient of one recipe
 nonisolated struct IngredientContextRequest: Equatable, Sendable {
     static let promptVersion = 1
@@ -214,6 +222,15 @@ nonisolated struct IngredientContextRequest: Equatable, Sendable {
 
     var allowsSwap: Bool {
         !swapCandidates.isEmpty
+    }
+
+    var modelRequest: IdleModelRequest {
+        IdleModelRequest(
+            systemPrompt: systemPrompt,
+            userPrompt: userPrompt,
+            maxCompletionTokens: Self.maxCompletionTokens,
+            temperature: Self.temperature
+        )
     }
 }
 

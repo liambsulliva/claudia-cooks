@@ -37,9 +37,9 @@ protocol RecipeInferenceBackend: Sendable {
         editPrompt: String
     ) async throws -> RecipeEditPatchResult
 
-    //* streams a short text about one ingredient's role in a recipe, and returns the whole of it
-    func writeIngredientContext(
-        _ request: IngredientContextRequest,
+    //* streams a short text written while the model is idle, and returns the whole of it
+    func writeIdleText(
+        _ request: IdleModelRequest,
         onPartialText: (@Sendable (String) -> Void)?
     ) async throws -> String
 }
