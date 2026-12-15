@@ -54,6 +54,48 @@ struct IngredientGraphData: Equatable {
             .first { !$0.isEmpty }
     }
 
+    //* finds the node an ingredient name refers to, preferring an exact match and then the most-used matching node
+    func node(matching name: String, catalogue: [String] = []) -> IngredientGraphNode? {
+        let base = IngredientSelectionLabel.baseOption(from: name).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !base.isEmpty else {
+            return nil
+        }
+
+        let normalized = IngredientLineParser.normalizedName(for: base)
+        if let exact = nodes.first(where: { $0.id == normalized }) {
+            return exact
+        }
+
+        let key = IngredientNameKey.key(base)
+        guard !key.isEmpty else {
+            return nil
+        }
+        if let sameKey = nodes.first(where: { IngredientNameKey.key($0.name) == key }) {
+            return sameKey
+        }
+
+        let baseWords = Set(IngredientNameKey.words(base))
+        let pairings = IngredientPairings(recipes: [], catalogue: catalogue)
+        let targetKey = pairings.key(for: base)
+        let catalogueKeys = Set(catalogue.map(IngredientNameKey.key).filter { !$0.isEmpty })
+
+        // a typed name such as "chicken thighs" prefers a node with all its words before falling back to its catalogue item
+        if let specific = nodes.first(where: { node in
+            baseWords.isSubset(of: Set(IngredientNameKey.words(node.name)))
+                && pairings.key(for: node.name) == targetKey
+        }) {
+            return specific
+        }
+
+        if catalogueKeys.contains(targetKey) {
+            return nodes.first { pairings.key(for: $0.name) == targetKey }
+        }
+
+        return nodes.first { node in
+            baseWords.isSubset(of: Set(IngredientNameKey.words(node.name)))
+        }
+    }
+
     var summary: String {
         "\(nodes.count) ingredients · \(edges.count) links · \(recipeCount) recipes"
     }

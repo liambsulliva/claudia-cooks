@@ -464,6 +464,17 @@ struct IngredientGraphViewport: Equatable {
         ))
     }
 
+    //* brings a graph point toward the middle of the visible area, zooming in gently when zoomed out
+    mutating func focus(on graphPoint: CGPoint, minimumScale: CGFloat = 1) {
+        if scale < minimumScale {
+            scale = min(max(minimumScale, Self.scaleRange.lowerBound), Self.scaleRange.upperBound)
+        }
+        pan(to: CGSize(
+            width: visible.width / 2 - graphPoint.x * scale,
+            height: visible.height / 2 - graphPoint.y * scale
+        ))
+    }
+
     //* where a node dragged to a canvas point may sit, inside both the visible area and the node space
     func dragPoint(for canvasPoint: CGPoint, radius: CGFloat) -> CGPoint {
         let reach = radius * scale

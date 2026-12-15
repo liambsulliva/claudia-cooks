@@ -176,8 +176,39 @@ for sidebar in sidebars.dropFirst() {
         settleSteps += 1
     }
 }
+// focusing a node brings it inside the visible area, centers interior points, and never breaks the viewport bounds
+var focusCases = 0
+for sidebar in sidebars {
+    let visible = visibleArea(sidebar: sidebar)
+    let layout = graph.positions(in: visible.size)
+    let middle = CGPoint(x: visible.width / 2, y: visible.height / 2)
+
+    var fromDefault = IngredientGraphViewport(visible: visible, scale: 1)
+    fromDefault.focus(on: middle, minimumScale: 1.25)
+    precondition(holds(fromDefault) && abs(fromDefault.scale - 1.25) < slack)
+    let centered = fromDefault.canvasPoint(for: middle)
+    precondition(abs(centered.x - visible.midX) < slack && abs(centered.y - visible.midY) < slack)
+
+    var fromZoomedOut = IngredientGraphViewport(visible: visible, scale: 0.6)
+    fromZoomedOut.focus(on: middle, minimumScale: 1.25)
+    precondition(holds(fromZoomedOut) && abs(fromZoomedOut.scale - 1.25) < slack)
+
+    for (id, point) in layout {
+        for scale in scales {
+            var viewport = IngredientGraphViewport(visible: visible, scale: scale, offset: CGSize(width: -9000, height: -9000))
+            viewport.focus(on: point, minimumScale: 1.25)
+            precondition(holds(viewport), "focus broke the viewport bounds")
+            precondition(viewport.scale >= max(scale, 1.25) - slack, "focus shrank the zoom")
+            precondition(
+                visible.insetBy(dx: -slack, dy: -slack).contains(circle(id, at: point, viewport)),
+                "focus left the node outside the visible area"
+            )
+            focusCases += 1
+        }
+    }
+}
 precondition(uncovered >= sidebars.count - 1, "no node started under the sidebar, so the check proves nothing")
-print("graph bounds: pans and zooms", panCases, "drags", dragCases, "physics steps", settleSteps, "nodes moved out", uncovered)
+print("graph bounds: pans and zooms", panCases, "drags", dragCases, "focus", focusCases, "physics steps", settleSteps, "nodes moved out", uncovered)
 SWIFT
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \

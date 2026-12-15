@@ -14,9 +14,14 @@ struct IngredientGraphView: View {
     var onNodeClick: ((IngredientGraphNode) -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(IngredientInspector.self) private var inspector: IngredientInspector?
+    @Environment(IngredientCatalogStore.self) private var ingredientCatalog: IngredientCatalogStore?
     @State private var graph = IngredientGraphData.empty
+    @State private var hasLoadedGraph = false
     @State private var pinnedCategory: IngredientCategory?
     @State private var hoveredCategory: IngredientCategory?
+    @State private var focusedNodeID: String?
+    @State private var focusRequestID = 0
 
     private var graphRefreshKey: String {
         recipes
@@ -47,7 +52,9 @@ struct IngredientGraphView: View {
                                 pinnedCategory: pinnedCategory
                             ),
                             coveredEdges: safeArea.safeAreaInsets,
-                            onNodeClick: onNodeClick
+                            focusedNodeID: $focusedNodeID,
+                            focusRequestID: focusRequestID,
+                            onNodeClick: nodeClickHandler
                         )
                     }
                 }
@@ -60,18 +67,26 @@ struct IngredientGraphView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .task(id: graphRefreshKey) {
-            do {
-                try await Task.sleep(for: .milliseconds(350))
-            } catch {
-                return
+            if hasLoadedGraph {
+                do {
+                    try await Task.sleep(for: .milliseconds(350))
+                } catch {
+                    return
+                }
             }
 
-            await reloadGraph()
+            reloadGraph()
+        }
+        .onChange(of: inspector?.graphFocus, initial: true) { _, _ in
+            consumeGraphFocus()
         }
         .onChange(of: graph.layoutKey) { _, _ in
             let visible = graph.visibleCategories
             pinnedCategory = pinnedCategory.flatMap { visible.contains($0) ? $0 : nil }
             hoveredCategory = hoveredCategory.flatMap { visible.contains($0) ? $0 : nil }
+            if let focusedNodeID, !graph.nodes.contains(where: { $0.id == focusedNodeID }) {
+                self.focusedNodeID = nil
+            }
         }
     }
 
@@ -93,7 +108,7 @@ struct IngredientGraphView: View {
         HStack(spacing: 8) {
             Text(graph.summary)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
                 .lineLimit(1)
 
         }
@@ -116,6 +131,7 @@ struct IngredientGraphView: View {
 
         return Button {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                focusedNodeID = nil
                 pinnedCategory = isSelected ? nil : category
             }
         } label: {
@@ -127,7 +143,7 @@ struct IngredientGraphView: View {
                     .frame(width: 8, height: 8)
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(isSelected ? category.accentColor : (isHovered ? .primary : .secondary))
+            .foregroundStyle(isSelected ? category.accentColor : (isHovered ? Color.primary : Color.appSecondaryText))
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .background {
@@ -167,14 +183,14 @@ struct IngredientGraphView: View {
         VStack(spacing: 10) {
             Image(systemName: "circle.hexagongrid")
                 .font(.largeTitle)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
 
             Text("Generate recipes with ingredients to build the graph.")
                 .font(.subheadline.weight(.semibold))
 
             Text("Nodes grow as ingredients appear in more saved recipes. Edges thicken when the same ingredient pair repeats across recipes.")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
         }
@@ -182,9 +198,42 @@ struct IngredientGraphView: View {
         .padding(.vertical, 48)
     }
 
+    private var nodeClickHandler: ((IngredientGraphNode) -> Void)? {
+        if let onNodeClick {
+            return onNodeClick
+        }
+        guard let inspector else {
+            return nil
+        }
+        return { node in
+            inspector.inspect(node.name)
+        }
+    }
+
     @MainActor
     private func reloadGraph() {
         graph = IngredientGraphBuilder.build(recipes: recipes)
+        hasLoadedGraph = true
+        consumeGraphFocus()
+    }
+
+    private func consumeGraphFocus() {
+        guard hasLoadedGraph, let focusName = inspector?.graphFocus else {
+            return
+        }
+        inspector?.graphFocus = nil
+
+        let catalogue = ingredientCatalog.map { store in
+            IngredientCategory.allCases.flatMap { store.optionGroups(for: $0).flatMap(\.options) }
+        } ?? IngredientCategory.allCases.flatMap(IngredientCatalog.options)
+
+        if let node = graph.node(matching: focusName, catalogue: catalogue) {
+            pinnedCategory = nil
+            focusedNodeID = node.id
+            focusRequestID += 1
+        } else {
+            focusedNodeID = nil
+        }
     }
 }
 
@@ -194,8 +243,11 @@ private struct InteractiveIngredientGraphCanvas: View {
     let graph: IngredientGraphData
     let highlightedNodeIDs: Set<String>?
     let coveredEdges: EdgeInsets
+    @Binding var focusedNodeID: String?
+    let focusRequestID: Int
     let onNodeClick: ((IngredientGraphNode) -> Void)?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var press: IngredientGraphPress?
     @State private var positions: [String: CGPoint] = [:]
     @State private var velocities: [String: CGVector] = [:]
@@ -207,6 +259,7 @@ private struct InteractiveIngredientGraphCanvas: View {
     @State private var viewportScale: CGFloat = 1
     @State private var viewportOffset = CGSize.zero
     @State private var panStartOffset: CGSize?
+    @State private var pendingFocusCenter = false
 
     var body: some View {
         GeometryReader { geometry in
@@ -223,6 +276,9 @@ private struct InteractiveIngredientGraphCanvas: View {
                     Color.clear
                         .contentShape(Rectangle())
                         .gesture(backdropPanGesture(visible: visible))
+                        .simultaneousGesture(TapGesture().onEnded {
+                            focusedNodeID = nil
+                        })
 
                     graphContent(visible: visible)
                         .scaleEffect(viewport.scale, anchor: .topLeading)
@@ -255,6 +311,10 @@ private struct InteractiveIngredientGraphCanvas: View {
                 .onAppear {
                     seedPhysics(in: visible.size, preservingExisting: false)
                     lastFrameDate = timeline.date
+                    if focusedNodeID != nil {
+                        pendingFocusCenter = true
+                        centerOnFocusedNode(in: visible, animated: false)
+                    }
                 }
                 .onChange(of: timeline.date) { _, date in
                     stepPhysics(at: date, canvasSize: visible.size)
@@ -267,10 +327,23 @@ private struct InteractiveIngredientGraphCanvas: View {
                     let shift = currentViewport(in: visible).positionShift(from: previous)
                     positions = positions.mapValues { CGPoint(x: $0.x + shift.dx, y: $0.y + shift.dy) }
                     seedPhysics(in: visible.size, preservingExisting: true)
+                    if pendingFocusCenter {
+                        centerOnFocusedNode(in: visible, animated: false)
+                    }
                 }
                 .onChange(of: graph.layoutKey) { _, _ in
                     seedPhysics(in: visible.size, preservingExisting: true)
                     hoveredNodeID = nil
+                    if pendingFocusCenter {
+                        centerOnFocusedNode(in: visible, animated: false)
+                    }
+                }
+                .onChange(of: focusRequestID) { _, _ in
+                    guard focusedNodeID != nil else {
+                        return
+                    }
+                    pendingFocusCenter = true
+                    centerOnFocusedNode(in: visible, animated: !reduceMotion)
                 }
             }
         }
@@ -311,7 +384,7 @@ private struct InteractiveIngredientGraphCanvas: View {
     }
 
     private func focusNodeID() -> String? {
-        draggingNodeID ?? hoveredNodeID
+        draggingNodeID ?? hoveredNodeID ?? focusedNodeID
     }
 
     private func hoveredNeighborNodeIDs() -> Set<String> {
@@ -493,6 +566,9 @@ private struct InteractiveIngredientGraphCanvas: View {
                 transaction.disablesAnimations = true
 
                 withTransaction(transaction) {
+                    if held.isDrag {
+                        focusedNodeID = nil
+                    }
                     press = held
                     //* a press holds the node where it is, and the node goes to the pointer once the press is a drag
                     let pinned = held.isDrag
@@ -519,6 +595,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                 refreshHoveredNode(visible: visible)
 
                 if released.isClick {
+                    focusedNodeID = nil
                     onNodeClick?(node)
                 }
             }
@@ -531,6 +608,9 @@ private struct InteractiveIngredientGraphCanvas: View {
                 transaction.disablesAnimations = true
 
                 withTransaction(transaction) {
+                    if panStartOffset == nil {
+                        focusedNodeID = nil
+                    }
                     var viewport = currentViewport(in: visible)
                     let startOffset = panStartOffset ?? viewport.offset
                     panStartOffset = startOffset
@@ -548,6 +628,33 @@ private struct InteractiveIngredientGraphCanvas: View {
 
     private func currentViewport(in visible: CGRect) -> IngredientGraphViewport {
         IngredientGraphViewport(visible: visible, scale: viewportScale, offset: viewportOffset)
+    }
+
+    private func centerOnFocusedNode(in visible: CGRect, animated: Bool) {
+        guard visible.width > 1,
+              visible.height > 1,
+              let focusedNodeID,
+              let point = positions[focusedNodeID] else {
+            return
+        }
+
+        var viewport = currentViewport(in: visible)
+        viewport.focus(on: point, minimumScale: 1.25)
+        pendingFocusCenter = false
+
+        if animated {
+            withAnimation(.easeInOut(duration: 0.28)) {
+                viewportScale = viewport.scale
+                viewportOffset = viewport.offset
+            }
+        } else {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                viewportScale = viewport.scale
+                viewportOffset = viewport.offset
+            }
+        }
     }
 
     private func zoomViewport(by factor: CGFloat, at anchor: CGPoint, visible: CGRect) {

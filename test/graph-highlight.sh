@@ -45,6 +45,26 @@ precondition(lit(blank) == nil && lit(blank, pin: pin) == ids(pin))
 precondition(lit(recipe(["salt"]), pin: pin) == ids(pin))
 let absent = IngredientCategory.allCases.first { !graph.visibleCategories.contains($0) }!
 precondition(lit(tag: absent) == nil && lit(tag: absent, pin: pin) == ids(pin))
+
+// focusing a name from the modal finds the matching graph node without folding into a different catalogue item
+let catalogue = IngredientCategory.allCases.flatMap { IngredientCatalog.defaultOptionGroups(for: $0).flatMap(\.options) }
+let focusGraph = MainActor.assumeIsolated {
+    IngredientGraphBuilder.build(recipes: [
+        recipe(["boneless chicken thighs", "chicken broth", "rice vinegar", "gochujang paste"]),
+        recipe(["boneless chicken thighs", "garlic cloves"]),
+        recipe(["chicken breast", "garlic cloves"])
+    ])
+}
+precondition(focusGraph.node(matching: "Garlic", catalogue: catalogue)?.id == "garlic cloves")
+precondition(focusGraph.node(matching: "Garlic Clove", catalogue: catalogue)?.id == "garlic cloves")
+precondition(focusGraph.node(matching: "Chicken", catalogue: catalogue)?.id == "boneless chicken thighs")
+precondition(focusGraph.node(matching: "Chicken · Breast", catalogue: catalogue)?.id == "boneless chicken thighs")
+precondition(focusGraph.node(matching: "chicken thighs", catalogue: catalogue)?.id == "boneless chicken thighs")
+precondition(focusGraph.node(matching: "chicken breast", catalogue: catalogue)?.id == "chicken breast")
+precondition(focusGraph.node(matching: "Gochujang", catalogue: catalogue)?.id == "gochujang paste")
+precondition(focusGraph.node(matching: "Rice", catalogue: catalogue) == nil, "rice must not match rice vinegar")
+precondition(focusGraph.node(matching: "Dragon Fruit", catalogue: catalogue) == nil)
+precondition(focusGraph.node(matching: "   ", catalogue: catalogue) == nil)
 print("graph highlight checks passed")
 SWIFT
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
