@@ -13,7 +13,6 @@ struct FrameworkDetailView: View {
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var viewModel: RecipeBuilderViewModel
-    @State private var pendingMarkdown: (id: UUID, text: String)?
     @State private var session: RecipeSessionController
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var didAutoCollapseSidebar = false
@@ -27,7 +26,8 @@ struct FrameworkDetailView: View {
     @State private var screenMode: FrameworkDetailScreenMode = .editor
     @State private var openVariantMenu: (category: IngredientCategory, option: String)?
     @State private var didConfigureSession = false
-    @State private var markdownSaveTask: Task<Void, Never>?
+    //* true when another app changed the open recipe while a prompt was running on it
+    @State private var hasDeferredExternalEdit = false
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var preferredMeasurementSystem: CookingMeasurementSystem?
 
@@ -138,8 +138,17 @@ struct FrameworkDetailView: View {
         .onChange(of: activeFramework) { _, newFramework in
             viewModel.prewarmActiveFramework(newFramework)
         }
-        .onChange(of: libraryStore.recipes) { _, _ in
-            reconcileWithLibraryOnDisk()
+        .onDisappear(perform: libraryStore.flushPendingMarkdownSave)
+        .onChange(of: libraryStore.recipes) { previousRecipes, _ in
+            reconcileWithLibraryOnDisk(previousRecipes: previousRecipes)
+        }
+        .onChange(of: libraryStore.externalEditRevisions) { previous, current in
+            loadExternalEdits(to: Set(current.keys.filter { previous[$0] != current[$0] }))
+        }
+        .onChange(of: viewModel.isGenerating) { _, isGenerating in
+            if !isGenerating, hasDeferredExternalEdit {
+                loadExternalEdits(to: [editingRecipeID])
+            }
         }
         .task(id: ingredientContextKey) {
             settleIngredientContext()
@@ -218,10 +227,7 @@ struct FrameworkDetailView: View {
 
     private var previewPanel: some View {
         StackedPaperPreview(
-            sheets: session.paperSheets(
-                libraryStore: libraryStore,
-                sessionMarkdown: viewModel.recipeMarkdown
-            ),
+            sheets: paperSheets,
             selectedSheetID: session.activeSheetID,
             isGenerating: (session.selectedRecipe == nil && viewModel.isGenerating) || viewModel.activeEditPrompt != nil,
             hasStaleSelections: viewModel.promptError == nil && viewModel.hasStaleSelections
@@ -258,43 +264,43 @@ struct FrameworkDetailView: View {
         .background(Color.appBackground)
     }
 
-    private func updateMarkdown(_ markdown: String, for recipeID: UUID) {
-        if recipeID == session.sessionID {
-            viewModel.updateRecipeMarkdown(markdown)
-            session.liveRecipeMarkdown = markdown
+    //* the open recipe's sheet shows the live text, which runs ahead of the saved one while typing
+    private var paperSheets: [PaperSheet] {
+        let isSessionRecipeOpen = editingRecipeID == session.sessionID
+        let sheets = session.paperSheets(
+            libraryStore: libraryStore,
+            sessionMarkdown: isSessionRecipeOpen ? viewModel.recipeMarkdown : session.liveRecipeMarkdown
+        )
+        guard !isSessionRecipeOpen, !viewModel.recipeMarkdown.isEmpty else {
+            return sheets
         }
 
-        markdownSaveTask?.cancel()
-        pendingMarkdown = (recipeID, markdown)
-        markdownSaveTask = Task {
-            do {
-                try await Task.sleep(for: .milliseconds(350))
-            } catch {
-                return
+        return sheets.map { sheet in
+            guard sheet.id == editingRecipeID else {
+                return sheet
             }
-
-            savePendingMarkdown()
+            return PaperSheet(
+                id: sheet.id,
+                markdown: viewModel.recipeMarkdown,
+                isBlank: false,
+                framework: sheet.framework
+            )
         }
     }
 
-    private func savePendingMarkdown() {
-        guard let (recipeID, markdown) = pendingMarkdown else {
-            return
+    private func updateMarkdown(_ markdown: String, for recipeID: UUID) {
+        let isOpen = recipeID == editingRecipeID
+        if isOpen {
+            viewModel.updateRecipeMarkdown(markdown)
+        }
+        if recipeID == session.sessionID {
+            session.liveRecipeMarkdown = markdown
         }
 
-        markdownSaveTask?.cancel()
-        pendingMarkdown = nil
-        let libraryEntries = libraryStore.recipe(for: recipeID)?.ingredientEntries ?? []
-        let liveEntries = recipeID == session.sessionID
-            ? (viewModel.currentRecipe?.ingredientEntries ?? [])
-            : []
-        let structuredEntries = !GeneratedIngredient.sanitized(liveEntries).isEmpty
-            ? liveEntries
-            : libraryEntries
-        libraryStore.updateRecipeMarkdown(
+        libraryStore.scheduleMarkdownSave(
             markdown,
             for: recipeID,
-            ingredientEntries: structuredEntries
+            ingredientEntries: isOpen ? viewModel.currentRecipe?.ingredientEntries : nil
         )
     }
 
@@ -311,7 +317,7 @@ struct FrameworkDetailView: View {
         }
 
         // typed text still waiting on its save goes first, so it can't land on top of the converted recipe
-        savePendingMarkdown()
+        libraryStore.flushPendingMarkdownSave()
         viewModel.switchRecipeUnits(to: system)
     }
 
@@ -324,8 +330,7 @@ struct FrameworkDetailView: View {
             activeModelDisplayName: viewModel.activeModelDisplayName,
             isModelReady: viewModel.mlxSetup.modelAvailability == nil,
             recipeMarkdown: { recipe in
-                if let pendingMarkdown, pendingMarkdown.id == recipe.id { return pendingMarkdown.text }
-                return session.recipeMarkdown(for: recipe, libraryStore: libraryStore)
+                session.recipeMarkdown(for: recipe, libraryStore: libraryStore)
             },
             isBlank: { recipe in
                 session.isBlankSheet(recipe, libraryStore: libraryStore)
@@ -405,7 +410,8 @@ struct FrameworkDetailView: View {
     //* changes when the open recipe is saved, which a streaming generation never does until it finishes
     private var ingredientContextKey: String {
         let saved = libraryStore.recipe(for: editingRecipeID)?.updatedAt.timeIntervalSinceReferenceDate ?? 0
-        return "\(editingRecipeID.uuidString)|\(saved)"
+        let externalEdits = libraryStore.externalEditRevisions[editingRecipeID] ?? 0
+        return "\(editingRecipeID.uuidString)|\(saved)|\(externalEdits)"
     }
 
     //* hands the open recipe to the background writer, which keeps the texts that still match its saved text
@@ -432,7 +438,7 @@ struct FrameworkDetailView: View {
         contextStore.recipeDidSettle(subject)
     }
 
-    private func reconcileWithLibraryOnDisk() {
+    private func reconcileWithLibraryOnDisk(previousRecipes: [SavedRecipe]) {
         guard let selectedID = session.selectedRecipe?.id else {
             return
         }
@@ -443,24 +449,44 @@ struct FrameworkDetailView: View {
             return
         }
 
-        let diskSelections = RecipeSelections(stored: updatedRecipe.selections)
-        let selectionsChanged = diskSelections != viewModel.selections
         session.selectedRecipe = updatedRecipe
 
-        if selectionsChanged {
+        // only a change in the file counts, since a prompt being typed in the dock isn't saved yet
+        let previousSelections = previousRecipes.first { $0.id == selectedID }?.selections
+        if previousSelections != updatedRecipe.selections,
+           RecipeSelections(stored: updatedRecipe.selections) != viewModel.selections {
             applyBuilderState(for: updatedRecipe)
+        }
+    }
+
+    private func loadExternalEdits(to recipeIDs: Set<UUID>) {
+        if recipeIDs.contains(session.sessionID), editingRecipeID != session.sessionID,
+           let sessionRecipe = libraryStore.recipe(for: session.sessionID) {
+            session.liveRecipeMarkdown = libraryStore.recipeMarkdown(for: sessionRecipe) ?? ""
+        }
+
+        guard recipeIDs.contains(editingRecipeID),
+              let recipe = libraryStore.recipe(for: editingRecipeID) else {
             return
         }
 
-        guard updatedRecipe.id == session.sessionID,
-              let markdown = libraryStore.recipeMarkdown(for: updatedRecipe),
-              !markdown.isEmpty,
-              viewModel.recipeMarkdown != markdown else {
+        guard !viewModel.isGenerating else {
+            hasDeferredExternalEdit = true
+            return
+        }
+        hasDeferredExternalEdit = false
+
+        let markdown = libraryStore.recipeMarkdown(for: recipe) ?? ""
+        guard !RecipeMarkdownFrontmatter.hasSameBody(markdown, viewModel.recipeMarkdown) else {
             return
         }
 
-        viewModel.updateRecipeMarkdown(markdown)
-        session.liveRecipeMarkdown = markdown
+        // changes in review were made to the old text, so they go with it
+        if markdown.isEmpty || viewModel.isEditSessionActive {
+            applyBuilderState(for: recipe)
+        } else {
+            viewModel.updateRecipeMarkdown(markdown, preservedIngredientEntries: recipe.ingredientEntries)
+        }
     }
 
     private func handleRecipeDeleted(affectedCurrentRecipe: Bool) {
@@ -519,6 +545,7 @@ struct FrameworkDetailView: View {
 
     private func applyBuilderState(for recipe: SavedRecipe) {
         let hadPersistedGeneratedRecipe = !recipe.isBlank && !recipe.fileName.isEmpty
+        hasDeferredExternalEdit = false
 
         viewModel.loadRecipeState(
             selections: RecipeSelections(stored: recipe.selections),
@@ -534,6 +561,8 @@ struct FrameworkDetailView: View {
             if recipe.id == session.sessionID {
                 session.liveRecipeMarkdown = markdown
             }
+        } else {
+            viewModel.updateRecipeMarkdown("")
         }
     }
 
