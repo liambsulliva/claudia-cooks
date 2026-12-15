@@ -2,17 +2,14 @@
 set -eu
 cd "$(dirname "$0")/../claudia-cooks"
 {
-    cat Models/AppTheme.swift
+    cat Models/AppTheme.swift Models/IngredientCategory.swift Utilities/ThemeStore.swift Utilities/AppPalette.swift \
+        Views/IngredientCategory+Style.swift
     cat <<'SWIFT'
 
 struct RGBA { var red, green, blue, alpha: Double }
 
-// the three system colours are white in the light appearance on macOS 27, and only the default light half uses them
 func resolved(_ color: ThemeColor) -> RGBA {
-    switch color {
-    case let .rgb(red, green, blue, alpha): RGBA(red: red, green: green, blue: blue, alpha: alpha)
-    case .system: RGBA(red: 1, green: 1, blue: 1, alpha: 1)
-    }
+    RGBA(red: color.red, green: color.green, blue: color.blue, alpha: color.alpha)
 }
 
 func over(_ top: RGBA, _ bottom: RGBA) -> RGBA {
@@ -66,37 +63,42 @@ precondition(Set(themes.map(\.id)).count == themes.count && Set(themes.map(\.nam
 precondition(themes[0] == ThemeCatalog.standard && themes[0].id == "default")
 precondition(themes.contains { $0.name == "Midnight Blue" })
 
-// the default theme is the look the app had before themes
+// the default theme is white and grey in its light half
 precondition(
     ThemeCatalog.standard.light == ThemePalette(
-        background: .system(.windowBackground), surface: .system(.controlBackground),
-        inset: .system(.textBackground), raised: .system(.windowBackground),
-        sidebarTint: .rgb(red: 0, green: 0, blue: 0, alpha: 0),
-        dock: .rgb(red: 0.955, green: 0.955, blue: 0.955, alpha: 0.97),
-        secondaryText: .rgb(red: 0, green: 0, blue: 0, alpha: 0.6)
+        background: .hex(0xFFFFFF), surface: .hex(0xFFFFFF), inset: .hex(0xFFFFFF), raised: .hex(0xFFFFFF),
+        sidebarTint: .hex(0xEDEDED), dock: .hex(0xF4F4F4),
+        secondaryText: ThemeColor(red: 0, green: 0, blue: 0, alpha: 0.6)
     )
 )
 precondition(
     ThemeCatalog.standard.dark == ThemePalette(
         background: .hex(0x111111), surface: .hex(0x222222), inset: .hex(0x0C0C0C), raised: .hex(0x1C1C1C),
-        sidebarTint: .hex(0x111111, alpha: 0.7), dock: .hex(0x1C1C1C, alpha: 0.97),
-        secondaryText: .rgb(red: 1, green: 1, blue: 1, alpha: 0.55)
+        sidebarTint: .hex(0x111111, alpha: 0.7), dock: .hex(0x1C1C1C),
+        secondaryText: ThemeColor(red: 1, green: 1, blue: 1, alpha: 0.55)
     )
 )
 
 let slots: [(name: String, path: KeyPath<ThemePalette, ThemeColor>, opaque: Bool)] = [
     ("background", \.background, true), ("surface", \.surface, true), ("inset", \.inset, true),
-    ("raised", \.raised, true), ("sidebarTint", \.sidebarTint, false), ("dock", \.dock, false),
+    ("raised", \.raised, true), ("sidebarTint", \.sidebarTint, false), ("dock", \.dock, true),
     ("secondaryText", \.secondaryText, false),
 ]
 // the system's light secondary label is black at half strength, which stops at 3.98 to 1 on white
 let white = RGBA(red: 1, green: 1, blue: 1, alpha: 1)
 precondition(contrast(over(systemSecondaryText.light, white), white) < 4.5)
 
-//* a warm off-white, red over green over blue with a clear gap from red to blue
-func isCream(_ color: RGBA) -> Bool {
-    color.red >= color.green && color.green >= color.blue && color.red - color.blue > 0.03
+//* any light colour with more red than blue, however faint, since cream, beige and yellow all have that
+func isWarm(_ color: RGBA) -> Bool {
+    color.red - color.blue > 0.001
 }
+
+// the creams the app once drew, and what its sidebar and Protein card turned into over them
+for cream: UInt32 in [0xFAF5EC, 0xFAF8F4, 0xF8F7F3, 0xEDE8DF, 0xFEFCFB, 0xF7FAF5] {
+    precondition(isWarm(resolved(.hex(cream))), "\(String(cream, radix: 16)) passes as neutral")
+}
+precondition(!isWarm(white) && !isWarm(resolved(.hex(0xE6EEFB))))
+var washes = 0
 var lowestPrimary = Double.infinity
 var lowestDarkSecondary = Double.infinity
 var lowestLightSecondary = Double.infinity
@@ -114,12 +116,8 @@ for theme in themes {
                 "\(label) \(slot.name) is out of range"
             )
             precondition(!slot.opaque || value.alpha == 1, "\(label) \(slot.name) must be opaque")
-            if case .system = color {
-                precondition(theme == ThemeCatalog.standard && !isDark, "\(label) \(slot.name) leans on a system colour")
-            }
             colours += 1
         }
-        precondition(resolved(palette.dock).alpha >= 0.9, "\(label) dock is too see-through to read on")
 
         let window = luminance(resolved(palette.background))
         precondition(isDark ? window < 0.02 : window > 0.8, "\(label) window colour sits in the wrong half")
@@ -133,15 +131,31 @@ for theme in themes {
         precondition(secondary.ratio < primary.ratio, "\(label) secondary text is as strong as the main text")
         if isDark {
             // the dark halves keep the strength the system label had
-            precondition(palette.secondaryText == .rgb(red: 1, green: 1, blue: 1, alpha: 0.55), "\(label) secondary text moved")
+            precondition(palette.secondaryText == ThemeColor(red: 1, green: 1, blue: 1, alpha: 0.55), "\(label) secondary text moved")
             lowestDarkSecondary = min(lowestDarkSecondary, secondary.ratio)
         } else {
             for surface in surfaces(palette) {
-                precondition(!isCream(surface.color), "\(label) \(surface.name) is a cream")
+                precondition(!isWarm(surface.color), "\(label) \(surface.name) is warm")
+            }
+            precondition(resolved(palette.sidebarTint).alpha == 1, "\(label) sidebar lets the glass colour through")
+
+            // only the carbs card may look cream
+            for category in IngredientCategory.allCases where category != .carbs {
+                var wash = resolved(category.surfaceTint(isDark: false))
+                wash.alpha = 0.05
+                precondition(!isWarm(over(wash, resolved(palette.background))), "\(label) \(category.title) card is warm")
+                washes += 1
             }
             lowestLightSecondary = min(lowestLightSecondary, secondary.ratio)
         }
     }
+}
+
+// carbs keep their own accent, and the dark halves keep every accent
+precondition(IngredientCategory.carbs.surfaceTint(isDark: false) == IngredientCategory.carbs.accent)
+precondition(isWarm(resolved(IngredientCategory.carbs.accent)))
+for category in IngredientCategory.allCases {
+    precondition(category.surfaceTint(isDark: true) == category.accent)
 }
 
 // no two themes share a window colour in either half
@@ -184,7 +198,7 @@ precondition(selection.active == themes[themes.count - 2])
 
 func rounded(_ ratio: Double) -> String { String(format: "%.2f", ratio) }
 print(
-    "Themes \(themes.count), colours \(colours), lowest text contrast \(rounded(lowestPrimary)),",
+    "Themes \(themes.count), colours \(colours), neutral card washes \(washes), lowest text contrast \(rounded(lowestPrimary)),",
     "secondary \(rounded(lowestDarkSecondary)) dark and \(rounded(lowestLightSecondary)) light"
 )
 SWIFT

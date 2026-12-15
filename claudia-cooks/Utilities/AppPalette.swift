@@ -8,16 +8,7 @@ import SwiftUI
 
 extension ThemeColor {
     var nsColor: NSColor {
-        switch self {
-        case let .rgb(red, green, blue, alpha):
-            NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
-        case .system(.windowBackground):
-            .windowBackgroundColor
-        case .system(.controlBackground):
-            .controlBackgroundColor
-        case .system(.textBackground):
-            .textBackgroundColor
-        }
+        NSColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
     }
 }
 

@@ -8,6 +8,7 @@ import SwiftUI
 
 struct IngredientCategorySection: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let category: IngredientCategory
@@ -97,13 +98,14 @@ struct IngredientCategorySection: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
             let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+            let tint = Color(nsColor: category.surfaceTint(isDark: colorScheme == .dark).nsColor)
             ZStack {
                 shape.fill(Color.appSurface.opacity(0.45))
                 shape.fill(
                     LinearGradient(
                         colors: [
-                            category.accentColor.opacity(0.05),
-                            category.accentColor.opacity(0.02)
+                            tint.opacity(0.05),
+                            tint.opacity(0.02)
                         ],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
