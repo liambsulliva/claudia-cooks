@@ -385,7 +385,7 @@ struct FileSystemSection: View {
                     .foregroundStyle(.primary)
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(SidebarFooterButtonStyle(activeTint: accentColor))
+            .buttonStyle(GhostButtonStyle(activeTint: accentColor))
             .help("Settings (⌘,)")
             .accessibilityLabel("Settings")
 
@@ -565,45 +565,10 @@ private struct SidebarIconButton: View {
                 }
             }
         }
-        .buttonStyle(SidebarFooterButtonStyle(isActive: isActive, activeTint: activeTint))
+        .buttonStyle(GhostButtonStyle(isActive: isActive, activeTint: activeTint))
         .help(helpText)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-private struct SidebarFooterButtonStyle: ButtonStyle {
-    var isActive: Bool = false
-    var activeTint: Color = .accentColor
-    @State private var isHovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-
-        return configuration.label
-            .background(restingFill(isPressed: configuration.isPressed), in: shape)
-            .ghostGlassHover(isHovered, tint: hoverTint(isPressed: configuration.isPressed), in: shape)
-            .contentShape(shape)
-            .onHover { hovering in
-                isHovered = hovering
-            }
-    }
-
-    private func restingFill(isPressed: Bool) -> Color {
-        if isHovered {
-            return .clear
-        }
-        if isPressed {
-            return Color.primary.opacity(0.14)
-        }
-        return isActive ? activeTint.opacity(0.14) : .clear
-    }
-
-    private func hoverTint(isPressed: Bool) -> Color {
-        if isPressed {
-            return Color.primary.opacity(0.18)
-        }
-        return isActive ? activeTint.opacity(0.24) : Color.primary.opacity(0.1)
     }
 }
 

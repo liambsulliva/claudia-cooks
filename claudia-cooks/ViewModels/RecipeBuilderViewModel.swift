@@ -39,6 +39,10 @@ final class RecipeBuilderViewModel {
         return selections.ingredientMakeup != lastGeneratedMakeup
     }
 
+    private var lastGeneratedMakeup: IngredientMakeup? {
+        lastGeneratedSelections?.ingredientMakeup
+    }
+
     @ObservationIgnored var onRecipeGenerated: ((GeneratedRecipe, String) -> Void)?
     @ObservationIgnored var onRecipeMarkdownChanged: ((String) -> Void)?
     @ObservationIgnored var onRecipeDocumentCleared: (() -> Void)?
@@ -50,7 +54,7 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private var modelChangeObserver: NSObjectProtocol?
     @ObservationIgnored private var generationRequestID = 0
     @ObservationIgnored private var lastStreamRenderInstant: ContinuousClock.Instant?
-    @ObservationIgnored private var lastGeneratedMakeup: IngredientMakeup?
+    @ObservationIgnored private var lastGeneratedSelections: RecipeSelections?
     //* the last settled recipe, held from the moment a generation starts replacing it
     @ObservationIgnored private var generationRestorePoint: RecipeEditUndoSnapshot?
     @ObservationIgnored private var activeEditPrompt: String?
@@ -87,9 +91,7 @@ final class RecipeBuilderViewModel {
         self.currentRecipe = initialMarkdown.flatMap {
             RecipeMarkdownRecipeParser.parse($0, framework: framework)
         }
-        self.lastGeneratedMakeup = hadPersistedGeneratedRecipe
-            ? initialSelections.ingredientMakeup
-            : nil
+        self.lastGeneratedSelections = hadPersistedGeneratedRecipe ? initialSelections : nil
 
         setup.onModelReady = { [weak self] in
             guard let self,
@@ -198,14 +200,15 @@ final class RecipeBuilderViewModel {
         persistSelectionsAndRefreshPreview()
     }
 
-    func regenerateFromCurrentSelections() {
-        guard !isGenerating, selections.hasGenerationInput else {
+    //* puts the ingredients back to the ones the recipe was generated from, and keeps the prompt
+    func resetSelectionsToGeneratedRecipe() {
+        guard hasStaleSelections, let lastGeneratedSelections else {
             return
         }
 
-        holdGenerationRestorePoint()
-        pendingRecipeEdit = nil
-        scheduleGeneration(force: true)
+        selections.selectedOptions = lastGeneratedSelections.selectedOptions
+        selections.otherText = lastGeneratedSelections.otherText
+        persistSelectionsAndRefreshPreview()
     }
 
     /// Stops the active request and puts back the recipe it was replacing.
@@ -239,9 +242,7 @@ final class RecipeBuilderViewModel {
         selections = newSelections
         currentRecipe = nil
         pendingRecipeEdit = nil
-        lastGeneratedMakeup = hadPersistedGeneratedRecipe
-            ? newSelections.ingredientMakeup
-            : nil
+        lastGeneratedSelections = hadPersistedGeneratedRecipe ? newSelections : nil
 
         if hadPersistedGeneratedRecipe {
             syncPreviewMessage()
@@ -437,7 +438,7 @@ final class RecipeBuilderViewModel {
     private func resetPreviewAndClearDocument() {
         cancelActiveGeneration()
         generationRestorePoint = nil
-        lastGeneratedMakeup = nil
+        lastGeneratedSelections = nil
         currentRecipe = nil
         pendingRecipeEdit = nil
         setRecipeMarkdown("")
@@ -615,7 +616,7 @@ final class RecipeBuilderViewModel {
             committedRecipe.syncIngredientsFromEntries()
             currentRecipe = committedRecipe
             setRecipeMarkdown(renderedMarkdown, structuredRecipe: committedRecipe)
-            lastGeneratedMakeup = selections.ingredientMakeup
+            lastGeneratedSelections = selections
             onRecipeGenerated?(committedRecipe, renderedMarkdown)
             isGenerating = false
         } catch {
@@ -761,7 +762,7 @@ final class RecipeBuilderViewModel {
         committedRecipe.syncIngredientsFromEntries()
         currentRecipe = committedRecipe
         setRecipeMarkdown(renderedMarkdown, structuredRecipe: committedRecipe)
-        lastGeneratedMakeup = selections.ingredientMakeup
+        lastGeneratedSelections = selections
         onRecipeGenerated?(committedRecipe, renderedMarkdown)
     }
 

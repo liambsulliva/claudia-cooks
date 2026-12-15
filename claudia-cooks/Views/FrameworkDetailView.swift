@@ -230,8 +230,8 @@ struct FrameworkDetailView: View {
             onAcceptAllPendingChanges: {
                 viewModel.acceptAllPendingRecipeEditChanges()
             },
-            onRegenerateStale: {
-                viewModel.regenerateFromCurrentSelections()
+            onResetStaleSelections: {
+                viewModel.resetSelectionsToGeneratedRecipe()
             }
         )
         .background(Color(nsColor: .windowBackgroundColor))

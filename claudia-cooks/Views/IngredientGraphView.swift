@@ -125,14 +125,12 @@ struct IngredientGraphView: View {
             .padding(.vertical, 6)
             .background {
                 Capsule()
-                    .fill(isSelected ? category.accentColor.opacity(0.22) : Color.primary.opacity(0.06))
-                    .opacity(isHovered ? 0 : 1)
+                    .fill(
+                        isSelected
+                            ? category.accentColor.opacity(isHovered ? 0.32 : 0.22)
+                            : Color.primary.opacity(isHovered ? 0.13 : 0.06)
+                    )
             }
-            .ghostGlassHover(
-                isHovered,
-                tint: isSelected ? category.accentColor.opacity(0.32) : Color.primary.opacity(0.13),
-                in: Capsule()
-            )
             .overlay {
                 Capsule()
                     .strokeBorder(

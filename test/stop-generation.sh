@@ -99,7 +99,7 @@ for explicit in [true, false] {
 
     // a new ingredient regenerates, and stopping brings the first recipe back
     model.toggle("tofu", in: .protein)
-    if explicit { model.regenerateFromCurrentSelections() }
+    if explicit { model.submitRecipePrompt("") }
     await until("regeneration") { service.requests.count == 3 }
     service.requests[2].partial?(recipe("Second"))
     await until("second partial shown") { model.recipeMarkdown.contains("Second") }
@@ -111,7 +111,7 @@ for explicit in [true, false] {
     precondition(model.errorMessage == nil && model.recipeMarkdown == first)
 
     // the same ingredients can be generated again right away
-    model.regenerateFromCurrentSelections()
+    model.submitRecipePrompt("")
     await until("second retry") { service.requests.count == 4 }
     service.requests[3].finish.resume(returning: recipe("Second"))
     await until("second retry finishes") { !model.isGenerating && saved == ["First", "Second"] }
@@ -131,7 +131,7 @@ for explicit in [true, false] {
     let pending = model.pendingRecipeEdit
 
     // stopping a regeneration keeps an edit that was still waiting for review
-    model.regenerateFromCurrentSelections()
+    model.submitRecipePrompt("")
     await until("regeneration over an edit") { service.requests.count == 7 && model.isGenerating }
     precondition(model.pendingRecipeEdit == nil)
     model.stopGeneration()

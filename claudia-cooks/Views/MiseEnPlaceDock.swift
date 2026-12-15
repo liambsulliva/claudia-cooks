@@ -25,7 +25,7 @@ struct MiseEnPlaceDock: View {
         let ingredients = viewModel.selections.activeIngredients(for: framework.applicableCategories)
         let isModelMenuDisabled = viewModel.isGenerating || models.isBusy || models.modelItems.isEmpty
         let showsModelMenuHover = isModelMenuHovered && !isModelMenuDisabled
-        let modelMenuShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let modelMenuShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
         PromptDockLayout(hasTags: !ingredients.isEmpty) {
             if !ingredients.isEmpty {
@@ -74,8 +74,9 @@ struct MiseEnPlaceDock: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize(horizontal: false, vertical: true)
-                .ghostGlassHover(showsModelMenuHover, in: modelMenuShape)
+                .background(Color.primary.opacity(showsModelMenuHover ? 0.08 : 0), in: modelMenuShape)
                 .onHover { isModelMenuHovered = $0 }
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: showsModelMenuHover)
                 .frame(maxWidth: 240, alignment: .trailing)
                 .disabled(isModelMenuDisabled)
                 .accessibilityLabel("Model")

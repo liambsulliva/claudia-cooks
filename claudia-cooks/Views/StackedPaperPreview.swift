@@ -27,7 +27,7 @@ struct StackedPaperPreview: View {
     var recipeEditUndoManager: UndoManager?
     var recipeEditReviewUndoRevision: Int = 0
     var onAcceptAllPendingChanges: (() -> Void)?
-    var onRegenerateStale: (() -> Void)?
+    var onResetStaleSelections: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hasRaisedStack = false
@@ -96,7 +96,7 @@ struct StackedPaperPreview: View {
                         .offset(y: -40)
                         .zIndex(Double(orderedSheets.count) + 2)
                 } else if hasStaleSelections, !isGenerating {
-                    staleSelectionsPill
+                    resetSelectionsButton
                         .frame(width: layout.width, height: layout.height, alignment: .topLeading)
                         .offset(y: -40)
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -216,28 +216,18 @@ struct StackedPaperPreview: View {
             }
     }
 
-    private var staleSelectionsPill: some View {
-        HStack(spacing: 8) {
-            Label("Selections changed", systemImage: "circle.badge.exclamationmark")
-                .font(.caption.weight(.medium))
+    private var resetSelectionsButton: some View {
+        Button {
+            onResetStaleSelections?()
+        } label: {
+            Image(systemName: "arrow.counterclockwise")
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.secondary)
-
-            Button("Regenerate") {
-                onRegenerateStale?()
-            }
-            .buttonStyle(.glassProminent)
-            .buttonBorderShape(.capsule)
-            .controlSize(.mini)
+                .frame(width: 28, height: 28)
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 5)
-        .padding(.vertical, 4)
-        .glassEffect(.regular, in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
-                .allowsHitTesting(false)
-        }
+        .buttonStyle(GhostButtonStyle())
+        .help("Reset selections")
+        .accessibilityLabel("Reset selections")
     }
 
     private var acceptAllChangesButton: some View {
