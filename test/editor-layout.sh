@@ -51,7 +51,9 @@ for w in stride(from: 780, through: 2580, by: 50) {
                 precondition(p.minX >= 12 && p.maxX <= width - 12 + 0.001)
                 precondition(b.width >= 340 && b.height >= 290, "builder is too small")
                 precondition(p.width >= 300, "paper column is too narrow")
-                precondition(b.maxX <= p.minX && p.maxY <= dockTop - 12 + 0.001)
+                let tuck = FrameworkBuildScreenLayout.paperDockOverlap
+                precondition(b.maxX <= p.minX && abs(p.maxY - dockTop - tuck) < 0.001, "paper doesn't tuck under the dock")
+                precondition(tuck < CGFloat(dock) && p.height == size.height - 34 - CGFloat(dock))
                 precondition(b.maxY == size.height, "builder stops short of the window's bottom edge")
                 let clearance = FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: CGFloat(dock))
                 precondition(b.maxY - clearance <= dockTop - 12 + 0.001, "the last card can't scroll clear of the dock")
@@ -70,7 +72,7 @@ for w in stride(from: 780, through: 2580, by: 50) {
                                     let sy = r.height / 2 + x * sin(angle) + y * cos(angle) + CGFloat(d) * r.step * 0.4
                                     precondition(sx >= -r.overhang - 6 && sx <= r.width + 6, "sheet leaves the preview sideways")
                                     precondition(sy >= -r.actions - 6, "sheet leaves the top")
-                                    precondition(sy <= r.height + r.drop + 6, "sheet reaches the dock")
+                                    precondition(sy <= r.height + r.drop + 6, "sheet leaves the bottom")
                                 }
                             }
                         }

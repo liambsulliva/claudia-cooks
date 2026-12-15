@@ -9,6 +9,8 @@ struct FrameworkBuildScreenLayout {
     static let sidebarAutoExpandWidth = sidebarAutoCollapseWidth + 40
     static let builderPanelContentPadding: CGFloat = 16
     static let dockBottomMargin: CGFloat = 14
+    //* how far the paper's bottom edge tucks under the dock
+    static let paperDockOverlap: CGFloat = 24
 
     let builder: CGRect
     let preview: CGRect
@@ -34,7 +36,7 @@ struct FrameworkBuildScreenLayout {
         let paper = min(max(ideal, available * 0.43, 300), available * 0.54, available - 340)
         let x = (size.width - width) / 2
         builder = CGRect(x: x, y: 8, width: available - paper, height: max(size.height - 8, 0))
-        preview = CGRect(x: x + width - paper, y: 8, width: paper, height: height)
+        preview = CGRect(x: x + width - paper, y: 20 + Self.paperDockOverlap, width: paper, height: height)
     }
 
     static func paper(size: CGSize, depth: Int, hasActions: Bool) -> (
