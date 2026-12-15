@@ -46,7 +46,7 @@ enum MarkdownToHTML {
                     inList = true
                     listTag = "ul"
                 }
-                html += "<li>\(plainTextHTML(item))</li>\n"
+                html += "<li>\(inlineHTML(item))</li>\n"
                 continue
             }
 
@@ -57,12 +57,12 @@ enum MarkdownToHTML {
                     inList = true
                     listTag = "ol"
                 }
-                html += "<li>\(plainTextHTML(item))</li>\n"
+                html += "<li>\(inlineHTML(item))</li>\n"
                 continue
             }
 
             closeList()
-            html += "<p>\(plainTextHTML(trimmed))</p>\n"
+            html += "<p>\(inlineHTML(trimmed))</p>\n"
         }
 
         closeList()
@@ -72,21 +72,98 @@ enum MarkdownToHTML {
     private static func headingTag(for line: String) -> String? {
         if line.hasPrefix("### ") {
             let text = String(line.dropFirst(4))
-            return "<h3>\(plainTextHTML(text))</h3>\n"
+            return "<h3>\(inlineHTML(text))</h3>\n"
         }
         if line.hasPrefix("## ") {
             let text = String(line.dropFirst(3))
-            return "<h2>\(plainTextHTML(text))</h2>\n"
+            return "<h2>\(inlineHTML(text))</h2>\n"
         }
         if line.hasPrefix("# ") {
             let text = String(line.dropFirst(2))
-            return "<h1>\(plainTextHTML(text))</h1>\n"
+            return "<h1>\(inlineHTML(text))</h1>\n"
         }
         return nil
     }
 
-    private static func plainTextHTML(_ text: String) -> String {
-        escapeHTML(unescapeMarkdown(text))
+    private static func inlineHTML(_ text: String) -> String {
+        inline(text, literal: { escapeHTML(unescapeMarkdown($0)) }, tag: { "<\($0)>" })
+    }
+
+    //* the text without its bold, italic and strikethrough markers, with its escapes left in place
+    static func strippingInlineMarkers(_ text: String) -> String {
+        inline(text, literal: { $0 }, tag: { _ in "" })
+    }
+
+    //* pairs the markers the way CommonMark does, and leaves a marker with no partner as text
+    private static func inline(_ text: String, literal: (String) -> String, tag: (String) -> String) -> String {
+        struct Marker {
+            let character: Character
+            let length: Int
+            var count: Int
+            var canOpen: Bool
+            var canClose: Bool
+            var opening = ""
+            var closing = ""
+
+            func pairs(with closer: Marker) -> Bool {
+                guard canOpen, count > 0, character == closer.character else { return false }
+                // the rule that lets *a **b** c* nest instead of closing at the first star
+                return !(canClose || closer.canOpen) || (length + closer.length) % 3 != 0
+                    || (length % 3 == 0 && closer.length % 3 == 0)
+            }
+        }
+
+        let characters = Array(text)
+        var literals = [""]
+        var markers: [Marker] = []
+        var index = 0
+        while index < characters.count {
+            let character = characters[index]
+            if character == "\\", index + 1 < characters.count {
+                literals[literals.count - 1] += String(characters[index...index + 1])
+                index += 2
+                continue
+            }
+
+            var end = index + 1
+            while (character == "*" || character == "~") && end < characters.count && characters[end] == character {
+                end += 1
+            }
+            if character == "*" || (character == "~" && end - index == 2) {
+                markers.append(Marker(
+                    character: character,
+                    length: end - index,
+                    count: end - index,
+                    canOpen: end < characters.count && !characters[end].isWhitespace,
+                    canClose: index > 0 && !characters[index - 1].isWhitespace
+                ))
+                literals.append("")
+            } else {
+                literals[literals.count - 1] += String(characters[index..<end])
+            }
+            index = end
+        }
+
+        for closer in markers.indices {
+            while markers[closer].canClose, markers[closer].count > 0,
+                  let opener = markers[..<closer].lastIndex(where: { $0.pairs(with: markers[closer]) }) {
+                let used = min(2, markers[opener].count, markers[closer].count)
+                let name = markers[closer].character == "~" ? "s" : used == 2 ? "strong" : "em"
+                markers[opener].opening = tag(name) + markers[opener].opening
+                markers[closer].closing += tag("/\(name)")
+                markers[opener].count -= used
+                markers[closer].count -= used
+                for between in markers[(opener + 1)..<closer].indices {
+                    markers[between].canOpen = false
+                }
+            }
+        }
+
+        return zip(markers, literals.dropFirst()).reduce(literal(literals[0])) { html, next in
+            let (marker, following) = next
+            return html + marker.closing + String(repeating: marker.character, count: marker.count)
+                + marker.opening + literal(following)
+        }
     }
 
     private static func bulletItem(from line: String) -> String? {
@@ -161,6 +238,7 @@ enum MarkdownToHTML {
             }
         }
 
-        return escaped
+        // a lone ~ is an ordinary character, and only a pair strikes text out
+        return escaped.replacingOccurrences(of: "~~", with: "\\~\\~")
     }
 }

@@ -7,6 +7,75 @@ import AppKit
 import SwiftUI
 import WebKit
 
+enum RecipeTextFormat: String, CaseIterable {
+    case bold
+    case italic
+    case strikethrough
+    case heading
+    case bulletList
+    case numberedList
+}
+
+//* what the formatting buttons show for the caret or selection on the paper
+struct RecipeFormatState: Equatable {
+    var active: Set<RecipeTextFormat> = []
+    var canFormat = false
+    //* false in a heading, which stays plain so the app can still find its section
+    var canStyle = false
+
+    init() {}
+
+    init?(message: Any?) {
+        guard let values = message as? [String: Any] else { return nil }
+        active = Set((values["active"] as? [String] ?? []).compactMap(RecipeTextFormat.init))
+        canFormat = values["canFormat"] as? Bool ?? false
+        canStyle = values["canStyle"] as? Bool ?? false
+    }
+
+    func allows(_ format: RecipeTextFormat) -> Bool {
+        switch format {
+        case .bold, .italic, .strikethrough: canStyle
+        case .heading, .bulletList, .numberedList: canFormat
+        }
+    }
+}
+
+//* connects the formatting buttons to the web view of the active sheet
+@Observable
+final class RecipeTextFormatter {
+    private(set) var state = RecipeFormatState()
+    @ObservationIgnored private weak var webView: RecipePreviewWebView?
+
+    func attach(to webView: RecipePreviewWebView) {
+        guard self.webView !== webView else { return }
+        self.webView = webView
+        // this runs during a view update, which can't change what the buttons read
+        DispatchQueue.main.async { [weak self] in
+            self?.run("window.claudiaReportFormat ? window.claudiaReportFormat() : null", in: webView)
+        }
+    }
+
+    func apply(_ format: RecipeTextFormat) {
+        guard let webView else { return }
+        if let window = webView.window, !((window.firstResponder as? NSView)?.isDescendant(of: webView) ?? false) {
+            window.makeFirstResponder(webView)
+        }
+        run("window.claudiaFormat ? window.claudiaFormat('\(format.rawValue)') : null", in: webView)
+    }
+
+    func receive(_ message: Any, from webView: RecipePreviewWebView?) {
+        guard webView === self.webView, let state = RecipeFormatState(message: message) else { return }
+        self.state = state
+    }
+
+    private func run(_ script: String, in webView: RecipePreviewWebView) {
+        webView.evaluateJavaScript(script) { [weak self, weak webView] result, _ in
+            guard let self, webView === self.webView else { return }
+            state = RecipeFormatState(message: result) ?? RecipeFormatState()
+        }
+    }
+}
+
 struct FramedMarkdownPreview: View {
     let markdown: String
     let framework: RecipeFramework
@@ -20,6 +89,7 @@ struct FramedMarkdownPreview: View {
     var recipeEditReviewUndoRevision: Int = 0
     var scene: RecipeSceneMode = .off
     var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
+    var formatter: RecipeTextFormatter? = nil
 
     var body: some View {
         MarkdownRecipePreview(
@@ -34,7 +104,8 @@ struct FramedMarkdownPreview: View {
             recipeEditUndoManager: recipeEditUndoManager,
             recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
             scene: scene,
-            onInspectIngredient: onInspectIngredient
+            onInspectIngredient: onInspectIngredient,
+            formatter: formatter
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
@@ -61,6 +132,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     var recipeEditReviewUndoRevision: Int = 0
     var scene: RecipeSceneMode = .off
     var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
+    var formatter: RecipeTextFormatter? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(
@@ -76,6 +148,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         webView.recipeEditUndoManager = recipeEditUndoManager
         webView.navigationDelegate = context.coordinator
         context.coordinator.webView = webView
+        context.coordinator.formatter = formatter
+        formatter?.attach(to: webView)
         load(into: webView, coordinator: context.coordinator)
         return webView
     }
@@ -85,6 +159,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         context.coordinator.onAcceptPendingChange = onAcceptPendingChange
         context.coordinator.onDenyPendingChange = onDenyPendingChange
         context.coordinator.onInspectIngredient = onInspectIngredient
+        context.coordinator.formatter = formatter
+        formatter?.attach(to: webView)
         webView.recipeEditUndoManager = recipeEditUndoManager
 
         let shouldReload: Bool
@@ -234,6 +310,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         var lastRecipeEditReviewUndoRevision: Int?
         var lastScene: RecipeSceneMode?
         weak var webView: RecipePreviewWebView?
+        //* nil on every sheet but the active one
+        weak var formatter: RecipeTextFormatter?
         var onMarkdownChange: ((String) -> Void)?
         var onAcceptPendingChange: ((UUID) -> Void)?
         var onDenyPendingChange: ((UUID) -> Void)?
@@ -296,6 +374,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
                 guard let payload = message.body as? [String: String],
                       let name = payload["name"], !name.isEmpty else { return }
                 onInspectIngredient?(name, payload["category"].flatMap(IngredientCategory.init(rawValue:)))
+            case "formatState":
+                formatter?.receive(message.body, from: webView)
             case "markdownChange":
                 guard let payload = message.body as? String else {
                     return
@@ -371,6 +451,7 @@ final class RecipePreviewWebView: WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.suppressesIncrementalRendering = false
         configuration.userContentController.add(messageHandler, name: "inspectIngredient")
+        configuration.userContentController.add(messageHandler, name: "formatState")
         configuration.userContentController.add(messageHandler, name: "markdownChange")
         configuration.userContentController.add(messageHandler, name: "scrollChange")
         configuration.userContentController.add(messageHandler, name: "acceptChange")

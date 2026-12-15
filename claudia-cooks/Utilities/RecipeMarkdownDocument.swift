@@ -188,6 +188,9 @@ enum RecipeMarkdownDocument {
                 if (window.claudiaApplyScroll) {
                     window.claudiaApplyScroll();
                 }
+                if (window.claudiaReportFormat) {
+                    window.claudiaReportFormat();
+                }
                 return true;
             };
         })();
@@ -251,67 +254,7 @@ enum RecipeMarkdownDocument {
                 window.clearTimeout(pendingPost);
             };
 
-            function cleanText(value) {
-                return (value || '').replace(/\\u00a0/g, ' ').replace(/[ \\t]+/g, ' ').trim();
-            }
-
-            function blockText(node) {
-                return cleanText(node.innerText || node.textContent || '');
-            }
-
-            function serializeList(list) {
-                var ordered = list.tagName.toLowerCase() === 'ol';
-                return Array.from(list.children)
-                    .flatMap(function(item) { return (item.innerText || item.textContent || '').split('\\n'); })
-                    .map(cleanText)
-                    .filter(Boolean)
-                    .map(function(text, index) { return (ordered ? (index + 1) + '. ' : '- ') + text; })
-                    .join('\\n');
-            }
-
-            function serializeMarkdown() {
-                var blocks = [];
-                var root = document.getElementById('claudia-content') || document.body;
-                Array.from(root.children).forEach(function(node) {
-                    if (node.tagName && node.tagName.toLowerCase() === 'script') {
-                        return;
-                    }
-
-                    if (node.classList.contains('scene')) {
-                        if (node.dataset.layers) {
-                            blocks.push('\(RecipeLayers.label): ' + node.dataset.layers);
-                        }
-                        return;
-                    }
-
-                    var tag = (node.tagName || '').toLowerCase();
-                    var text = blockText(node);
-
-                    if (!text) {
-                        return;
-                    }
-
-                    if (tag === 'figure' && node.dataset.recipe) {
-                        blocks.push(node.outerHTML);
-                    } else if (node.classList.contains('framework-label')) {
-                        blocks.push('<p class="framework-label">' + text + '</p>');
-                    } else if (tag === 'h1') {
-                        blocks.push('<h1 class="recipe-title" style="color: \(framework.htmlAccentHex)">' + text + '</h1>');
-                    } else if (tag === 'h2') {
-                        blocks.push('## ' + text);
-                    } else if (tag === 'h3') {
-                        blocks.push('### ' + text);
-                    } else if (tag === 'ul' || tag === 'ol') {
-                        var list = serializeList(node);
-                        if (list) {
-                            blocks.push(list);
-                        }
-                    } else {
-                        blocks.push(text);
-                    }
-                });
-                return blocks.join('\\n\\n');
-            }
+            \(serializeScript(framework: framework))
 
             //! a diff holds both versions of a line, so never save its text
             function canPost() {
@@ -333,9 +276,278 @@ enum RecipeMarkdownDocument {
             }
 
             document.body.addEventListener('input', postMarkdownChange);
+            \(formatScript)
         })();
         """
     }
+
+    //* reads the paper back into Markdown, where text typed with a * or ~~ comes out escaped
+    private static func serializeScript(framework: RecipeFramework) -> String {
+        #"""
+        var BOLD = 1, ITALIC = 2, STRIKE = 4;
+            var MARKS = { 1: '**', 2: '*', 4: '~~' };
+            var BLOCK = /^(P|DIV|H[1-6]|UL|OL|LI|FIGURE|BLOCKQUOTE|PRE|TABLE|TBODY|THEAD|TR|TD|TH|SECTION|ARTICLE|HR)$/;
+            var HOLDS_BLOCKS = ':scope > :is(ul, ol, h1, h2, h3, figure, .scene)';
+
+            function formatsOf(element, formats) {
+                var tag = element.tagName;
+                var style = element.style;
+                if (tag === 'B' || tag === 'STRONG') formats |= BOLD;
+                if (tag === 'I' || tag === 'EM') formats |= ITALIC;
+                if (tag === 'S' || tag === 'DEL' || tag === 'STRIKE') formats |= STRIKE;
+                if (style.fontWeight) {
+                    formats = /bold/.test(style.fontWeight) || parseInt(style.fontWeight, 10) >= 600 ? formats | BOLD : formats & ~BOLD;
+                }
+                if (style.fontStyle) {
+                    formats = style.fontStyle === 'normal' ? formats & ~ITALIC : formats | ITALIC;
+                }
+                if (/line-through/.test(style.textDecorationLine || style.textDecoration)) formats |= STRIKE;
+                return formats;
+            }
+
+            // the characters of each line with their formats, where a block or a br starts a new line
+            function readLines(nodes) {
+                var lines = [[]];
+                function add(node, formats) {
+                    if (node.nodeType === Node.TEXT_NODE) {
+                        Array.from(node.data).forEach(function(character) {
+                            lines[lines.length - 1].push({ text: /\s/.test(character) ? ' ' : character, formats: formats });
+                        });
+                    } else if (node.nodeType === Node.ELEMENT_NODE && node.tagName !== 'SCRIPT') {
+                        var breaks = node.tagName === 'BR' || BLOCK.test(node.tagName);
+                        if (breaks) lines.push([]);
+                        node.childNodes.forEach(function(child) { add(child, formatsOf(node, formats)); });
+                        if (breaks) lines.push([]);
+                    }
+                }
+                nodes.forEach(function(node) { add(node, 0); });
+                return lines.map(tidy).filter(function(line) { return line.length; });
+            }
+
+            // joins runs of spaces, trims the ends, and keeps a format on a space only when it goes on after it
+            function tidy(line) {
+                var kept = line.filter(function(item, index) {
+                    return item.text !== ' ' || (index > 0 && line[index - 1].text !== ' ');
+                });
+                if (kept.length && kept[kept.length - 1].text === ' ') kept.pop();
+                return kept.map(function(item, index) {
+                    return item.text !== ' ' ? item
+                        : { text: ' ', formats: item.formats & kept[index - 1].formats & kept[index + 1].formats };
+                });
+            }
+
+            function plainText(line) {
+                return line.map(function(item) { return item.text; }).join('');
+            }
+
+            function inlineMarkdown(line) {
+                var escapesTildes = /~~/.test(plainText(line)) || line.some(function(item) { return item.formats & STRIKE; });
+                var open = [];
+                var dropped = 0;
+                var markdown = '';
+
+                function lasts(format, from) {
+                    var end = from;
+                    while (end < line.length && line[end].formats & format) end++;
+                    return end;
+                }
+
+                line.forEach(function(item, index) {
+                    if (item.text === ' ') dropped = 0;
+                    var wanted = item.formats & ~dropped;
+                    var reopened = 0;
+                    while (open.some(function(format) { return !(wanted & format); })) {
+                        var closed = open.pop();
+                        markdown += MARKS[closed];
+                        reopened |= closed & wanted;
+                    }
+                    // stars that close and reopen inside one word run together, so the reopened one waits for the next word
+                    if (item.text !== ' ') {
+                        dropped |= reopened & (BOLD | ITALIC);
+                        wanted &= ~dropped;
+                        [BOLD, ITALIC, STRIKE]
+                            .filter(function(format) { return wanted & format && open.indexOf(format) < 0; })
+                            .sort(function(a, b) { return lasts(b, index) - lasts(a, index); })
+                            .forEach(function(format) {
+                                open.push(format);
+                                markdown += MARKS[format];
+                            });
+                    }
+                    var escapes = item.text === '\\' || item.text === '*' || (item.text === '~' && escapesTildes);
+                    markdown += (escapes ? '\\' : '') + item.text;
+                });
+                while (open.length) markdown += MARKS[open.pop()];
+                return markdown;
+            }
+
+            function escapeHTML(text) {
+                return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+            }
+
+            function serializeBlocks(nodes) {
+                var blocks = [];
+                var loose = [];
+
+                function addParagraph(lines) {
+                    var text = lines.map(inlineMarkdown).join('\n').replace(/^</gm, '\\<');
+                    if (text) blocks.push(text);
+                }
+                function flush() {
+                    addParagraph(readLines(loose));
+                    loose = [];
+                }
+
+                nodes.forEach(function(node) {
+                    // turning a list item back into text can leave it with no block of its own
+                    if (node.nodeType !== Node.ELEMENT_NODE || !BLOCK.test(node.tagName)) {
+                        loose.push(node);
+                        return;
+                    }
+                    flush();
+
+                    var tag = node.tagName.toLowerCase();
+                    if (node.classList.contains('scene')) {
+                        if (node.dataset.layers) blocks.push('\#(RecipeLayers.label): ' + node.dataset.layers);
+                        return;
+                    }
+                    var lines = readLines([node]);
+                    if (!lines.length) return;
+
+                    if (tag === 'figure' && node.dataset.recipe) {
+                        blocks.push(node.outerHTML);
+                    } else if (node.classList.contains('framework-label')) {
+                        blocks.push('<p class="framework-label">' + escapeHTML(lines.map(plainText).join(' ')) + '</p>');
+                    } else if (tag === 'h1') {
+                        blocks.push('<h1 class="recipe-title" style="color: \#(framework.htmlAccentHex)">'
+                            + escapeHTML(lines.map(plainText).join(' ')) + '</h1>');
+                    } else if (tag === 'h2' || tag === 'h3') {
+                        blocks.push((tag === 'h2' ? '## ' : '### ') + lines.map(inlineMarkdown).join('\n'));
+                    } else if (tag === 'ul' || tag === 'ol') {
+                        blocks.push(lines.map(function(line, index) {
+                            return (tag === 'ol' ? (index + 1) + '. ' : '- ') + inlineMarkdown(line);
+                        }).join('\n'));
+                    } else if (node.querySelector(HOLDS_BLOCKS)) {
+                        blocks = blocks.concat(serializeBlocks(node.childNodes));
+                    } else {
+                        addParagraph(lines);
+                    }
+                });
+                flush();
+                return blocks;
+            }
+
+            function serializeMarkdown() {
+                var root = document.getElementById('claudia-content') || document.body;
+                return serializeBlocks(root.childNodes).join('\n\n');
+            }
+        """#
+    }
+
+    //* runs inside the edit script, whose canPost and postMarkdownChange it uses
+    private static let formatScript = #"""
+        var savedRange;
+            var lastState;
+            // the title, the label above it and drawn sections save as plain text
+            var LOCKED = 'h1, .framework-label, figure, .scene:not([hidden])';
+
+            function contentRange() {
+                var root = document.getElementById('claudia-content');
+                var selection = window.getSelection();
+                var range = selection.rangeCount ? selection.getRangeAt(0) : null;
+                return range && root.contains(range.commonAncestorContainer) ? range : null;
+            }
+
+            function touches(range, selector) {
+                return Array.from(document.querySelectorAll('#claudia-content :is(' + selector + ')'))
+                    .some(function(element) { return range.intersectsNode(element); });
+            }
+
+            function enclosing(node, selector) {
+                var element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+                return element ? element.closest(selector) : null;
+            }
+
+            function formatState() {
+                var range = canPost() ? contentRange() || savedRange : null;
+                // swapping the page's text leaves the old selection as a caret on the page itself
+                var isLost = !range || !range.startContainer.isConnected
+                    || (range.collapsed && range.startContainer.id === 'claudia-content');
+                if (isLost || touches(range, LOCKED)) {
+                    return { canFormat: false, canStyle: false, active: [] };
+                }
+                var canStyle = !touches(range, 'h2, h3');
+                var active = [];
+                if (canStyle) {
+                    if (document.queryCommandState('bold')) active.push('bold');
+                    if (document.queryCommandState('italic')) active.push('italic');
+                    if (document.queryCommandState('strikeThrough')) active.push('strikethrough');
+                }
+                if (enclosing(range.startContainer, 'h2, h3') && enclosing(range.endContainer, 'h2, h3')) active.push('heading');
+                if (document.queryCommandState('insertUnorderedList')) active.push('bulletList');
+                if (document.queryCommandState('insertOrderedList')) active.push('numberedList');
+                return { canFormat: true, canStyle: canStyle, active: active };
+            }
+
+            window.claudiaReportFormat = function() {
+                var state = formatState();
+                var key = JSON.stringify(state);
+                var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.formatState;
+                if (handler && key !== lastState) {
+                    handler.postMessage(state);
+                }
+                lastState = key;
+                return state;
+            };
+
+            window.claudiaFormat = function(format) {
+                var range = contentRange() || savedRange;
+                var scrollTop = document.body.scrollTop;
+                if (range && range.startContainer.isConnected) {
+                    range = range.cloneRange();
+                    document.body.focus({ preventScroll: true });
+                    var current = contentRange();
+                    // putting the same caret back would drop a format chosen for the next typed letter
+                    if (!current || current.compareBoundaryPoints(Range.START_TO_START, range) !== 0
+                        || current.compareBoundaryPoints(Range.END_TO_END, range) !== 0) {
+                        window.getSelection().removeAllRanges();
+                        window.getSelection().addRange(range);
+                    }
+                }
+
+                var state = formatState();
+                if (!state.canFormat) {
+                    return state;
+                }
+                function is(name) { return state.active.indexOf(name) >= 0; }
+                function run(command, value) { document.execCommand(command, false, value); }
+                function toggleList(name) {
+                    run(name === 'bulletList' ? 'insertUnorderedList' : 'insertOrderedList');
+                    var range = contentRange();
+                    if (range && !enclosing(range.startContainer, 'li, p')) run('formatBlock', 'p');
+                }
+
+                run('styleWithCSS', false);
+                if (format === 'heading') {
+                    if (is('bulletList')) toggleList('bulletList');
+                    if (is('numberedList')) toggleList('numberedList');
+                    run('formatBlock', is('heading') ? 'p' : 'h2');
+                } else if (format === 'bulletList' || format === 'numberedList') {
+                    if (is('heading')) run('formatBlock', 'p');
+                    toggleList(format);
+                } else if (state.canStyle) {
+                    run({ bold: 'bold', italic: 'italic', strikethrough: 'strikeThrough' }[format]);
+                }
+                document.body.scrollTop = scrollTop;
+                postMarkdownChange();
+                return window.claudiaReportFormat();
+            };
+
+            document.addEventListener('selectionchange', function() {
+                var range = contentRange();
+                if (range) savedRange = range.cloneRange();
+                window.claudiaReportFormat();
+            });
+        """#
 
     private static func stylesheet(framework: RecipeFramework, includesDiffStyles: Bool = false) -> String {
         var rules = """

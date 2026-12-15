@@ -33,16 +33,30 @@ struct StackedPaperPreview: View {
     var isStreamingRecipe: Bool = false
     var sceneIntroRevision: Int = 0
     var onConsumeSceneIntro: (() -> Bool)? = nil
+    //* how far the dock reaches into this view, from its leading edge, which the formatting buttons stay right of
+    var formattingBarLeadingClearance: CGFloat = 0
 
     @Environment(IngredientInspector.self) private var ingredientInspector: IngredientInspector?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(RecipeAnimationsPreferenceStore.userDefaultsKey) private var showsRecipeAnimations = true
     @State private var hasRaisedStack = false
+    @State private var formatter = RecipeTextFormatter()
 
+    // TODO: draw scenes on the paper again
+    private static let drawsScenes = false
     private let maxStackDepth = 7
 
     private var showsResetSelections: Bool {
         hasStaleSelections && !isGenerating
+    }
+
+    private var showsActions: Bool {
+        showsResetSelections || measurementSystem != nil
+    }
+
+    private var showsFormattingBar: Bool {
+        promptError == nil && pendingDiff == nil && !isGenerating
+            && sheets.first { $0.id == selectedSheetID }?.markdown?.isEmpty == false
     }
 
     private var orderedSheets: [PaperSheet] {
@@ -56,7 +70,7 @@ struct StackedPaperPreview: View {
             let layout = FrameworkBuildScreenLayout.paper(
                 size: geometry.size,
                 depth: max(orderedSheets.count - 1, 0),
-                hasActions: showsResetSelections || measurementSystem != nil
+                hasActions: showsActions
             )
 
             ZStack(alignment: .bottomTrailing) {
@@ -92,7 +106,7 @@ struct StackedPaperPreview: View {
                         )
                 }
 
-                if showsResetSelections || measurementSystem != nil {
+                if showsActions {
                     HStack(spacing: 8) {
                         if showsResetSelections {
                             resetSelectionsButton
@@ -109,6 +123,20 @@ struct StackedPaperPreview: View {
                     .frame(width: layout.width, height: layout.height, alignment: .top)
                     .offset(y: -40)
                     .zIndex(Double(orderedSheets.count) + 2)
+                }
+
+                if showsFormattingBar {
+                    let bar = FrameworkBuildScreenLayout.formattingBar(
+                        previewSize: geometry.size,
+                        depth: max(orderedSheets.count - 1, 0),
+                        hasActions: showsActions,
+                        leadingClearance: formattingBarLeadingClearance
+                    )
+                    RecipeFormattingBar(formatter: formatter, columns: bar.columns)
+                        .frame(width: layout.width, height: layout.height, alignment: .topLeading)
+                        .offset(x: bar.x, y: layout.height + bar.y)
+                        .zIndex(Double(orderedSheets.count) + 2)
+                        .transition(.opacity)
                 }
             }
             .padding(.leading, layout.overhang)
@@ -135,7 +163,7 @@ struct StackedPaperPreview: View {
     }
 
     private func scene(isActive: Bool) -> RecipeSceneMode {
-        guard showsRecipeAnimations else { return .off }
+        guard Self.drawsScenes, showsRecipeAnimations else { return .off }
         return isActive && isStreamingRecipe ? .hidden : .settled
     }
 
@@ -164,7 +192,8 @@ struct StackedPaperPreview: View {
                     recipeEditUndoManager: isActive ? recipeEditUndoManager : nil,
                     recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
                     scene: scene(isActive: isActive),
-                    onInspectIngredient: ingredientInspector?.inspect
+                    onInspectIngredient: ingredientInspector?.inspect,
+                    formatter: isActive ? formatter : nil
                 )
             } else if isActive, let pendingDiff, pendingDiff.hasChanges {
                 FramedMarkdownPreview(
@@ -228,6 +257,74 @@ struct StackedPaperPreview: View {
 
     private var stackAnimationKey: String {
         orderedSheets.map(\.id.uuidString).joined(separator: "-") + "-\(selectedSheetID.uuidString)-\(isGenerating)"
+    }
+}
+
+private struct RecipeFormattingBar: View {
+    let formatter: RecipeTextFormatter
+    let columns: Int
+
+    var body: some View {
+        let formats = RecipeTextFormat.allCases
+        let size = FrameworkBuildScreenLayout.formattingButtonSize
+        let spacing = FrameworkBuildScreenLayout.formattingButtonSpacing
+
+        VStack(alignment: .leading, spacing: spacing) {
+            ForEach(Array(stride(from: 0, to: formats.count, by: columns)), id: \.self) { start in
+                HStack(spacing: spacing) {
+                    ForEach(formats[start..<min(start + columns, formats.count)], id: \.self) { format in
+                        button(for: format, size: size)
+                    }
+                }
+            }
+        }
+        .fixedSize()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Text formatting")
+    }
+
+    private func button(for format: RecipeTextFormat, size: CGFloat) -> some View {
+        let isActive = formatter.state.active.contains(format)
+        let isAllowed = formatter.state.allows(format)
+
+        return Button {
+            formatter.apply(format)
+        } label: {
+            format.icon
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isActive ? Color.primary : Color.appSecondaryText)
+                .opacity(isAllowed ? 1 : 0.45)
+                .frame(width: size, height: size)
+        }
+        .buttonStyle(GhostButtonStyle(isActive: isActive, activeTint: .primary))
+        .disabled(!isAllowed)
+        .help(format.title)
+        .accessibilityLabel(format.title)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+}
+
+private extension RecipeTextFormat {
+    var title: String {
+        switch self {
+        case .bold: "Bold"
+        case .italic: "Italic"
+        case .strikethrough: "Strikethrough"
+        case .heading: "Heading"
+        case .bulletList: "Bulleted list"
+        case .numberedList: "Numbered list"
+        }
+    }
+
+    @ViewBuilder var icon: some View {
+        switch self {
+        case .bold: Image(systemName: "bold")
+        case .italic: Image(systemName: "italic")
+        case .strikethrough: Image(systemName: "strikethrough")
+        case .heading: Text("H2")
+        case .bulletList: Image(systemName: "list.bullet")
+        case .numberedList: Image(systemName: "list.number")
+        }
     }
 }
 

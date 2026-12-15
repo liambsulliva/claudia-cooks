@@ -13,6 +13,8 @@ struct FrameworkBuildScreenLayout {
     static let paperDockOverlap: CGFloat = 24
     //* US Letter, width over height
     static let paperAspectRatio: CGFloat = 8.5 / 11.0
+    static let formattingButtonSize: CGFloat = 26
+    static let formattingButtonSpacing: CGFloat = 2
     static let queueRowHeight: CGFloat = 28
     static let queuePadding: CGFloat = 4
     static let minimumPreviewHeight: CGFloat = 260
@@ -68,6 +70,26 @@ struct FrameworkBuildScreenLayout {
         let availableHeight = max(1, size.height - actions - drop - 12)
         let width = min(availableWidth, availableHeight * paperAspectRatio)
         return (width, width / paperAspectRatio, step, overhang, drop, actions)
+    }
+
+    //* where the formatting buttons go, with x from the sheet's leading edge and y from its bottom edge
+    //* leadingClearance is how far the dock reaches into the preview, from the preview's leading edge
+    static func formattingBar(
+        previewSize: CGSize, depth: Int, hasActions: Bool, leadingClearance: CGFloat
+    ) -> (x: CGFloat, y: CGFloat, columns: Int) {
+        func length(_ count: Int) -> CGFloat {
+            CGFloat(count) * formattingButtonSize + CGFloat(count - 1) * formattingButtonSpacing
+        }
+
+        let sheet = paper(size: previewSize, depth: depth, hasActions: hasActions)
+        let y = sheet.drop + 6
+        let sheetX = (previewSize.width - sheet.overhang - sheet.width) / 2 + sheet.overhang
+        let sheetBottom = (previewSize.height - sheet.actions - sheet.drop - sheet.height) / 2 + sheet.actions + sheet.height
+        let isAboveDock = sheetBottom + y + formattingButtonSize <= previewSize.height - paperDockOverlap
+        let lead = isAboveDock ? 0 : max(0, leadingClearance - sheetX)
+        // the one row of six folds into shorter ones where the dock leaves less room
+        let columns = [6, 3].first { sheet.width - lead >= length($0) } ?? 2
+        return (min(lead, max(0, sheet.width - length(columns))), y, columns)
     }
 
     static func sheetScale(depth: Int) -> CGFloat {

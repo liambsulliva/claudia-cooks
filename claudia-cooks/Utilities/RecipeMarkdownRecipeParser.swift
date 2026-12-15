@@ -101,40 +101,28 @@ enum RecipeMarkdownRecipeParser {
     }
 
     private static func parseUnorderedList(_ lines: [String]) -> [String] {
-        lines.compactMap { line in
-            if line.hasPrefix("- ") {
-                return cleanText(String(line.dropFirst(2)))
-            }
-
-            return cleanText(line)
-        }
-        .filter { !$0.isEmpty && !isPlaceholderLine($0) }
+        listItems(lines)
     }
 
     private static func parseOrderedList(_ lines: [String]) -> [String] {
-        let pattern = #"^\d+\.\s+(.*)$"#
-        let regex = try? NSRegularExpression(pattern: pattern)
+        listItems(lines)
+    }
 
-        return lines.compactMap { line in
-            if let regex,
-               let match = regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)),
-               let range = Range(match.range(at: 1), in: line) {
-                return cleanText(String(line[range]))
-            }
-
-            return cleanText(line)
-        }
-        .filter { !$0.isEmpty && !isPlaceholderLine($0) }
+    //* drops either kind of list marker, since the paper can turn a bulleted section into a numbered one and back
+    private static func listItems(_ lines: [String]) -> [String] {
+        lines
+            .map { cleanText($0.replacingOccurrences(of: #"^(?:[-*]|\d+\.)\s+"#, with: "", options: .regularExpression)) }
+            .filter { !$0.isEmpty && !isPlaceholderLine($0) }
     }
 
     private static func cleanText(_ text: String) -> String {
-        stripHTMLTags(text)
+        MarkdownToHTML.strippingInlineMarkers(stripHTMLTags(text))
             .replacingOccurrences(of: "&amp;", with: "&")
             .replacingOccurrences(of: "&lt;", with: "<")
             .replacingOccurrences(of: "&gt;", with: ">")
             .replacingOccurrences(of: "&quot;", with: "\"")
             .replacingOccurrences(of: "&#39;", with: "'")
-            .replacingOccurrences(of: #"\\([\\`*_{}\[\]()#+\-.!])"#, with: "$1", options: .regularExpression)
+            .replacingOccurrences(of: #"\\([\\`*_{}\[\]()#+\-.!~<])"#, with: "$1", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -158,7 +146,7 @@ private enum RecipeSection: String {
     case tips
 
     init?(markdownHeading: String) {
-        let normalized = markdownHeading
+        let normalized = MarkdownToHTML.strippingInlineMarkers(markdownHeading)
             .replacingOccurrences(of: "#", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
