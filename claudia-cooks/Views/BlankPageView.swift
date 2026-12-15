@@ -23,6 +23,7 @@ struct FramedBlankPagePreview: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.colorScheme, .light)
     }
 }
 
@@ -40,7 +41,7 @@ struct BlankPageView: View {
                     Image(systemName: framework.icon)
                         .font(.system(size: 28, weight: .semibold))
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(.primary, .secondary)
+                        .foregroundStyle(.primary, Color.appSecondaryText)
 
                     VStack(spacing: 6) {
                         Text("Blank Page")
@@ -49,7 +50,7 @@ struct BlankPageView: View {
 
                         Text("Add a prompt or pick ingredients to start building.")
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color.appSecondaryText)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: 220)
                     }
@@ -60,13 +61,15 @@ struct BlankPageView: View {
                 VStack(spacing: 4) {
                     Image(systemName: "doc")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary.opacity(0.7))
+                        .foregroundStyle(Color.appSecondaryText.opacity(0.7))
 
                     Text("Blank")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.secondary.opacity(0.7))
+                        .foregroundStyle(Color.appSecondaryText.opacity(0.7))
                 }
             }
         }
+        // the paper stays white in dark mode, so keep its ink in the light appearance
+        .environment(\.colorScheme, .light)
     }
 }

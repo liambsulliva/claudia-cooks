@@ -218,7 +218,7 @@ struct StackedPaperPreview: View {
         } label: {
             Image(systemName: "arrow.counterclockwise")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color.appSecondaryText)
                 .frame(width: 28, height: 28)
         }
         .buttonStyle(GhostButtonStyle())

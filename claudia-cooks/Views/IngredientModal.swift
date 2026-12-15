@@ -505,7 +505,7 @@ private struct IngredientFactsBlock: View {
             rows.append(("1 cup", "\(Self.number(grams)) g", nil))
         }
         if let days = facts.fridgeDays {
-            rows.append(("Fridge", days == 1 ? "1 day" : "\(Self.number(days)) days", facts.sources?.fridgeDays))
+            rows.append(("Fridge", IngredientFacts.formattedFridgeDuration(days), facts.sources?.fridgeDays))
         }
         return rows.filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }

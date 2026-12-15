@@ -168,7 +168,21 @@ precondition(
 )
 precondition(inspection.partners(of: gochujang).isEmpty && inspection.partners(of: inspection.identity(of: "Shortening")).isEmpty)
 
-print("Facts 3 of 5 fixture records, lookups for lines, steps, saved recipes and \(partners.count) partners pass")
+// fridge durations stay in days up to 60 days and round to whole months above 60 days
+precondition(IngredientFacts.formattedFridgeDuration(1) == "1 day")
+precondition(IngredientFacts.formattedFridgeDuration(1.5) == "1.5 days")
+precondition(IngredientFacts.formattedFridgeDuration(2) == "2 days")
+precondition(IngredientFacts.formattedFridgeDuration(30) == "30 days")
+precondition(IngredientFacts.formattedFridgeDuration(60) == "60 days")
+precondition(IngredientFacts.formattedFridgeDuration(61) == "2 months")
+precondition(IngredientFacts.formattedFridgeDuration(90) == "3 months")
+precondition(IngredientFacts.formattedFridgeDuration(120) == "4 months")
+precondition(IngredientFacts.formattedFridgeDuration(180) == "6 months")
+precondition(IngredientFacts.formattedFridgeDuration(365) == "12 months")
+precondition(IngredientFacts.formattedFridgeDuration(540) == "18 months")
+precondition(IngredientFacts.formattedFridgeDuration(730) == "24 months")
+
+print("Facts 3 of 5 fixture records, fridge duration formatting, lookups for lines, steps, saved recipes and \(partners.count) partners pass")
 SWIFT
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
