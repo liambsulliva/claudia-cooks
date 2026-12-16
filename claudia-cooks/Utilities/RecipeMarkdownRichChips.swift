@@ -187,9 +187,7 @@ enum RecipeMarkdownRichChips {
             tag.isSelfClosing = false
             let attribute = word(in: source, from: &index)
             guard let value = attributeValue(in: source, from: &index) else { return nil }
-            if attribute == "data-diff" || attribute == "data-change-id" {
-                tag.isSkipped = true
-            } else if attribute == "class" {
+            if attribute == "class" {
                 let classes = value.split(whereSeparator: isSpace).map { String(decoding: $0, as: UTF8.self) }
                 tag.isSkipped = tag.isSkipped || !skippedClasses.isDisjoint(with: classes)
             }

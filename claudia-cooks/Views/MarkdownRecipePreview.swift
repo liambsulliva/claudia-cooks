@@ -88,6 +88,8 @@ struct FramedMarkdownPreview: View {
     var recipeEditUndoManager: UndoManager? = nil
     var recipeEditReviewUndoRevision: Int = 0
     var scene: RecipeSceneMode = .off
+    var introRevision: Int = 0
+    var consumeIntro: (() -> Bool)? = nil
     var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
     var onInspectChip: ((InspectedChip) -> Void)? = nil
     var formatter: RecipeTextFormatter? = nil
@@ -105,6 +107,8 @@ struct FramedMarkdownPreview: View {
             recipeEditUndoManager: recipeEditUndoManager,
             recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
             scene: scene,
+            introRevision: introRevision,
+            consumeIntro: consumeIntro,
             onInspectIngredient: onInspectIngredient,
             onInspectChip: onInspectChip,
             formatter: formatter
@@ -133,6 +137,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     var recipeEditUndoManager: UndoManager? = nil
     var recipeEditReviewUndoRevision: Int = 0
     var scene: RecipeSceneMode = .off
+    var introRevision: Int = 0
+    var consumeIntro: (() -> Bool)? = nil
     var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
     var onInspectChip: ((InspectedChip) -> Void)? = nil
     var formatter: RecipeTextFormatter? = nil
@@ -172,7 +178,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         let shouldReload: Bool
 
         let undoRevisionChanged = context.coordinator.lastRecipeEditReviewUndoRevision != recipeEditReviewUndoRevision
-        let sceneChanged = context.coordinator.lastScene != scene
+        let sceneChanged = context.coordinator.lastScene != scene || context.coordinator.lastIntroRevision != introRevision
 
         if let shownDiff {
             shouldReload = undoRevisionChanged || sceneChanged
@@ -233,16 +239,21 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         coordinator.lastPendingDiff = shownDiff
         coordinator.lastRecipeEditReviewUndoRevision = recipeEditReviewUndoRevision
         coordinator.lastScene = scene
+        coordinator.lastIntroRevision = introRevision
+        coordinator.consumeIntro = consumeIntro
+        let drawChart: Bool
 
         let effectiveInteractive = shownDiff == nil && isInteractive
         let bodyHTML: String
         let fullHTML: () -> String
         if let shownDiff {
+            drawChart = false
             bodyHTML = RecipeMarkdownDiffRenderer.body(
                 pendingDiff: shownDiff,
                 framework: framework,
                 isReviewEnabled: isReviewEnabled,
-                showsScene: scene != .off
+                showsScene: scene != .off,
+                markdown: markdown
             )
             fullHTML = {
                 RecipeMarkdownDocument.diffHTML(
@@ -257,13 +268,15 @@ struct MarkdownRecipePreview: NSViewRepresentable {
                 framework: framework,
                 scene: scene
             )
+            drawChart = introRevision > 0 && bodyHTML.contains("class=\"macro-slice\"") && consumeIntro?() == true
             fullHTML = {
                 RecipeMarkdownDocument.html(
                     markdown: markdown,
                     framework: framework,
                     isInteractive: isInteractive,
                     scroll: scroll,
-                    scene: scene
+                    scene: scene,
+                    drawChart: drawChart
                 )
             }
         }
@@ -275,7 +288,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
            let patchScript = RecipeMarkdownDocument.updateBodyJavaScript(
                bodyHTML: bodyHTML,
                isInteractive: effectiveInteractive,
-               scroll: scroll
+               scroll: scroll,
+               drawChart: drawChart
            ) {
             if coordinator.isDocumentLoaded {
                 coordinator.applyDOMPatch(
@@ -314,6 +328,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         var lastPendingDiff: RecipeEditPendingDiff?
         var scrollOffset: Double = 0
         var lastRecipeEditReviewUndoRevision: Int?
+        var consumeIntro: (() -> Bool)?
+        var lastIntroRevision = 0
         var lastScene: RecipeSceneMode?
         weak var webView: RecipePreviewWebView?
         //* nil on every sheet but the active one
@@ -374,6 +390,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
 
         //* text typed on the paper, which the page already shows
         func receiveTypedMarkdown(_ markdown: String) {
+            _ = consumeIntro?()
             lastMarkdown = markdown
             onMarkdownChange?(markdown)
         }

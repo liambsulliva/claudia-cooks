@@ -147,8 +147,8 @@ for change in review.changes { Check.that(body.contains("data-change-id=\"\(chan
 Check.that(body.contains("<h2>Storage</h2>\n<p data-diff=\"replaced\"") && body.contains("<del>Chill") && body.contains("<ins>Freeze"), "the changed section\n\(body)")
 Check.that(body.contains("<h2>Serving ideas</h2>\n<p data-diff=\"removed\""), "the removed section")
 Check.that(body.contains("<h2>Equipment</h2>\n<p data-diff=\"added\"") && body.contains("A &lt;deep&gt; dish."), "the added section")
-Check.that(!body.contains("<figure"), "an unchanged copy of a changed section")
-Check.equal(RecipeMarkdownDiffRenderer.body(pendingDiff: start, framework: .bakes, isReviewEnabled: true).components(separatedBy: "<figure").count - 1, 2, "unchanged sections")
+Check.that(!body.contains("<figure data-recipe="), "an unchanged copy of a changed section")
+Check.equal(RecipeMarkdownDiffRenderer.body(pendingDiff: start, framework: .bakes, isReviewEnabled: true).components(separatedBy: "<figure data-recipe=").count - 1, 2, "unchanged sections")
 
 // each one is accepted or rejected alone
 let ids = review.changes.map(\.id)

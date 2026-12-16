@@ -183,7 +183,9 @@ precondition(change.before == "Rice > Salmon > Avocado" && change.after == "Rice
 let diff = RecipeMarkdownDiffRenderer.body(pendingDiff: review, framework: .bowls, isReviewEnabled: true, showsScene: true)
 precondition(diff.contains("Layers: Rice <del>Salmon</del> <ins>Tofu</ins> Avocado") || diff.contains("<del>Salmon</del>"))
 precondition(diff.contains("data-change-id=\"\(change.id.uuidString)\""))
-precondition(diff.contains("data-name=\"Salmon\"") && !diff.contains("data-name=\"Tofu\""))
+let acceptedScene = diff.components(separatedBy: "<h2>").first!
+precondition(acceptedScene.contains("data-name=\"Salmon\"") && !acceptedScene.contains("data-name=\"Tofu\""))
+precondition(diff.contains("class=\"ingredient-bullet-icon\" data-name=\"Tofu\""))
 precondition(!RecipeMarkdownDiffRenderer.body(pendingDiff: review, framework: .bowls, isReviewEnabled: true).contains("data-scene"))
 
 var rejected = review

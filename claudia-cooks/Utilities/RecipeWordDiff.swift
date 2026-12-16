@@ -30,6 +30,14 @@ enum RecipeWordDiff {
     static func segments(from old: String, to new: String) -> [Segment] {
         let oldTokens = tokens(in: old)
         let newTokens = tokens(in: new)
+        return segments(oldTokens, newTokens)
+    }
+
+    static func richSegments(from old: String, to new: String) -> [Segment] {
+        segments(tokens(in: old, rendered: true), tokens(in: new, rendered: true))
+    }
+
+    private static func segments(_ oldTokens: [Token], _ newTokens: [Token]) -> [Segment] {
         let pairs = commonPairs(oldTokens.map(\.text), newTokens.map(\.text))
 
         let sharedWords = pairs.filter { oldTokens[$0.old].isWord }.count
@@ -83,7 +91,7 @@ enum RecipeWordDiff {
     }
 
     //* splits into words, numbers and single punctuation marks, so "24g" and "chicken," each give two tokens
-    private static func tokens(in text: String) -> [Token] {
+    private static func tokens(in text: String, rendered: Bool = false) -> [Token] {
         let characters = Array(text)
         var tokens: [Token] = []
         var index = 0
@@ -103,6 +111,17 @@ enum RecipeWordDiff {
                 hasSpace = true
                 index += 1
                 continue
+            }
+
+            if rendered, character == "<" || character == "&" {
+                let ending = character == "<" ? "</span>" : ";"
+                if let range = characters[index...].firstRange(of: Array(ending)) {
+                    let last = range.upperBound - 1
+                    tokens.append(Token(text: String(characters[index...last]), hasSpaceBefore: hasSpace && !tokens.isEmpty, isWord: true))
+                    index = last + 1
+                    hasSpace = false
+                    continue
+                }
             }
 
             var word = String(character)

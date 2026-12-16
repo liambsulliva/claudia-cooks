@@ -105,8 +105,8 @@ func check(_ script: String, _ what: String) async {
     let result = try? await view.evaluateJavaScript("(function() { \(script) })()")
     precondition(result as? Bool == true, "\(what): \(String(describing: result))")
 }
-func swap(_ markdown: String, isInteractive: Bool = true) -> String {
-    "window.claudiaUpdateBody(\(literal(body(markdown))), \(isInteractive), 'top');"
+func swap(_ markdown: String, isInteractive: Bool = true, drawChart: Bool = false) -> String {
+    "window.claudiaUpdateBody(\(literal(body(markdown))), \(isInteractive), 'top', \(drawChart));"
 }
 func show(_ markdown: String) async {
     await check(swap(markdown) + swap(markdown) + "return true;", "showing a recipe")
@@ -257,9 +257,13 @@ await motion("a unit switch", from: plain, to: plain.replacingOccurrences(of: "2
 await motion("an added line", from: grown, to: paper(ingredients: ["3 cloves garlic", "1 lb chicken", "2 cups rice"], steps: ["Heat"], nutrition: ""),
              "show(after); return names('.is-entering') === 'Garlic|3 cloves' && \(moving) === 2 || names('.is-entering, .is-updating');")
 
+await motion("typing nutrition", from: paper(nutrition: ""), to: plain, """
+    show(after);
+    return !document.querySelector('.macro-chart.is-entering');
+    """)
 let changed = plain.replacingOccurrences(of: "Protein: 38 g", with: "Protein: 60 g").replacingOccurrences(of: "520", with: "610")
 await motion("the first chart", from: paper(nutrition: ""), to: plain, streaming: true, """
-    show(after);
+    update(after, false, 'top', true);
     var chart = document.querySelector('.macro-chart.is-entering');
     if (!chart || \(moving) !== 1) return names('.is-entering, .is-updating');
     var dash = function(index) { return parseFloat(getComputedStyle(document.querySelectorAll('.macro-slice')[index]).strokeDasharray); };
@@ -282,7 +286,6 @@ await motion("new numbers in the chart", from: plain, to: changed, """
     return document.querySelector('.macro-chart').style.getPropertyValue('--chip-delay') === '-200ms' && share() > 29.4 && share() < 39 || 'resumes at ' + share();
     """)
 
-// a review has no chips, and accepting it moves only what it changed
 var review = RecipeEditPendingDiff(recipe: RecipeMarkdownRecipeParser.parse(plain, framework: .bowls)!)
 review.merge(RecipeEditToolCallApplier.apply(
     [RecipeEditToolCall(name: "replace_step", arguments: RecipeEditToolArguments(index: 2, to: "Cook to 170°F."))], to: review.acceptedRecipe
@@ -290,10 +293,56 @@ review.merge(RecipeEditToolCallApplier.apply(
 let diff = RecipeMarkdownDiffRenderer.body(pendingDiff: review, framework: .bowls, isReviewEnabled: true)
 await motion("a review", from: plain, to: plain.replacingOccurrences(of: "165°F", with: "170°F"), """
     show(\(literal(diff)));
+    if (!document.querySelector('del .rich-chip') || !document.querySelector('ins .rich-chip')
+        || !document.querySelector('.ingredient-bullet-icon') || !document.querySelector('.macro-ring')) return 'missing review markup';
     if (\(moving)) return 'a review moves';
     show(after);
     return names('.is-updating') === '170°F' && \(moving) === 1 || names('.is-entering, .is-updating');
     """)
+
+review.merge(RecipeEditToolCallApplier.apply([
+    RecipeEditToolCall(name: "set_macros", arguments: RecipeEditToolArguments(
+        macros: RecipeMacros(servings: 4, calories: 610, proteinGrams: 60, carbsGrams: 42, fatGrams: 22)
+    ))
+], to: review.proposedRecipe).changes)
+let marked = RecipeMarkdownDiffRenderer.body(
+    pendingDiff: review, framework: .bowls, isReviewEnabled: true,
+    markdown: plain.replacingOccurrences(of: "2 cups rice", with: "2 cups **rice**")
+)
+precondition(marked.contains("</span> <strong>rice</strong>"))
+await check("""
+    window.claudiaUpdateBody(\(literal(marked)), false, 'top');
+    var row = document.querySelectorAll('.macro-row')[2], slice = document.querySelectorAll('.macro-slice')[2];
+    for (var item of [row.lastChild, slice]) {
+        item.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+        if (!row.matches('.is-focused') || !slice.matches('.is-focused') || document.querySelectorAll('.macro-row.is-dimmed').length !== 2) return 'isolation';
+        item.dispatchEvent(new PointerEvent('pointerout', { bubbles: true }));
+        if (document.querySelector('.is-dimmed, .is-focused')) return 'hover stuck';
+    }
+    return document.querySelector('.macro-energy del').textContent === '520'
+        && document.querySelector('.macro-energy ins').textContent === '610'
+        && document.querySelector('.macro-chart [data-review=accept]') !== null;
+    """, "reviewing the chart")
+if ProcessInfo.processInfo.environment["PAPER_SNAPSHOTS"] != nil {
+    for dark in [false, true] {
+        view.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        for hover in [false, true] {
+            await check("""
+                document.querySelectorAll('.macro-row')[2].dispatchEvent(new PointerEvent('\(hover ? "pointerover" : "pointerout")', { bubbles: true }));
+                document.getAnimations().forEach(animation => animation.finish());
+                var opacity = \(hover ? "0.55" : "1");
+                return ['.macro-row', '.macro-slice'].every(selector => {
+                    var parts = document.querySelectorAll(selector);
+                    return Number(getComputedStyle(parts[0]).opacity) === opacity && getComputedStyle(parts[2]).opacity === '1';
+                });
+                """, "hover")
+            try await Task.sleep(for: .milliseconds(700))
+            let image = try await view.takeSnapshot(configuration: nil)
+            let png = NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+            try png.write(to: URL(fileURLWithPath: "../paper-\(dark)-\(hover).png"))
+        }
+    }
+}
 
 // a recipe with only a serving count saves it back, and a redraw keeps it
 let counted = paper(nutrition: "## Nutrition\n\n- Servings: 4")
@@ -305,10 +354,20 @@ await show(posts.last!)
 await check("return document.querySelector('.macro-chart').getClientRects().length === 0;", "the count after a redraw")
 
 // the classes come off once the motion is over, and saving meanwhile adds nothing
-await check("\(swap(paper(nutrition: ""))) \(swap(changed)) return \(moving) > 0 || matchMedia('(prefers-reduced-motion: reduce)').matches;", "a chart to settle")
+await check("\(swap(paper(nutrition: ""))) \(swap(changed, drawChart: true)) return \(moving) > 0 || matchMedia('(prefers-reduced-motion: reduce)').matches;", "a chart to settle")
 expect(await saved("a moving page"), changed, "saving a moving page")
 for _ in 0..<200 where (try? await view.evaluateJavaScript(moving)) as? Int != 0 { try? await Task.sleep(for: .milliseconds(10)) }
 await check("return \(moving) === 0 && !document.querySelector('[style*=\"--chip-delay\"]');", "settling")
+coordinator.isDocumentLoaded = false
+let generated = RecipeMarkdownDocument.html(markdown: plain, framework: .bowls, drawChart: true)
+view.loadHTMLString(generated, baseURL: nil)
+await until("the generated recipe loads") { coordinator.isDocumentLoaded }
+await check("""
+    var chart = document.querySelector('.macro-chart');
+    return matchMedia('(prefers-reduced-motion: reduce)').matches
+        ? !chart.claudiaMotion
+        : chart.claudiaMotion?.mode === 'entering';
+    """, "a generated recipe in a fresh web view")
 let styles = RecipeMarkdownDocument.html(markdown: plain, framework: .bowls)
 precondition(count("@media (prefers-reduced-motion: reduce)", in: styles) >= 4 && !styles.contains("http"))
 

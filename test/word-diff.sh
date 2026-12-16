@@ -11,7 +11,7 @@ func plain(_ segments: [RecipeWordDiff.Segment], dropping kind: RecipeWordDiff.S
 }
 func squeezed(_ text: String) -> String { text.filter { !$0.isWhitespace } }
 func count(_ needle: String, in text: String) -> Int { text.components(separatedBy: needle).count - 1 }
-func marked(_ old: String, _ new: String) -> String { RecipeMarkdownDiffRenderer.markedHTML(from: old, to: new) }
+func marked(_ old: String, _ new: String) -> String { RecipeMarkdownDiffRenderer.markedHTML(from: old, to: new, rich: false) }
 
 // every pair rebuilds both of its lines from the segments
 let pairs = [
@@ -70,7 +70,7 @@ let lines = body.components(separatedBy: "\n")
 func line(_ text: String) -> String { lines.first { $0.contains(text) } ?? "" }
 
 // a replaced line stays one line, and added or removed lines get the full-line tint
-precondition(count("for <del>5</del> <ins>8</ins> minutes.", in: body) == 1 && count("Cook the chicken", in: body) == 1)
+precondition(body.contains(">5 minutes</span></del> <ins><span") && body.contains(">8 minutes</span></ins>.") && count("Cook the chicken", in: body) == 1)
 precondition(line("Cook the chicken").contains("data-diff=\"replaced\""))
 precondition(line("Heat the oil.").contains("data-diff=\"removed\"") && !line("Heat the oil.").contains("<del>"))
 precondition(line("Squeeze a lime").contains("data-diff=\"added\"") && !line("Squeeze a lime").contains("<ins>"))
@@ -82,15 +82,15 @@ precondition(line("Cook the chicken").contains("<span class=\"diff-marker\">1.</
 precondition(line("Squeeze a lime").contains("<span class=\"diff-marker\">3.</span>"))
 
 // a macros change marks only the numbers that changed
-let nutrition = body.components(separatedBy: "<h2>Nutrition</h2>")[1]
-precondition(count("<del>", in: nutrition) == 2 && count("<ins>", in: nutrition) == 2)
-precondition(nutrition.contains("Calories: <del>500</del> <ins>520</ins> kcal") && nutrition.contains("Fat: <del>20</del> <ins>22</ins> g"))
-precondition(nutrition.contains("<li><span class=\"diff-marker\">•</span>Protein: 30 g</li>"))
+let nutrition = line("macro-chart")
+precondition(!body.contains("<h2>Nutrition</h2>") && nutrition.contains("macro-previous"))
+precondition(nutrition.contains("<del>500</del><ins>520</ins>") && nutrition.contains("<del>20 g</del><ins>22 g</ins>"))
+precondition(nutrition.contains(">30 g</b>") && nutrition.contains(">Estimated<"))
 
 // each change has one accept and one reject button, and unchanged lines have none
 precondition(count("data-change-id=", in: body) == 4)
 precondition(count("data-review=\"accept\"", in: body) == 4 && count("data-review=\"reject\"", in: body) == 4)
-precondition(!line("Serve over the rice.").contains("button") && !line("1 lb chicken").contains("button"))
+precondition(!line("Serve over the rice.").contains("button") && line(">1 lb</span> chicken").contains("ingredient-bullet-icon"))
 for change in review.changes { precondition(body.contains("data-change-id=\"\(change.id.uuidString)\"")) }
 
 // the buttons are disabled while the queue runs, and the page is never editable in review

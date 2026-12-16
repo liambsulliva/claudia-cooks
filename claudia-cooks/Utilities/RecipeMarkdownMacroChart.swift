@@ -129,41 +129,76 @@ enum RecipeMarkdownMacroChart {
 
     // MARK: - Drawing
 
-    private static func html(_ facts: Facts, words: RecipePageWords, nutrition: String) -> String {
+    static func review(_ change: RecipeEditPendingDiff.Macros, words: RecipePageWords, actions: String) -> String {
+        let items = change.proposed?.markdownLines ?? []
+        let facts = Facts(items: items, words: words)
+        let old = Facts(items: change.base?.markdownLines ?? [], words: words)
+        let source = (["## \(words.nutrition)"] + items.map { "- \($0)" }).joined(separator: "\n")
+        guard change.isChanged else {
+            if facts.hasNumbers || facts.hasOnlyServings { return html(facts, words: words, nutrition: source) }
+            guard !items.isEmpty else { return "" }
+            return "<h2>\(words.nutrition)</h2>\n<ul>\n" + items.map { "<li>\(MarkdownToHTML.escapeHTML($0))</li>" }.joined(separator: "\n") + "\n</ul>"
+        }
+        return html(facts, words: words, nutrition: source, previous: old, changeID: change.id, actions: actions)
+    }
+
+    private static func html(
+        _ facts: Facts, words: RecipePageWords, nutrition: String,
+        previous: Facts? = nil, changeID: UUID? = nil, actions: String = ""
+    ) -> String {
+        func value(_ old: Int?, _ new: Int?, unit: String = "") -> String {
+            let current = new.map { "\($0)\(unit)" } ?? ""
+            guard previous != nil, old != new else { return current }
+            return (old.map { "<del>\($0)\(unit)</del>" } ?? "")
+                + (new.map { "<ins>\($0)\(unit)</ins>" } ?? "")
+        }
+        let prior = previous ?? facts
+        let hadShares = prior.macros.contains { $0.percent > 0 }
         let hasShares = facts.macros.contains { $0.percent > 0 }
         var start = 0.0
         var slices = ""
         var rows = ""
-        for macro in facts.macros {
+        var oldStart = 0.0
+        let sharesChanged = prior.macros.map(\.share) != facts.macros.map(\.share)
+        for (old, macro) in zip(prior.macros, facts.macros) {
             let name = macro.category.rawValue
+            if sharesChanged, old.share > 0 {
+                slices += "<circle class=\"macro-previous\" data-macro=\"\(name)\" cx=\"21\" cy=\"21\" r=\"20\" pathLength=\"100\""
+                    + " stroke=\"\(macro.category.htmlAccentHex)\" style=\"--start: \(rounded(oldStart)); --share: \(rounded(old.share))\"/>"
+                oldStart += old.share
+            }
             if macro.share > 0 {
                 slices += "<circle class=\"macro-slice\" data-macro=\"\(name)\" cx=\"21\" cy=\"21\" r=\"17\" pathLength=\"100\""
                     + " stroke=\"\(macro.category.htmlAccentHex)\" style=\"--start: \(rounded(start)); --share: \(rounded(macro.share))\"/>"
                 start += macro.share
             }
-            if let grams = macro.grams {
+            if let grams = macro.grams ?? old.grams {
                 let share = hasShares ? ", \(macro.percent)%" : ""
-                rows += "<div class=\"macro-row\" title=\"\(macro.label): \(grams) g\(share)\">"
+                let amount = value(old.grams, macro.grams, unit: " g")
+                let percent = value(hadShares && old.grams != nil ? old.percent : nil, hasShares && macro.grams != nil ? macro.percent : nil, unit: "%")
+                rows += "<div class=\"macro-row\" data-macro=\"\(name)\" title=\"\(macro.label): \(grams) g\(share)\">"
                     + "<i style=\"background: \(macro.category.htmlAccentHex)\"></i><span>\(macro.label)</span>"
-                    + "<b class=\"macro-value\" data-macro=\"\(name)\">\(grams) g</b>"
-                    + (hasShares ? "<span class=\"macro-value\" data-macro=\"\(name)-share\">\(macro.percent)%</span>" : "") + "</div>"
+                    + "<b class=\"macro-value\" data-macro=\"\(name)\">\(amount)</b>"
+                    + (percent.isEmpty ? "" : "<span class=\"macro-value\" data-macro=\"\(name)-share\">\(percent)</span>") + "</div>"
             }
         }
 
-        let calories = facts.calories.map {
-            "<div class=\"macro-energy\"><b class=\"macro-value\" data-macro=\"calories\">\($0)</b><span>kcal</span></div>"
-        } ?? ""
+        let energy = value(prior.calories, facts.calories)
+        let calories = energy.isEmpty ? "" : "<div class=\"macro-energy\"><b class=\"macro-value\" data-macro=\"calories\">\(energy)</b><span>kcal</span></div>"
+        let servings = prior.servings == facts.servings ? "" : "<div class=\"macro-note\">\(words.servings) \(value(prior.servings, facts.servings))</div>"
         let others = facts.others.map { "<div class=\"macro-note\">\(MarkdownToHTML.escapeHTML($0))</div>" }.joined()
         let source = MarkdownToHTML.escapeHTML(nutrition).replacingOccurrences(of: "\n", with: "&#10;")
 
         // the servings menu shows the count, so a section with nothing else is only kept for saving
-        let isHidden = facts.hasOnlyServings ? " hidden" : ""
-        let figure = "<figure class=\"macro-chart\"\(isHidden) data-nutrition=\"\(source)\" contenteditable=\"false\" aria-label=\"\(words.nutrition)\">"
-        guard !facts.hasOnlyServings else { return figure + "</figure>" }
+        let change = changeID.map { " data-diff=\"block\" data-change-id=\"\($0.uuidString)\"" } ?? ""
+        let isHidden = previous == nil && facts.hasOnlyServings ? " hidden" : ""
+        let figure = "<figure class=\"macro-chart\"\(isHidden)\(change) data-nutrition=\"\(source)\" contenteditable=\"false\" aria-label=\"\(words.nutrition)\">"
+        guard isHidden.isEmpty else { return figure + "</figure>" }
 
+        guard facts.hasNumbers || prior.hasNumbers else { return figure + servings + others + actions + "</figure>" }
         return figure + "<div class=\"macro-ring\"><svg viewBox=\"0 0 42 42\" aria-hidden=\"true\">"
             + "<circle class=\"macro-track\" cx=\"21\" cy=\"21\" r=\"17\"/>\(slices)</svg>\(calories)</div>"
-            + "<div class=\"macro-note macro-estimate\">\(words.estimated)</div>\(rows)<div class=\"macro-note\">\(words.perServing)</div>\(others)</figure>"
+            + "<div class=\"macro-note macro-estimate\">\(words.estimated)</div>\(rows)<div class=\"macro-note\">\(words.perServing)</div>\(servings)\(others)\(actions)</figure>"
     }
 
     private static func rounded(_ value: Double) -> String {
@@ -194,7 +229,20 @@ enum RecipeMarkdownMacroChart {
         .macro-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
         .macro-ring circle { fill: none; stroke-width: 5.5; }
         .macro-track { stroke: rgba(29, 29, 31, .08); }
-        .macro-slice {
+        .macro-ring .macro-previous { stroke-width: 1; opacity: .7; }
+        .macro-chart[data-change-id] { padding-right: 0; }
+        .macro-chart .diff-actions { position: static; justify-content: center; margin-top: 4px; }
+        .macro-chart .macro-value :is(del, ins) { display: block; text-align: right; }
+        .macro-energy:has(del, ins) b { font-size: .88rem; }
+        .macro-energy { pointer-events: none; }
+        .macro-slice, .macro-previous, .macro-row, .macro-row i {
+            transition: opacity .2s ease-in-out, filter .2s ease-in-out, scale .2s ease-in-out;
+            transform-origin: center;
+        }
+        .macro-chart .is-dimmed { opacity: .55; filter: saturate(.25); }
+        .macro-ring .is-dimmed, .macro-row.is-dimmed i { scale: .94; }
+        .macro-chart .is-focused { filter: brightness(1.06); }
+        .macro-slice, .macro-previous {
             stroke-dasharray: calc(max(0, min(var(--share) - .8, var(--sweep) - var(--start))) * 1px) 200px;
             stroke-dashoffset: calc(var(--start) * -1px);
         }
@@ -240,6 +288,7 @@ enum RecipeMarkdownMacroChart {
             animation: rich-chip-shimmer .3s ease-out var(--chip-delay, 0s) backwards;
         }
         @media (prefers-reduced-motion: reduce) {
+            .macro-chart * { transition: none !important; }
             .macro-chart:is(.is-entering, .is-updating), .macro-chart .macro-slice,
             .macro-value.is-updating, .macro-value.is-updating::after { animation: none !important; }
         }
