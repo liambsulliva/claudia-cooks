@@ -389,9 +389,9 @@ struct FrameworkDetailView: View {
         contextStore.recipeDidSettle(subject)
     }
 
-    //* changes when a recipe is opened, saved or finished, and when the macro button is clicked
+    //* changes when a recipe is opened, saved, finished or done with its review, and when the macro button is clicked
     private var nutritionKey: String {
-        "\(ingredientContextKey)|\(macroCalculationsEnabled)|\(session.generatingRecipeIDs.count)"
+        "\(ingredientContextKey)|\(macroCalculationsEnabled)|\(session.generatingRecipeIDs.count)|\(viewModel.hasPendingRecipeEdit)"
     }
 
     private func fillMissingNutrition() async {
