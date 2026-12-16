@@ -19,6 +19,7 @@ struct RecipePageWords: Equatable, Sendable {
     let perServing: String
     let noIngredients: String
     let noSteps: String
+    let estimated: String
 
     fileprivate init(_ list: String) {
         let words = list.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -34,6 +35,7 @@ struct RecipePageWords: Equatable, Sendable {
         perServing = words[9]
         noIngredients = words[10]
         noSteps = words[11]
+        estimated = words[12]
     }
 
     fileprivate static let all: [RecipeGenerationLanguage: RecipePageWords] = Dictionary(
@@ -43,31 +45,31 @@ struct RecipePageWords: Equatable, Sendable {
     //! a page's headings are read back to tell its language, so no two languages may share both of the first two words
     private static func list(for language: RecipeGenerationLanguage) -> String {
         switch language {
-        case .english: "Ingredients|Steps|Tips|Nutrition|Servings|Calories|Protein|Carbs|Fat|Per serving|No ingredients generated yet.|No steps generated yet."
-        case .spanish: "Ingredientes|Pasos|Consejos|Información nutricional|Porciones|Calorías|Proteínas|Carbohidratos|Grasas|Por porción|Aún no hay ingredientes.|Aún no hay pasos."
-        case .french: "Ingrédients|Étapes|Conseils|Valeurs nutritionnelles|Portions|Calories|Protéines|Glucides|Lipides|Par portion|Pas encore d'ingrédients.|Pas encore d'étapes."
-        case .german: "Zutaten|Zubereitung|Tipps|Nährwerte|Portionen|Kalorien|Eiweiß|Kohlenhydrate|Fett|Pro Portion|Noch keine Zutaten.|Noch keine Schritte."
-        case .italian: "Ingredienti|Preparazione|Consigli|Valori nutrizionali|Porzioni|Calorie|Proteine|Carboidrati|Grassi|Per porzione|Ancora nessun ingrediente.|Ancora nessun passaggio."
-        case .portuguese: "Ingredientes|Modo de preparo|Dicas|Informação nutricional|Porções|Calorias|Proteínas|Carboidratos|Gorduras|Por porção|Ainda não há ingredientes.|Ainda não há passos."
-        case .japanese: "材料|作り方|コツ|栄養成分|人数|カロリー|たんぱく質|炭水化物|脂質|1人分|材料はまだありません。|手順はまだありません。"
-        case .korean: "재료|만드는 법|팁|영양 정보|인분|칼로리|단백질|탄수화물|지방|1인분 기준|아직 재료가 없습니다.|아직 조리 순서가 없습니다."
-        case .simplifiedChinese: "食材|步骤|小贴士|营养成分|份数|热量|蛋白质|碳水|脂肪|每份|还没有食材。|还没有步骤。"
-        case .dutch: "Ingrediënten|Bereiding|Tips|Voedingswaarde|Porties|Calorieën|Eiwit|Koolhydraten|Vet|Per portie|Nog geen ingrediënten.|Nog geen stappen."
-        case .traditionalChinese: "食材|步驟|小貼士|營養成分|份量|熱量|蛋白質|碳水|脂肪|每份|還沒有食材。|還沒有步驟。"
-        case .polish: "Składniki|Przygotowanie|Wskazówki|Wartości odżywcze|Porcje|Kalorie|Białko|Węglowodany|Tłuszcz|Na porcję|Nie ma jeszcze składników.|Nie ma jeszcze kroków."
-        case .swedish: "Ingredienser|Gör så här|Råd|Näringsvärde|Portioner|Kalorier|Protein|Kolhydrater|Fett|Per portion|Inga ingredienser än.|Inga steg än."
-        case .danish: "Ingredienser|Fremgangsmåde|Tips|Næringsindhold|Portioner|Kalorier|Protein|Kulhydrater|Fedt|Pr. portion|Ingen ingredienser endnu.|Ingen trin endnu."
-        case .norwegian: "Ingredienser|Fremgangsmåte|Tips|Næringsinnhold|Porsjoner|Kalorier|Protein|Karbohydrater|Fett|Per porsjon|Ingen ingredienser ennå.|Ingen trinn ennå."
-        case .finnish: "Ainekset|Ohjeet|Vinkit|Ravintoarvot|Annokset|Kalorit|Proteiini|Hiilihydraatit|Rasva|Annosta kohti|Ei vielä aineksia.|Ei vielä vaiheita."
-        case .czech: "Ingredience|Postup|Tipy|Nutriční hodnoty|Porce|Kalorie|Bílkoviny|Sacharidy|Tuky|Na porci|Zatím žádné ingredience.|Zatím žádné kroky."
-        case .romanian: "Ingrediente|Mod de preparare|Sfaturi|Valori nutriționale|Porții|Calorii|Proteine|Carbohidrați|Grăsimi|Per porție|Încă nu sunt ingrediente.|Încă nu sunt pași."
-        case .turkish: "Malzemeler|Yapılışı|Püf noktaları|Besin değerleri|Porsiyon|Kalori|Protein|Karbonhidrat|Yağ|Porsiyon başına|Henüz malzeme yok.|Henüz adım yok."
-        case .russian: "Ингредиенты|Приготовление|Советы|Пищевая ценность|Порции|Калории|Белки|Углеводы|Жиры|На порцию|Ингредиентов пока нет.|Шагов пока нет."
-        case .ukrainian: "Інгредієнти|Приготування|Поради|Харчова цінність|Порції|Калорії|Білки|Вуглеводи|Жири|На порцію|Інгредієнтів поки немає.|Кроків поки немає."
-        case .indonesian: "Bahan|Langkah|Kiat|Informasi gizi|Porsi|Kalori|Protein|Karbohidrat|Lemak|Per porsi|Belum ada bahan.|Belum ada langkah."
-        case .vietnamese: "Nguyên liệu|Cách làm|Mẹo|Giá trị dinh dưỡng|Khẩu phần|Calo|Chất đạm|Tinh bột|Chất béo|Mỗi khẩu phần|Chưa có nguyên liệu.|Chưa có bước nào."
-        case .thai: "ส่วนผสม|วิธีทำ|เคล็ดลับ|ข้อมูลโภชนาการ|ที่เสิร์ฟ|แคลอรี|โปรตีน|คาร์โบไฮเดรต|ไขมัน|ต่อหนึ่งที่|ยังไม่มีส่วนผสม|ยังไม่มีขั้นตอน"
-        case .hindi: "सामग्री|विधि|सुझाव|पोषण|सर्विंग|कैलोरी|प्रोटीन|कार्ब्स|वसा|प्रति सर्विंग|अभी कोई सामग्री नहीं है।|अभी कोई चरण नहीं है।"
+        case .english: "Ingredients|Steps|Tips|Nutrition|Servings|Calories|Protein|Carbs|Fat|Per serving|No ingredients generated yet.|No steps generated yet.|Estimated"
+        case .spanish: "Ingredientes|Pasos|Consejos|Información nutricional|Porciones|Calorías|Proteínas|Carbohidratos|Grasas|Por porción|Aún no hay ingredientes.|Aún no hay pasos.|Estimado"
+        case .french: "Ingrédients|Étapes|Conseils|Valeurs nutritionnelles|Portions|Calories|Protéines|Glucides|Lipides|Par portion|Pas encore d'ingrédients.|Pas encore d'étapes.|Estimation"
+        case .german: "Zutaten|Zubereitung|Tipps|Nährwerte|Portionen|Kalorien|Eiweiß|Kohlenhydrate|Fett|Pro Portion|Noch keine Zutaten.|Noch keine Schritte.|Geschätzt"
+        case .italian: "Ingredienti|Preparazione|Consigli|Valori nutrizionali|Porzioni|Calorie|Proteine|Carboidrati|Grassi|Per porzione|Ancora nessun ingrediente.|Ancora nessun passaggio.|Stima"
+        case .portuguese: "Ingredientes|Modo de preparo|Dicas|Informação nutricional|Porções|Calorias|Proteínas|Carboidratos|Gorduras|Por porção|Ainda não há ingredientes.|Ainda não há passos.|Estimativa"
+        case .japanese: "材料|作り方|コツ|栄養成分|人数|カロリー|たんぱく質|炭水化物|脂質|1人分|材料はまだありません。|手順はまだありません。|推定値"
+        case .korean: "재료|만드는 법|팁|영양 정보|인분|칼로리|단백질|탄수화물|지방|1인분 기준|아직 재료가 없습니다.|아직 조리 순서가 없습니다.|추정치"
+        case .simplifiedChinese: "食材|步骤|小贴士|营养成分|份数|热量|蛋白质|碳水|脂肪|每份|还没有食材。|还没有步骤。|估算值"
+        case .dutch: "Ingrediënten|Bereiding|Tips|Voedingswaarde|Porties|Calorieën|Eiwit|Koolhydraten|Vet|Per portie|Nog geen ingrediënten.|Nog geen stappen.|Geschat"
+        case .traditionalChinese: "食材|步驟|小貼士|營養成分|份量|熱量|蛋白質|碳水|脂肪|每份|還沒有食材。|還沒有步驟。|估算值"
+        case .polish: "Składniki|Przygotowanie|Wskazówki|Wartości odżywcze|Porcje|Kalorie|Białko|Węglowodany|Tłuszcz|Na porcję|Nie ma jeszcze składników.|Nie ma jeszcze kroków.|Szacunkowo"
+        case .swedish: "Ingredienser|Gör så här|Råd|Näringsvärde|Portioner|Kalorier|Protein|Kolhydrater|Fett|Per portion|Inga ingredienser än.|Inga steg än.|Uppskattat"
+        case .danish: "Ingredienser|Fremgangsmåde|Tips|Næringsindhold|Portioner|Kalorier|Protein|Kulhydrater|Fedt|Pr. portion|Ingen ingredienser endnu.|Ingen trin endnu.|Anslået"
+        case .norwegian: "Ingredienser|Fremgangsmåte|Tips|Næringsinnhold|Porsjoner|Kalorier|Protein|Karbohydrater|Fett|Per porsjon|Ingen ingredienser ennå.|Ingen trinn ennå.|Anslått"
+        case .finnish: "Ainekset|Ohjeet|Vinkit|Ravintoarvot|Annokset|Kalorit|Proteiini|Hiilihydraatit|Rasva|Annosta kohti|Ei vielä aineksia.|Ei vielä vaiheita.|Arvio"
+        case .czech: "Ingredience|Postup|Tipy|Nutriční hodnoty|Porce|Kalorie|Bílkoviny|Sacharidy|Tuky|Na porci|Zatím žádné ingredience.|Zatím žádné kroky.|Odhad"
+        case .romanian: "Ingrediente|Mod de preparare|Sfaturi|Valori nutriționale|Porții|Calorii|Proteine|Carbohidrați|Grăsimi|Per porție|Încă nu sunt ingrediente.|Încă nu sunt pași.|Estimare"
+        case .turkish: "Malzemeler|Yapılışı|Püf noktaları|Besin değerleri|Porsiyon|Kalori|Protein|Karbonhidrat|Yağ|Porsiyon başına|Henüz malzeme yok.|Henüz adım yok.|Tahmini"
+        case .russian: "Ингредиенты|Приготовление|Советы|Пищевая ценность|Порции|Калории|Белки|Углеводы|Жиры|На порцию|Ингредиентов пока нет.|Шагов пока нет.|Приблизительно"
+        case .ukrainian: "Інгредієнти|Приготування|Поради|Харчова цінність|Порції|Калорії|Білки|Вуглеводи|Жири|На порцію|Інгредієнтів поки немає.|Кроків поки немає.|Приблизно"
+        case .indonesian: "Bahan|Langkah|Kiat|Informasi gizi|Porsi|Kalori|Protein|Karbohidrat|Lemak|Per porsi|Belum ada bahan.|Belum ada langkah.|Perkiraan"
+        case .vietnamese: "Nguyên liệu|Cách làm|Mẹo|Giá trị dinh dưỡng|Khẩu phần|Calo|Chất đạm|Tinh bột|Chất béo|Mỗi khẩu phần|Chưa có nguyên liệu.|Chưa có bước nào.|Ước tính"
+        case .thai: "ส่วนผสม|วิธีทำ|เคล็ดลับ|ข้อมูลโภชนาการ|ที่เสิร์ฟ|แคลอรี|โปรตีน|คาร์โบไฮเดรต|ไขมัน|ต่อหนึ่งที่|ยังไม่มีส่วนผสม|ยังไม่มีขั้นตอน|ค่าประมาณ"
+        case .hindi: "सामग्री|विधि|सुझाव|पोषण|सर्विंग|कैलोरी|प्रोटीन|कार्ब्स|वसा|प्रति सर्विंग|अभी कोई सामग्री नहीं है।|अभी कोई चरण नहीं है।|अनुमानित"
         }
     }
 

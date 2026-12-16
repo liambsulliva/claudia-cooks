@@ -50,7 +50,7 @@ precondition(!html.contains("<h2>Nutrition") && !html.contains("<li>Calories") &
 precondition(html.range(of: "<figure class=\"macro-chart\"")!.lowerBound < html.range(of: "<h2>Ingredients")!.lowerBound)
 precondition(html.contains("data-nutrition=\"\(nutrition.replacingOccurrences(of: "\n", with: "&#10;"))\""), html)
 // 152, 168 and 198 kcal of 518
-for part in [">520</b>", ">38 g</b>", ">42 g</b>", ">22 g</b>", ">29%<", ">33%<", ">38%<", ">Per serving<"] { precondition(html.contains(part), part) }
+for part in [">520</b>", ">38 g</b>", ">42 g</b>", ">22 g</b>", ">29%<", ">33%<", ">38%<", ">Per serving<", ">Estimated<"] { precondition(html.contains(part), part) }
 for (category, share) in [(IngredientCategory.protein, 29.344), (.carbs, 32.432), (.fats, 38.224)] {
     precondition(html.contains("stroke=\"\(category.htmlAccentHex)\"") && html.contains("--share: \(share)\""), html)
 }

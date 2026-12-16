@@ -12,7 +12,7 @@ func list(_ words: RecipePageWords) -> [String] { Mirror(reflecting: words).chil
 
 for language in RecipeGenerationLanguage.allCases {
     let words = language.pageWords
-    Check.that(list(words).count == 12 && !list(words).contains(""), "\(language) misses a word")
+    Check.that(list(words).count == 13 && !list(words).contains(""), "\(language) misses a word")
     for (heading, field) in [(words.ingredients, RecipeField.ingredients), (words.steps, .steps), (words.tips, .tips), (words.nutrition, .nutrition)] {
         Check.equal(RecipeFieldLabel.section(named: heading), field, "\(language) \(heading)")
     }
@@ -32,7 +32,7 @@ for language in RecipeGenerationLanguage.allCases {
         Check.equal(body.contains("macro-chart"), macros != nil, "\(language) chart")
         Check.that(!body.contains("<h2>\(MarkdownToHTML.escapeHTML(words.nutrition))"), "\(language) keeps the nutrition list")
         if macros?.hasNutrition == true {
-            for word in [words.protein, words.carbs, words.fat, words.perServing] { Check.that(body.contains(">\(word)<"), "\(language) chart misses \(word)") }
+            for word in [words.protein, words.carbs, words.fat, words.perServing, words.estimated] { Check.that(body.contains(">\(word)<"), "\(language) chart misses \(word)") }
         }
     }
 

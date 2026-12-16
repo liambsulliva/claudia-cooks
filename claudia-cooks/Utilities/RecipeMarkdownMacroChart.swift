@@ -13,16 +13,12 @@ enum RecipeMarkdownMacroChart {
     //* swaps the Nutrition section for the chart above the Ingredients heading, when both are there and it has numbers
     static func replacingNutrition(in markdown: String) -> String {
         var lines = markdown.components(separatedBy: .newlines)
-        guard let start = lines.lastIndex(where: { section($0) == .nutrition }),
-              lines.contains(where: { section($0) == .ingredients }) else {
+        guard let nutrition = nutritionSection(in: lines), lines.contains(where: { section($0) == .ingredients }) else {
             return markdown
         }
 
-        var end = start + 1
-        while end < lines.count, isBlank(lines[end]) || item(lines[end]) != nil { end += 1 }
-        while isBlank(lines[end - 1]) { end -= 1 }
-
-        let words = RecipePageWords.language(ofHeadings: lines.compactMap { heading($0) }).pageWords
+        let start = nutrition.lowerBound, end = nutrition.upperBound
+        let words = words(of: lines)
         let facts = Facts(items: lines[start..<end].compactMap { item($0) }, words: words)
         guard facts.hasNumbers || facts.hasOnlyServings else { return markdown }
 
@@ -32,6 +28,19 @@ enum RecipeMarkdownMacroChart {
         let ingredients = lines.firstIndex { section($0) == .ingredients }!
         lines.insert(contentsOf: [chart, ""], at: ingredients)
         return lines.joined(separator: "\n")
+    }
+
+    //* the last Nutrition heading with the items under it
+    static func nutritionSection(in lines: [String]) -> Range<Int>? {
+        guard let start = lines.lastIndex(where: { section($0) == .nutrition }) else { return nil }
+        var end = start + 1
+        while end < lines.count, isBlank(lines[end]) || item(lines[end]) != nil { end += 1 }
+        while isBlank(lines[end - 1]) { end -= 1 }
+        return start..<end
+    }
+
+    static func words(of lines: [String]) -> RecipePageWords {
+        RecipePageWords.language(ofHeadings: lines.compactMap { heading($0) }).pageWords
     }
 
     private static func isBlank(_ line: String) -> Bool {
@@ -154,7 +163,7 @@ enum RecipeMarkdownMacroChart {
 
         return figure + "<div class=\"macro-ring\"><svg viewBox=\"0 0 42 42\" aria-hidden=\"true\">"
             + "<circle class=\"macro-track\" cx=\"21\" cy=\"21\" r=\"17\"/>\(slices)</svg>\(calories)</div>"
-            + "\(rows)<div class=\"macro-note\">\(words.perServing)</div>\(others)</figure>"
+            + "<div class=\"macro-note macro-estimate\">\(words.estimated)</div>\(rows)<div class=\"macro-note\">\(words.perServing)</div>\(others)</figure>"
     }
 
     private static func rounded(_ value: Double) -> String {
@@ -206,6 +215,7 @@ enum RecipeMarkdownMacroChart {
         .macro-row b { font-weight: 600; }
         .macro-row span.macro-value { min-width: 2.4em; color: #636366; text-align: right; }
         .macro-note { margin-top: 2px; text-align: center; }
+        .macro-estimate { margin: 0 0 4px; }
         .macro-value { position: relative; }
         @container paper (max-width: 18rem) {
             .macro-chart { float: none; margin-inline: auto; }
