@@ -121,6 +121,14 @@ struct RecipeLineReader {
     //* a line with any list mark, quote mark or heading mark taken off its front
     static func unmarked(_ raw: String) -> String { dressed(raw, inSteps: false, keepsStepWord: true).text }
 
+    //* the text of a line with the number it has in a list taken off its front, where "1.5 cups" keeps its amount
+    static func unnumbered(_ text: String, inSteps: Bool) -> String {
+        var rest = number.replacing(in: text, with: "")
+        if inSteps, rest == text { rest = spacedNumber.replacing(in: stepWord.replacing(in: text, with: ""), with: "") }
+        rest = rest.trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty || rest.hasPrefix("|") ? text : rest
+    }
+
     //* whether a heading names an optional section, such as storage or equipment
     static func namesExtra(_ heading: String) -> Bool { extraNames.matches(heading) }
 
@@ -133,6 +141,14 @@ struct RecipeLineReader {
             let name = openSize.replacing(in: parsed.name, with: "").trimmingCharacters(in: .whitespaces)
             if name.isEmpty || RecipeUnit.mayBecome(name) { return true }
         }
+        // "2 κουταλιές της" is a spoon whose name goes on, and "1 до" a range
+        let start = RecipeAmount.afterLead(item[...])
+        if let amount = RecipeAmount.leading(start) {
+            let rest = start[amount.numberEnd...].trimmingCharacters(in: .whitespaces)
+            if RecipeUnit.mayBecome(rest) || amount.high == nil && RecipeAmount.mayOpenRange(rest) { return true }
+        } else if RecipeAmount.mayOpenAmount(item) {
+            return true
+        }
         // a unit in a column of its own is still part of the amount
         if let groups = countCell.groups(in: item), RecipeUnit.mayBecome(groups[1] ?? "") { return true }
         // an amount waits for its name, and so does the half of one in "1/" or "1 1"
@@ -142,7 +158,7 @@ struct RecipeLineReader {
     }
 
     private static let openSize = ModelPattern(#"^(?:\([^)]*\)?|[x×](?:\s*\d[\d.,/]*\s*\p{L}*)?(?=\s|$))"#)
-    private static let countCell = ModelPattern(#"^[\d\s.,/½¼¾⅓⅔⅛]+[|｜]\s*(\p{L}+)$"#)
+    private static let countCell = ModelPattern(#"^[\d\s.,/½¼¾⅓⅔⅛]+[|｜]\s*(\p{L}[\p{L}\p{M}. ]*)$"#)
     private static let openNumber = ModelPattern(#"([\d½¼¾⅓⅔⅛])\s*[/⁄.,–-]$"#)
     private static let numberMarks = ModelPattern(#"^[\d½¼¾⅓⅔⅛][\d½¼¾⅓⅔⅛\s.,/⁄–-]*$"#)
     private static let loneMark = ModelPattern(#"^[>#*_(\[`+•-]*\s*\d{0,2}[.)\]*_`]*$"#)

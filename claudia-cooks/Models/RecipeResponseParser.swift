@@ -65,9 +65,14 @@ enum RecipeResponseParser {
         let calls = RecipeLineFormatParser.parseEditLines(cleaned)
         if let rewritten = RecipeLineFormatParser.parse(cleaned, isComplete: true).recipe,
            rewritten.hasMinimumRecipeContent || calls.isEmpty && !(rewritten.ingredients.isEmpty && rewritten.steps.isEmpty) {
-            return difference(from: recipe, to: rewritten)
+            return difference(from: recipe, to: rewritten) + settings(in: cleaned)
         }
         return calls
+    }
+
+    //* the serving count or unit system a reply asks for beside a whole recipe, for the lines that recipe leaves as they were
+    private static func settings(in text: String) -> [RecipeEditToolCall] {
+        text.components(separatedBy: "\n").compactMap { RecipeEditSetting.call(in: RecipeLineReader.unmarked($0), isMarked: true) }
     }
 
     //* the changes in a reply that writes the whole recipe again and then edits that recipe
@@ -78,8 +83,8 @@ enum RecipeResponseParser {
             guard let rewritten = Self.recipe(from: head), rewritten.hasMinimumRecipeContent else { continue }
             let later = RecipeLineFormatParser.parseEditLines(lines[start...].joined(separator: "\n"))
             let page = RecipeEditToolCallApplier.apply(difference(from: recipe, to: rewritten), to: recipe).recipe
-            let result = RecipeEditToolCallApplier.apply(later, to: page).recipe
-            return difference(from: recipe, to: result, isFinal: true)
+            let result = RecipeEditToolCallApplier.apply(later.filter { !RecipeEditSetting.names.contains($0.name) }, to: page).recipe
+            return difference(from: recipe, to: result, isFinal: true) + settings(in: text)
         }
         return nil
     }
@@ -105,7 +110,7 @@ enum RecipeResponseParser {
         let holdsRest = rewritten.hasMinimumRecipeContent && hasTail && (recipe.tips.isEmpty || !rewritten.tips.isEmpty)
             && (recipe.macros?.hasNutrition != true || rewritten.macros?.hasNutrition == true)
         calls += sectionDifference(from: recipe, to: rewritten, isWhole: isFinal || holdsRest)
-        if let macros = rewritten.macros, macros.hasNutrition, macros != recipe.macros {
+        if let macros = rewritten.macros, macros.hasAnyContent, macros != recipe.macros {
             calls.append(RecipeEditToolCall(name: "set_macros", arguments: RecipeEditToolArguments(macros: macros)))
         }
         return calls

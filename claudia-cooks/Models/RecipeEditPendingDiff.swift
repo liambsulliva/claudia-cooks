@@ -20,6 +20,8 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         var proposed: String?
         var baseEntry: GeneratedIngredient?
         var proposedEntry: GeneratedIngredient?
+        //* whether the new amount stands for the new serving count
+        var isScaled = false
 
         var isChanged: Bool {
             base != proposed
@@ -188,7 +190,16 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
             return true
         }
         if macros.id == changeID, macros.isChanged {
+            // amounts scaled for a serving count go with that count, or the recipe would say it serves 8 with amounts for 4
+            if changesServings {
+                for line in ingredients where line.isScaled { _ = Self.resolve(line.id, in: &ingredients, accepting: accepting) }
+            }
             if accepting { macros.base = macros.proposed } else { macros.proposed = macros.base }
+            return true
+        }
+        if let line = ingredients.first(where: { $0.id == changeID && $0.isChanged }), line.isScaled, changesServings {
+            _ = Self.resolve(changeID, in: &ingredients, accepting: accepting)
+            settleServings(accepting: accepting)
             return true
         }
 
@@ -196,6 +207,20 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
             || Self.resolve(changeID, in: &steps, accepting: accepting)
             || Self.resolve(changeID, in: &tips, accepting: accepting)
             || Self.resolve(changeID, in: &extras, accepting: accepting)
+    }
+
+    private var changesServings: Bool { macros.base?.servings != macros.proposed?.servings }
+
+    //* the first scaled amount accepted brings the serving count along, and the count goes back once every scaled amount is rejected
+    private mutating func settleServings(accepting: Bool) {
+        if accepting {
+            var base = macros.base ?? RecipeMacros()
+            base.servings = macros.proposed?.servings
+            macros.base = base
+        } else if !ingredients.contains(where: { $0.isScaled && $0.isChanged }) {
+            macros.proposed?.servings = macros.base?.servings
+            if macros.proposed?.hasAnyContent == false { macros.proposed = macros.base }
+        }
     }
 
     private static func resolve(_ changeID: UUID, in lines: inout [Line], accepting: Bool) -> Bool {
@@ -250,6 +275,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
             let index = live[target]
             lines[index].proposed = after
             lines[index].proposedEntry = after == lines[index].base ? lines[index].baseEntry : entry
+            lines[index].isScaled = change.isScaled || lines[index].isScaled && after != nil
         }
 
         var result = additions[0] ?? []

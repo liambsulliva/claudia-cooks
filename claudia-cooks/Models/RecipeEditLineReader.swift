@@ -71,6 +71,7 @@ enum RecipeEditLineReader {
     //* whether a line can only be an edit, with a verb, a part and a mark, so a step such as "Add ingredients 1 to 3" is none
     static func isMarked(_ raw: String) -> Bool {
         let line = ModelText.withoutEmphasis(RecipeLineReader.unmarked(raw))
+        if RecipeEditSetting.call(in: line, isMarked: true) != nil { return true }
         guard let groups = marked.groups(in: line), let verb = groups[1].flatMap(Verb.init(word:)),
               let target = (groups[2] ?? groups[3]).flatMap(Target.init(word:)) else {
             return false
@@ -82,6 +83,8 @@ enum RecipeEditLineReader {
     static func calls(in raw: String) -> [RecipeEditToolCall] {
         var line = RecipeLineReader.unmarked(raw)
         if line.hasPrefix("*") || line.hasPrefix("_") || line.hasPrefix("`") { line = ModelText.withoutEmphasis(line) }
+
+        if let setting = RecipeEditSetting.call(in: line) { return [setting] }
 
         var verb: Verb?
         var rest = line
@@ -185,6 +188,7 @@ enum RecipeEditLineReader {
             guard index != nil || !name.isEmpty else { return [] }
             return [RecipeEditToolCall(name: "remove_section", arguments: RecipeEditToolArguments(index: index, title: name.isEmpty ? nil : name))]
         }
+        if heading == nil, case let item = RecipeLineReader.unnumbered(text, inSteps: false), !RecipeSection(line: item).heading.isEmpty { text = item }
         if let body = RecipeLayers.body(of: text) { return body.isEmpty ? [] : [setLayers(body)] }
         // a new line after an arrow repeats the heading of the old one
         if let new = arrow.groups(in: text)?[1], case let head = RecipeSection(line: new).heading, !head.isEmpty,
@@ -224,7 +228,7 @@ enum RecipeEditLineReader {
     }
 
     private static func call(_ verb: Verb, _ target: Target, index: Int?, payload: String) -> RecipeEditToolCall? {
-        let text = verb == .replace ? arrow.groups(in: payload)?[1] ?? payload : payload
+        let text = RecipeLineReader.unnumbered(verb == .replace ? arrow.groups(in: payload)?[1] ?? payload : payload, inSteps: target != .ingredient)
         guard !text.isEmpty else { return nil }
         let ingredient = target == .ingredient ? RecipeLineFormatParser.parseIngredientColumns(text) : nil
         return RecipeEditToolCall(
