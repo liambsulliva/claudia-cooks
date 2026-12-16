@@ -1,0 +1,31 @@
+T: Garlic Nutmeg Potato Gratin
+S: A rich, creamy potato bake with a hint of spice and melted cheese.
+I:
+1. 2 lbs | Yukon Gold potatoes | sliced 1/8 in
+2. 3 cloves | garlic | minced
+3. 1 cup | Swiss cheese | shredded
+4. 1/2 cup | Parmesan | grated
+5. 2 tbsp | olive oil
+6. 1/2 cup | water
+P:
+1. Preheat oven to 375F on the middle rack.
+2. Toss sliced potatoes with garlic, olive oil, and salt/pepper in a 9x13 inch casserole dish.
+3. Add water to the dish until liquid reaches almost to the top layer of potatoes.
+4. Cover with foil and bake for 40 minutes until potatoes are tender when pierced with a knife.
+5. Uncover, top with Swiss and Parmesan, and bake for 15 to 20 minutes until bubbly and browned.
+6. Let rest 10 to 15 minutes before serving.
+K:
+1. Ensure potatoes are sliced thin to ensure even cooking.
+N: 6 servings
+X: Storage: Chill in airtight container
+
+set T: Garlic Nutmeg Potato Gratin
+set S: A rich, creamy potato bake with a hint of spice and melted cheese.
+replace I2: 3 cloves | garlic | minced
+add I3: 1/2 tsp | nutmeg
+replace P2: Toss sliced potatoes with garlic, nutmeg, olive oil, and salt/pepper in a 9x13 inch casserole dish.
+add P3: Add water to the dish until liquid reaches almost to the top layer of potatoes.
+remove P3
+replace K1: Ensure potatoes are sliced thin to ensure even cooking.
+add K2: Leftovers can be reheated in the oven to maintain texture.
+N: 6 servings, 345 kcal, 5 P,

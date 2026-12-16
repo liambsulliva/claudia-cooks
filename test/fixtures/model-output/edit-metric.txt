@@ -1,0 +1,8 @@
+replace I1: 1.4 kg | beef short ribs, bone-in
+replace I2: 30 g | salt
+replace I3: 6 g | black pepper
+replace I4: 30 ml | vegetable oil
+replace I5: 240 ml | dry red wine
+replace I6: 480 ml | beef broth
+replace I7: 15 ml | vinegar
+N: 6 servings, 885 kcal, 42 P, 28 C, 52 F
