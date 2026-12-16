@@ -27,6 +27,8 @@ private struct ChipModalHost: ViewModifier {
     @Environment(\.ingredientContextRecipeID) private var recipeID
     @State private var inspector = ChipInspector()
     @State private var launch: TimerLaunch?
+    //* the tag the modal was opened from, or nil for a chip on the paper
+    @State private var opener: CGRect?
 
     func body(content: Content) -> some View {
         let openKey = inspector.inspected.map { ChipTimers.Key($0, recipeID: recipeID) }
@@ -35,13 +37,17 @@ private struct ChipModalHost: ViewModifier {
             .environment(inspector)
             .overlay {
                 if let chip = inspector.inspected {
-                    ChipModal(chip: chip, recipeID: recipeID, onClose: inspector.close) { launch = $0 }
-                        .transition(.opacity)
+                    let opener = reduceMotion ? nil : self.opener
+
+                    ChipModal(chip: chip, recipeID: recipeID, opener: opener, onClose: inspector.close) { launch = $0 }
+                        // the tag is gone at once, so the surface that takes its place can't fade in
+                        .transition(opener == nil ? .opacity : .asymmetric(insertion: .identity, removal: .opacity))
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: inspector.inspected != nil)
             .overlay {
-                HangingTimers(openKey: openKey, launch: launch, clearHeight: timerClearHeight) { key in
+                HangingTimers(openKey: openKey, launch: launch, clearHeight: timerClearHeight) { key, frame in
+                    opener = frame
                     inspector.inspect(key.chip)
                 }
                 // behind the open modal, the tags fade with the rest of the window
@@ -53,16 +59,33 @@ private struct ChipModalHost: ViewModifier {
             .onChange(of: recipeID) {
                 inspector.close()
             }
+            .onChange(of: inspector.inspected == nil) { _, isClosed in
+                if isClosed { opener = nil }
+            }
     }
 }
 
 private struct ChipModal: View {
     let chip: InspectedChip
     let recipeID: UUID?
+    let opener: CGRect?
     let onClose: () -> Void
     let onMoveClock: (TimerLaunch) -> Void
 
     @FocusState private var isFocused: Bool
+    @State private var isGrown: Bool
+
+    init(
+        chip: InspectedChip, recipeID: UUID?, opener: CGRect?, onClose: @escaping () -> Void,
+        onMoveClock: @escaping (TimerLaunch) -> Void
+    ) {
+        self.chip = chip
+        self.recipeID = recipeID
+        self.opener = opener
+        self.onClose = onClose
+        self.onMoveClock = onMoveClock
+        _isGrown = State(initialValue: opener == nil)
+    }
 
     var body: some View {
         ZStack {
@@ -75,11 +98,15 @@ private struct ChipModal: View {
                     .fill(.black.opacity(0.22))
             }
             .ignoresSafeArea()
+            .opacity(isGrown ? 1 : 0)
+            .animation(.easeOut(duration: 0.16), value: isGrown)
             .onTapGesture(perform: onClose)
             .accessibilityHidden(true)
 
-            ChipModalCard(chip: chip, recipeID: recipeID, onClose: onClose, onMoveClock: onMoveClock)
-                .padding(24)
+            ChipModalCard(
+                chip: chip, recipeID: recipeID, opener: isGrown ? nil : opener, onClose: onClose, onMoveClock: onMoveClock
+            )
+            .padding(24)
         }
         .focusable()
         .focused($isFocused)
@@ -90,6 +117,7 @@ private struct ChipModal: View {
         }
         .onExitCommand(perform: onClose)
         .onAppear {
+            isGrown = true
             DispatchQueue.main.async {
                 isFocused = true
             }
@@ -101,12 +129,14 @@ struct ChipModalCard: View {
     let chip: InspectedChip
     let recipeID: UUID?
     var timers = ChipTimers.shared
+    //* the frame the card's surface covers before it grows to its own size
+    var opener: CGRect?
     let onClose: () -> Void
     let onMoveClock: (TimerLaunch) -> Void
 
     var body: some View {
         let details = ChipDetails(chip: chip) { IngredientFactsLibrary.shared.facts(for: $0)?.gramsPerCup }
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let isGrown = opener == nil
 
         VStack(alignment: .leading, spacing: 16) {
             header(details)
@@ -133,11 +163,10 @@ struct ChipModalCard: View {
         }
         .padding(20)
         .frame(width: 320, alignment: .leading)
-        .background(Color.appRaised, in: shape)
-        .overlay {
-            shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
-        }
-        .shadow(color: .black.opacity(0.25), radius: 30, y: 14)
+        .modifier(GrowingContents(opener: opener))
+        .opacity(isGrown ? 1 : 0)
+        .animation(.easeOut(duration: 0.14).delay(0.04), value: isGrown)
+        .background { GrowingSurface(opener: opener) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(chip.text)
         .accessibilityAddTraits(.isModal)
@@ -175,6 +204,51 @@ struct ChipModalCard: View {
             }
             .buttonStyle(GhostButtonStyle())
             .accessibilityLabel("Close")
+        }
+    }
+}
+
+//* the contents come out of the opener with the surface, without being squashed into its shape
+private struct GrowingContents: ViewModifier {
+    let opener: CGRect?
+
+    func body(content: Content) -> some View {
+        let space = ChipModalHost.space
+
+        content
+            .visualEffect { [opener] contents, proxy in
+                let frame = proxy.frame(in: .named(space))
+                return contents
+                    .scaleEffect(opener == nil ? 1 : 0.6)
+                    .offset(
+                        x: opener.map { $0.midX - frame.midX } ?? 0,
+                        y: opener.map { $0.midY - frame.midY } ?? 0
+                    )
+            }
+            .animation(TimerSpring.size, value: opener == nil)
+    }
+}
+
+private struct GrowingSurface: View {
+    let opener: CGRect?
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+
+        GeometryReader { proxy in
+            let card = proxy.frame(in: .named(ChipModalHost.space))
+            let frame = opener ?? card
+
+            shape
+                .fill(Color.appRaised)
+                .overlay {
+                    shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
+                }
+                .shadow(color: .black.opacity(0.25), radius: 30, y: 14)
+                .frame(width: frame.width, height: frame.height)
+                .animation(TimerSpring.size, value: opener == nil)
+                .position(x: frame.midX - card.minX, y: frame.midY - card.minY)
+                .animation(TimerSpring.glide, value: opener == nil)
         }
     }
 }
