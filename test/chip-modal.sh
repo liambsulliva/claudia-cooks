@@ -178,38 +178,24 @@ await pause(0.4)
 check("the timers in order", staged.started.map(\.line), ["finished", "soon", "late", "paused"])
 staged.reset(timer("finished"))
 check("the timers after a reset", staged.started.map(\.line), ["soon", "late", "paused"])
+staged.start(timer("paused"), duration: 5)
+let seen = staged.started
+staged.pause(timer("paused"))
+check("the timers under the pointer", staged.started(keeping: seen).map(\.line), ["paused", "soon", "late"])
+staged.reset(timer("soon"))
+staged.start(timer("new"), duration: 90)
+check("a timer gone and one added", staged.started(keeping: seen).map(\.line), ["paused", "late", "new"])
+staged.reset(timer("new"))
+check("the timers once the pointer leaves", staged.started(keeping: []).map(\.line), ["late", "paused"])
 check("the key of a timer's own chip", ChipTimers.Key(timer("late").chip, recipeID: UUID()), timer("late"))
-
-// a tag drops out of the modal, swings up to its corner and comes to rest there
-let corner = CGPoint(x: 890, y: 8)
-var tag = HangingMotion(from: CGPoint(x: 400, y: 500), scale: 1.5, to: corner)
-var (lowest, highest, furthest, widest, mostSwing, leastSwing, seconds) = (0.0, 999.0, 0.0, 0.0, 0.0, 0.0, 0.0)
-while !tag.isSettled, seconds < 10 {
-    tag.advance(by: 1.0 / 60)
-    seconds += 1.0 / 60
-    (lowest, highest, furthest) = (max(lowest, tag.position.y), min(highest, tag.position.y), max(furthest, tag.position.x))
-    (mostSwing, leastSwing) = (max(mostSwing, tag.angle), min(leastSwing, tag.angle))
-    widest = max(widest, tag.stretch.width, tag.stretch.height)
-}
-print(String(format: "flight: %.1f s, dips %.0f, passes the corner by %.0f across and %.0f up, swings %.0f to %.0f degrees, stretch %.2f",
-    seconds, lowest - 500, furthest - corner.x, corner.y - highest, leastSwing * 180 / .pi, mostSwing * 180 / .pi, widest))
-precondition(tag.position == corner && tag.angle == 0 && tag.scale == 1 && seconds < 5, "the tag did not settle")
-precondition((30...200).contains(lowest - 500), "the tag did not dip")
-precondition((4...40).contains(furthest - corner.x), "the tag did not spring past its corner")
-precondition(mostSwing > 0.1 && leastSwing < -0.1, "the tag did not swing both ways")
-
-// a frame that hangs doesn't throw the tag off
-tag = HangingMotion(from: CGPoint(x: 400, y: 500), scale: 1.5, to: corner)
-tag.advance(by: 30)
-precondition(abs(tag.position.x) < 1000 && abs(tag.position.y) < 1000)
 
 // tags share a column while it fits above the paper, then pile up until the pointer opens the pile
 let column = TimerStackLayout(count: 2, clearHeight: 120, isOpen: false)
-precondition(!column.isPile && column.anchor(1, width: 1000) == CGPoint(x: 890, y: 52) && column.height == 82)
+precondition(!column.isPile && column.frame(1, width: 1000) == CGRect(x: 774, y: 52, width: 210, height: 38) && column.height == 82)
 let pile = TimerStackLayout(count: 5, clearHeight: 120, isOpen: false)
-precondition(pile.isPile && pile.height == 52 && pile.anchor(4, width: 1000).y == 22 && pile.isVisible(2) && !pile.isVisible(3))
+precondition(pile.isPile && pile.height == 52 && pile.frame(4, width: 1000).minY == 22 && pile.isVisible(2) && !pile.isVisible(3))
 let opened = TimerStackLayout(count: 5, clearHeight: 120, isOpen: true)
-precondition(!opened.isPile && opened.anchor(4, width: 1000).y == 184 && opened.isVisible(4))
+precondition(!opened.isPile && opened.frame(4, width: 1000).minY == 184 && opened.isVisible(4))
 precondition(!TimerStackLayout(count: 1, clearHeight: 0, isOpen: false).isPile)
 precondition(failures.isEmpty, "\n" + failures.joined(separator: "\n"))
 
@@ -222,3 +208,99 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Utilities/RecipeFigure.swift Services/Inference/RecipeLineFormatParser.swift \
     "$out/main.swift" -o "$out/test"
 "$out/test"
+
+# the tags in a window that is off the screen
+mkdir "$out/view"
+cat > "$out/view/main.swift" <<'SWIFT'
+import AppKit
+import SwiftUI
+
+extension EnvironmentValues {
+    @Entry var ingredientContextRecipeID: UUID?
+}
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let recipe = UUID()
+let timers = ChipTimers.shared
+func key(_ line: String) -> ChipTimers.Key {
+    ChipTimers.Key(InspectedChip(kind: .time, text: "10 minutes", line: line), recipeID: recipe)
+}
+func screen(clearHeight: CGFloat) -> some View {
+    Color.white.chipModalHost(timerClearHeight: clearHeight).environment(\.ingredientContextRecipeID, recipe)
+}
+let hosting = NSHostingView(rootView: screen(clearHeight: 300))
+hosting.appearance = NSAppearance(named: .aqua)
+let window = NSWindow(
+    contentRect: CGRect(x: -3000, y: 0, width: 900, height: 600), styleMask: [.borderless], backing: .buffered, defer: false
+)
+window.contentView = hosting
+window.orderFrontRegardless()
+//! SwiftUI fills in its accessibility tree only for an assistive app, and its nodes don't declare NSAccessibilityProtocol
+app.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+
+struct Element {
+    let node: NSObject
+    private func read(_ name: String) -> Any? {
+        let selector = NSSelectorFromString(name)
+        return node.responds(to: selector) ? node.perform(selector)?.takeUnretainedValue() : nil
+    }
+    var label: String? { read("accessibilityLabel") as? String }
+    var isButton: Bool { read("accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
+    var all: [Element] {
+        [self] + (read("accessibilityChildren") as? [NSObject] ?? []).flatMap { Element(node: $0).all }
+    }
+    func press() {
+        typealias Press = @convention(c) (NSObject, Selector) -> Bool
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        precondition(unsafeBitCast(node.method(for: selector), to: Press.self)(node, selector), "\(label ?? "a button") did not take the press")
+    }
+}
+func buttons(_ label: String) -> [Element] { Element(node: hosting).all.filter { $0.isButton && $0.label == label } }
+func until(_ what: String, _ condition: () -> Bool) async {
+    for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+    precondition(condition(), what + ", buttons: \(Element(node: hosting).all.filter(\.isButton).compactMap(\.label))")
+}
+func left(_ line: String) -> TimeInterval { timers.countdown(for: key(line), duration: 600).remaining(at: .now) }
+
+// the ring pauses its timer and goes on from the time left, and the X ends it at any time
+timers.start(key("Simmer"), duration: 600)
+await until("a running tag has both buttons") { buttons("Pause").count == 1 && buttons("Dismiss").count == 1 }
+try? await Task.sleep(for: .milliseconds(300))
+buttons("Pause")[0].press()
+await until("the ring offers to resume") { buttons("Resume").count == 1 && buttons("Pause").isEmpty }
+let held = left("Simmer")
+precondition(held < 599.8)
+try? await Task.sleep(for: .milliseconds(400))
+precondition(left("Simmer") == held, "a paused timer went on")
+buttons("Resume")[0].press()
+await until("the timer runs again") { buttons("Pause").count == 1 }
+precondition(left("Simmer") <= held && left("Simmer") > held - 5, "the timer did not go on from the time left")
+precondition(buttons("Close").isEmpty, "the ring opened the modal")
+
+// the tag itself still opens the modal, which takes its place
+buttons("Timer, Simmer")[0].press()
+await until("the modal opens") { buttons("Close").count == 1 }
+precondition(buttons("Timer, Simmer").isEmpty)
+buttons("Close")[0].press()
+await until("the tag comes back") { buttons("Timer, Simmer").count == 1 && buttons("Close").isEmpty }
+buttons("Dismiss")[0].press()
+await until("the X takes the tag away") { buttons("Timer, Simmer").isEmpty }
+precondition(timers.started.isEmpty && timers.countdown(for: key("Simmer"), duration: 600).state == .idle)
+
+// in a pile only the first tag has buttons over it
+for line in ["First", "Second", "Third", "Fourth"] { timers.start(key(line), duration: 600) }
+await until("a column gives every tag its buttons") { buttons("Pause").count == 4 && buttons("Dismiss").count == 4 }
+hosting.rootView = screen(clearHeight: 60)
+await until("the pile leaves only the first tag's buttons") { buttons("Pause").count == 1 && buttons("Dismiss").count == 1 }
+timers.started.forEach(timers.reset)
+print("Timer tags pause, resume, open, dismiss and pile up")
+SWIFT
+swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
+    Models/*.swift Utilities/RecipeMarkdownIngredientsParser.swift Utilities/RecipeMarkdownFrontmatter.swift \
+    Utilities/RecipeMarkdownRecipeParser.swift Utilities/MarkdownToHTML.swift Utilities/IngredientLineParser.swift \
+    Utilities/RecipeFigure.swift Services/Inference/RecipeLineFormatParser.swift \
+    Utilities/AppPalette.swift Utilities/ThemeStore.swift Views/ChipModal.swift Views/HangingTimers.swift \
+    Views/SolarIcon.swift Views/GhostButtonStyle.swift Views/ClickablePointer.swift \
+    "$out/view/main.swift" -o "$out/view/test"
+"$out/view/test"

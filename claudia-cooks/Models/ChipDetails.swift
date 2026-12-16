@@ -810,6 +810,12 @@ final class ChipTimers {
             .map(\.key)
     }
 
+    //* the same timers in an order seen earlier, so pausing one doesn't move it out from under the pointer
+    func started(keeping order: [Key]) -> [Key] {
+        let started = started
+        return order.filter(started.contains) + started.filter { !order.contains($0) }
+    }
+
     func start(_ key: Key, duration: TimeInterval) {
         var countdown = countdown(for: key, duration: duration)
         guard !countdown.isRunning else { return }

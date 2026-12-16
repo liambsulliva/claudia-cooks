@@ -40,7 +40,13 @@ final class RecipeBuilderViewModel {
     //* bumped when a generation finishes, which is the one time the paper's scene plays its intro
     private(set) var recipeIntroRevision = 0
     @ObservationIgnored private var consumedRecipeIntroRevision = 0
-    var isGenerating = false
+    //* true from the moment a request is sent until its result is in
+    var isGenerating = false {
+        didSet {
+            if !isGenerating { hasFirstText = false }
+        }
+    }
+    private var hasFirstText = false
     var errorMessage: String?
     var promptError: RecipePromptError?
     private(set) var rejectedTag: UUID?
@@ -61,6 +67,11 @@ final class RecipeBuilderViewModel {
 
     var hasPendingRecipeEdit: Bool {
         pendingRecipeEdit?.hasChanges == true
+    }
+
+    //* a request was sent, and the model is loading, reading it or busy with another recipe
+    var isWaitingForText: Bool {
+        isGenerating && !hasFirstText
     }
 
     var canReviewPendingRecipeEdit: Bool {
@@ -453,6 +464,7 @@ final class RecipeBuilderViewModel {
     }
 
     func submitRecipePrompt(_ prompt: String) {
+        guard !isGenerating else { return }
         let capped = String(prompt.prefix(RecipeSelections.maxGenerationPromptLength))
         let trimmed = capped.trimmingCharacters(in: .whitespacesAndNewlines)
         guard acceptsPrompt(trimmed) else { return }
@@ -847,6 +859,9 @@ final class RecipeBuilderViewModel {
         let framework = framework
         let selections = selections
         let forceGeneration = force
+        // a request the user sent counts at once, so a second press can't send it again
+        isGenerating = force
+        hasFirstText = false
 
         debounceTask = Task { [weak self] in
             if !forceGeneration {
@@ -876,6 +891,7 @@ final class RecipeBuilderViewModel {
         dropRecipeHistory()
         activeEditPrompt = editPrompt
         isGenerating = true
+        hasFirstText = false
         lastStreamRenderInstant = nil
         generationRequestID += 1
         let requestID = generationRequestID
@@ -891,14 +907,6 @@ final class RecipeBuilderViewModel {
         selections: RecipeSelections,
         force: Bool
     ) async {
-        guard requestID == generationRequestID else {
-            return
-        }
-
-        if generationService.lastAvailability == nil {
-            await mlxSetup.refreshAvailability()
-        }
-
         guard requestID == generationRequestID else {
             return
         }
@@ -920,29 +928,39 @@ final class RecipeBuilderViewModel {
             }
         }
 
-        if mlxSetup.modelAvailability != nil {
-            isGenerating = false
-            editQueue.removeAll()
+        isGenerating = true
+        if generationService.lastAvailability == nil {
+            await mlxSetup.refreshAvailability()
+        }
+
+        guard requestID == generationRequestID else {
             return
         }
 
-        isGenerating = true
+        guard mlxSetup.modelAvailability == nil else {
+            stopGeneration()
+            syncPreviewMessage()
+            return
+        }
+
         lastStreamRenderInstant = nil
         holdGenerationRestorePoint()
         pendingRecipeEdit = nil
         dropRecipeHistory()
 
         do {
-            let recipe = try await generationService.generateRecipe(
-                framework: framework,
-                selections: selections
-            ) { [weak self] partialRecipe in
-                Task { @MainActor in
-                    self?.renderStreamingPreview(
-                        partialRecipe: partialRecipe,
-                        requestID: requestID,
-                        framework: framework
-                    )
+            let recipe = try await ModelTextSignal.$onFirstText.withValue(firstTextHandler(for: requestID)) {
+                try await generationService.generateRecipe(
+                    framework: framework,
+                    selections: selections
+                ) { [weak self] partialRecipe in
+                    Task { @MainActor in
+                        self?.renderStreamingPreview(
+                            partialRecipe: partialRecipe,
+                            requestID: requestID,
+                            framework: framework
+                        )
+                    }
                 }
             }
 
@@ -998,9 +1016,15 @@ final class RecipeBuilderViewModel {
         hasEditRestorePendingDiff = true
 
         do {
-            let patch: RecipeEditPatchResult
-            if let streamingService = generationService as? any RecipeStreamingEditProviding {
-                patch = try await streamingService.editRecipe(
+            let patch = try await ModelTextSignal.$onFirstText.withValue(firstTextHandler(for: requestID)) {
+                guard let streamingService = generationService as? any RecipeStreamingEditProviding else {
+                    return try await generationService.editRecipe(
+                        baseReview.proposedRecipe,
+                        framework: framework,
+                        editPrompt: editPrompt
+                    )
+                }
+                return try await streamingService.editRecipe(
                     baseReview.proposedRecipe,
                     framework: framework,
                     editPrompt: editPrompt
@@ -1013,12 +1037,6 @@ final class RecipeBuilderViewModel {
                         )
                     }
                 }
-            } else {
-                patch = try await generationService.editRecipe(
-                    baseReview.proposedRecipe,
-                    framework: framework,
-                    editPrompt: editPrompt
-                )
             }
 
             guard requestID == generationRequestID else {
@@ -1180,6 +1198,21 @@ final class RecipeBuilderViewModel {
         errorMessage = shownAvailabilityMessage
     }
 
+    private func firstTextHandler(for requestID: Int) -> @Sendable () -> Void {
+        { [weak self] in
+            Task { @MainActor in
+                self?.firstTextDidArrive(for: requestID)
+            }
+        }
+    }
+
+    private func firstTextDidArrive(for requestID: Int) {
+        guard requestID == generationRequestID, isGenerating, !hasFirstText else {
+            return
+        }
+        hasFirstText = true
+    }
+
     private func renderStreamingPreview(
         partialRecipe: GeneratedRecipe,
         requestID: Int,
@@ -1188,6 +1221,7 @@ final class RecipeBuilderViewModel {
         guard requestID == generationRequestID, isGenerating else {
             return
         }
+        firstTextDidArrive(for: requestID)
 
         let now = ContinuousClock.now
         if let lastStreamRenderInstant,
@@ -1215,6 +1249,7 @@ final class RecipeBuilderViewModel {
         guard requestID == generationRequestID, isGenerating, activeEditPrompt != nil else {
             return
         }
+        firstTextDidArrive(for: requestID)
 
         var streamingReview = baseReview
         streamingReview.merge(partialPatch.changes)

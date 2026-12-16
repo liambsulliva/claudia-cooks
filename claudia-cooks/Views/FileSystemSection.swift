@@ -14,6 +14,9 @@ final class RecipeHover {
 }
 
 struct FileSystemSection: View {
+    //* the rows ⌘ and a number open, counted from the top of the list
+    static let shortcutNumbers = 1...9
+
     private static let relativeDateFormatter: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .abbreviated
@@ -57,6 +60,7 @@ struct FileSystemSection: View {
     @State private var renamingRecipeID: UUID?
     //* the row a plain click landed on last, which a double-click has to hit twice
     @State private var lastClickedRecipeID: UUID?
+    @State private var commandKeyHold = CommandKeyHold()
 
     private var searchTerms: [String] {
         searchQuery
@@ -89,11 +93,13 @@ struct FileSystemSection: View {
             if filteredRecipes.isEmpty {
                 emptyState
             } else {
+                let numberedIDs = filteredRecipes.prefix(Self.shortcutNumbers.count).map(\.id)
+
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
                         LazyVStack(spacing: 0) {
                             ForEach(filteredRecipes) { recipe in
-                                recipeRow(recipe)
+                                recipeRow(recipe, shortcutNumber: numberedIDs.firstIndex(of: recipe.id).map { $0 + 1 })
                                     .id(recipe.id)
                             }
 
@@ -153,6 +159,7 @@ struct FileSystemSection: View {
                 onDownArrow: { navigateSelection(by: 1) }
             )
         }
+        .background { CommandKeyMonitor(hold: commandKeyHold, isEnabled: allowsKeyboardNavigation) }
         .contextMenu { pasteButton }
         .alert(
             recipesPendingDeletion.count > 1 ? "Delete \(recipesPendingDeletion.count) Recipes?" : "Delete Recipe?",
@@ -280,7 +287,7 @@ struct FileSystemSection: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func recipeRow(_ recipe: SavedRecipe) -> some View {
+    private func recipeRow(_ recipe: SavedRecipe, shortcutNumber: Int?) -> some View {
         let isOpen = selectedRecipeID == recipe.id
         let isSelected = selection.contains(recipe.id)
         let isInMultipleSelection = isSelected && selection.hasMultiple
@@ -317,15 +324,12 @@ struct FileSystemSection: View {
 
                     Spacer(minLength: 4)
 
-                    if generatingRecipeIDs.contains(recipe.id) {
-                        Text("Working...")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(.blue)
-                    } else {
-                        Text(relativeDate(for: recipe.createdAt))
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                    }
+                    RecipeRowCorner(
+                        shortcutNumber: shortcutNumber,
+                        commandKeyHold: commandKeyHold,
+                        isGenerating: generatingRecipeIDs.contains(recipe.id),
+                        date: relativeDate(for: recipe.createdAt)
+                    )
                 }
 
                 Group {
@@ -702,6 +706,30 @@ struct FileSystemSection: View {
 
     private func relativeDate(for date: Date) -> String {
         Self.relativeDateFormatter.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+//* a row's age or progress, or its shortcut while ⌘ is held
+private struct RecipeRowCorner: View {
+    let shortcutNumber: Int?
+    let commandKeyHold: CommandKeyHold
+    let isGenerating: Bool
+    let date: String
+
+    var body: some View {
+        if let shortcutNumber, commandKeyHold.isHeld {
+            Text("⌘\(shortcutNumber)")
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(Color.appSecondaryText)
+        } else if isGenerating {
+            Text("Working...")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.blue)
+        } else {
+            Text(date)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.tertiary)
+        }
     }
 }
 

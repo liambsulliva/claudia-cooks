@@ -22,6 +22,7 @@ The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into ma
 
 - **Typing.** You can edit the recipe in place and format the text under the title with the buttons below the paper. The title is its own plain line, so Return moves to the text below it.
 - **Undo and redo.** ⌘Z and ⇧⌘Z step through typing, reviewed AI edits, servings changes and unit switches.
+- **Switching recipes.** ⌘1 to ⌘9 open the first nine recipes in the sidebar, and holding ⌘ shows each one's number.
 - **Chips.** Times, temperatures and amounts become borderless chips, also while you type. Clicking one opens a modal with its conversions, and a time also gets a countdown timer that keeps running after you close the modal.
 - **Servings and units.** The servings picker at the paper's top left rescales the recipe, and the toggle at the top right switches it between metric and US units.
 - **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its estimated calories, protein, carbs and fat per serving.
