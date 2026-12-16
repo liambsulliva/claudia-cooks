@@ -14,7 +14,7 @@ enum RecipeMarkdownIngredientIcons {
         return html.components(separatedBy: "\n").map { line in
             if line.hasPrefix("<h1") || line.hasPrefix("<h2") {
                 isIngredients = RecipeFieldLabel.section(named: text(of: line)) == .ingredients
-            } else if line == "<ul>" || line == "<ol>" {
+            } else if line == "<ul>" || line.hasPrefix("<ol") {
                 isBulleted = line == "<ul>"
             } else if isIngredients, isBulleted, line.hasPrefix("<li>") {
                 return "<li>\(button(forLine: text(of: line)))\(line.dropFirst(4))"

@@ -10,8 +10,17 @@ enum MarkdownToHTML {
         var html = ""
         var inList = false
         var listTag = "ul"
+        // lines with no blank line between them are one paragraph
+        var paragraph: [String] = []
+
+        func closeParagraph() {
+            guard !paragraph.isEmpty else { return }
+            html += "<p>\(paragraph.joined(separator: "<br>"))</p>\n"
+            paragraph = []
+        }
 
         func closeList() {
+            closeParagraph()
             guard inList else {
                 return
             }
@@ -53,21 +62,29 @@ enum MarkdownToHTML {
             if let item = numberedItem(from: trimmed) {
                 if !inList || listTag != "ol" {
                     closeList()
-                    html += "<ol>\n"
+                    html += item.number == 1 ? "<ol>\n" : "<ol start=\"\(item.number)\">\n"
                     inList = true
                     listTag = "ol"
                 }
-                html += "<li>\(inlineHTML(item))</li>\n"
+                html += "<li>\(inlineHTML(item.text))</li>\n"
                 continue
             }
 
-            closeList()
-            html += "<p>\(inlineHTML(trimmed))</p>\n"
+            if inList { closeList() }
+            if escapedMarker.matches(trimmed) {
+                closeParagraph()
+                html += "<p data-plain>\(inlineHTML(trimmed))</p>\n"
+                continue
+            }
+            paragraph.append(inlineHTML(trimmed))
         }
 
         closeList()
         return html
     }
+
+    //* text that only looks like a list, a heading or a rule, which the paper has to escape again when it saves
+    private static let escapedMarker = ModelPattern(#"^(?:\\[-+#=]|\d*\\[.)=])"#)
 
     private static func headingTag(for line: String) -> String? {
         if line.hasPrefix("### ") {
@@ -176,13 +193,13 @@ enum MarkdownToHTML {
         return nil
     }
 
-    private static func numberedItem(from line: String) -> String? {
+    private static func numberedItem(from line: String) -> (number: Int, text: String)? {
         guard let dotIndex = line.firstIndex(of: ".") else {
             return nil
         }
 
         let prefix = line[..<dotIndex]
-        guard !prefix.isEmpty, prefix.allSatisfy(\.isNumber) else {
+        guard prefix.allSatisfy({ $0.isASCII }), prefix.count < 10, let number = Int(prefix), String(number) == prefix else {
             return nil
         }
 
@@ -191,7 +208,7 @@ enum MarkdownToHTML {
             return nil
         }
 
-        return String(line[line.index(after: remainderStart)...])
+        return (number, String(line[line.index(after: remainderStart)...]))
     }
 
     static func escapeHTML(_ text: String) -> String {
@@ -255,7 +272,9 @@ enum MarkdownToHTML {
     }
 
     private static let entity = ModelPattern(#"&(?:\\?#\d{1,6}|\\?#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,7});"#)
-    private static let htmlToken = #"<!--.*?-->|</?(?:a|abbr|article|b|big|blockquote|br|center|code|dd|del|details|div|dl|dt|em|figcaption|figure|font|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|s|section|small|span|strike|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul)(?=[\s/>])[^<>]*>|&(?:#\d{1,6}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,7});"#
+    //* the tags that read as markup in a line, where any other <word> is text
+    static let tagNames = "a|abbr|article|b|big|blockquote|br|center|code|dd|del|details|div|dl|dt|em|figcaption|figure|font|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|s|section|small|span|strike|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul"
+    private static let htmlToken = #"<!--.*?-->|</?(?:\#(tagNames))(?=[\s/>])[^<>]*>|&(?:#\d{1,6}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,7});"#
     private static let html = ModelPattern(htmlToken)
     private static let escapedHTML = ModelPattern(#"\\[!-/:-@\[-`{-~]|"# + htmlToken)
     private static let entities = [

@@ -129,6 +129,13 @@ heat("Roast at 220 °C.", .usCustomary, "Roast at 425 °F.")
 heat("Bake at 200 C.", .usCustomary, "Bake at 400 F.")
 heat("Cook until the chicken reaches 74°C.", .usCustomary, "Cook until the chicken reaches 165°F.")
 heat("Chill to 4°C.", .usCustomary, "Chill to 40°F.")
+heat("烤箱预热至180°C，烤20分钟。", .usCustomary, "烤箱预热至350°F，烤20分钟。")
+heat("オーブンを180°Cに温める。", .usCustomary, "オーブンを350°Fに温める。")
+heat("オーブンを200〜220℃に温める。", .usCustomary, "オーブンを400〜425℉に温める。")
+heat("속 온도가 74°C가 되면 꺼낸다.", .usCustomary, "속 온도가 165°F가 되면 꺼낸다.")
+heat("烤箱预热至350°F，烤20分钟。", .metric, "烤箱预热至180°C，烤20分钟。")
+for text in ["烤箱预热至180°C，烤", "オーブンを180°Cに", "74°C가 되면", "Heat to 180 Celsius."] { precondition(BareTemperature.scale(in: text) == "C", text) }
+for text in ["Set the 180°Cx dial", "x180°C"] { precondition(BareTemperature.scale(in: text) == nil, text) }
 for text in ["Bake at 350°F (175°C).", "Add 2 C flour and stir for 20 minutes.", "Simmer for 10 minutes.", "Freeze at -18°C."] {
     heat(text, .metric, text)
     heat(text, .usCustomary, text)
