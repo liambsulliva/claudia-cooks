@@ -1,0 +1,709 @@
+//
+//  ChipDetails.swift
+//  claudia-cooks
+//
+
+import Foundation
+import Observation
+
+struct ChipRow: Equatable {
+    var label: String
+    var value: String
+}
+
+//* what the chip modal shows for one chip, worked out from its text and the line around it
+struct ChipDetails: Equatable {
+    //* nil when the line is a step rather than an ingredient
+    var ingredient: String?
+    var rows: [ChipRow] = []
+    var duration: ChipDuration?
+
+    init(chip: InspectedChip, gramsPerCup: (String) -> Double? = { _ in nil }) {
+        switch chip.kind {
+        case .measure:
+            ingredient = Self.ingredientName(in: chip.line)
+            rows = ChipMeasure.rows(for: chip.text, gramsPerCup: ingredient.flatMap(gramsPerCup))
+        case .temp:
+            rows = ChipTemperature.rows(for: chip.text, line: chip.line)
+        case .time:
+            duration = ChipDuration(chip.text)
+            rows = (duration?.otherForm).map { [ChipRow(label: "Same as", value: $0)] } ?? []
+        }
+    }
+
+    //* the food an ingredient line names, as in garlic for 2 cloves garlic, minced
+    static func ingredientName(in line: String) -> String? {
+        let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.hasSuffix("."), text.prefixMatch(of: #/(?i:about\s+)?[\d.½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚]/#) != nil else { return nil }
+
+        var rest = text.replacing(#/\([^()]*\)/#, with: " ")[...]
+        let amount = #/\s*(?i:about|approximately|plus|and|to|or|x|of)?\s*[\-‐‑–—\/+,×]?\s*(?:\d[\d.,\/⁄]*|[½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚])+/#
+        while let match = rest.prefixMatch(of: amount) {
+            rest = rest[match.range.upperBound...]
+            if let unit = rest.prefixMatch(of: #/[\s\-‐‑]*(\p{L}+)\.?/#), unitWords.contains(unit.output.1.lowercased()) {
+                rest = rest[unit.range.upperBound...]
+            }
+        }
+        // a package or a cut can follow its size, as in 1 (14 oz) can or 2-inch piece
+        while let word = rest.prefixMatch(of: #/[\s\-]*(\p{L}+)\.?(?=\s)/#), unitWords.contains(word.output.1.lowercased()) {
+            rest = rest[word.range.upperBound...]
+        }
+
+        let name = rest.prefix { !",;(".contains($0) }.trimmingCharacters(in: .whitespacesAndNewlines)
+        let firstWord = name.prefix { !$0.isWhitespace }.lowercased()
+        return name.isEmpty || ["at", "before", "after", "into", "in", "from", "for", "per", "with"].contains(firstWord)
+            ? nil : name
+    }
+
+    private static let unitWords: Set<String> = ChipMeasure.countWords.union(ChipMeasure.Unit.byName.keys)
+        .union(["of", "fl", "fluid"])
+}
+
+// MARK: - Numbers
+
+//* the numbers in a chip and the words between them, as in 1 and 2 around "to" in 1 to 2 cups
+private struct ChipNumbers {
+    struct Item {
+        var value: Double
+        var following: String
+    }
+
+    var items: [Item] = []
+
+    init(_ text: String) {
+        let pattern = #/(\d+)(?:\s+and)?\s+(\d{1,2})[\/⁄](\d{1,2})|(\d{1,2})[\/⁄](\d{1,2})|(\d*)\s?([½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚])|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+/#
+        let matches = text.matches(of: pattern)
+        for (index, match) in matches.enumerated() {
+            func number(_ part: Substring??) -> Double? { part.flatMap { $0 }.flatMap { Double($0) } }
+            let output = match.output
+            let value: Double?
+            if let whole = number(output.1), let top = number(output.2), let bottom = number(output.3), bottom > 0 {
+                value = whole + top / bottom
+            } else if let top = number(output.4), let bottom = number(output.5), bottom > 0 {
+                value = top / bottom
+            } else if let character = output.7?.first, let part = Self.fractions[character] {
+                value = (number(output.6) ?? 0) + part
+            } else {
+                let digits = output.0.replacing(",", with: "")
+                value = Double(digits.hasPrefix(".") ? "0" + digits : String(digits))
+            }
+            let end = index + 1 < matches.count ? matches[index + 1].range.lowerBound : text.endIndex
+            let following = text[match.range.upperBound..<end].lowercased()
+            guard let value else { continue }
+
+            // 1-1/2 cups is one and a half, not a range
+            if let last = items.last, Self.isDash(last.following), value < 1, last.value >= 1, last.value.rounded() == last.value {
+                items[items.count - 1] = Item(value: last.value + value, following: following)
+            } else {
+                items.append(Item(value: value, following: following))
+            }
+        }
+    }
+
+    static func isDash(_ text: String) -> Bool {
+        ["-", "‐", "‑", "–", "—"].contains(text.trimmingCharacters(in: .whitespaces))
+    }
+
+    static func joinsRange(_ text: String) -> Bool {
+        isDash(text) || ["to", "or"].contains(text.trimmingCharacters(in: .whitespaces))
+    }
+
+    static func multiplies(_ text: String) -> Bool {
+        ["x", "×"].contains(text.trimmingCharacters(in: .whitespaces))
+    }
+
+    private static let fractions: [Character: Double] = [
+        "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1.0 / 3, "⅔": 2.0 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875,
+        "⅕": 0.2, "⅖": 0.4, "⅗": 0.6, "⅘": 0.8, "⅙": 1.0 / 6, "⅚": 5.0 / 6
+    ]
+}
+
+// MARK: - Measurements
+
+enum ChipMeasure {
+    enum Dimension { case weight, volume, length }
+
+    enum Unit: CaseIterable {
+        case ounce, pound, milligram, gram, kilogram
+        case teaspoon, tablespoon, fluidOunce, cup, pint, quart, gallon
+        case milliliter, centiliter, deciliter, liter
+        case inch, millimeter, centimeter
+
+        var names: [String] {
+            switch self {
+            case .ounce: ["oz", "ounce"]
+            case .pound: ["lb", "pound"]
+            case .milligram: ["mg"]
+            case .gram: ["g", "gram"]
+            case .kilogram: ["kg", "kilo", "kilogram"]
+            case .teaspoon: ["tsp", "teaspoon"]
+            case .tablespoon: ["tbsp", "tbs", "tablespoon"]
+            case .fluidOunce: ["fl oz", "fl ounce", "fluid oz", "fluid ounce", "floz"]
+            case .cup: ["cup", "c"]
+            case .pint: ["pint", "pt"]
+            case .quart: ["quart", "qt"]
+            case .gallon: ["gallon", "gal"]
+            case .milliliter: ["ml", "milliliter", "millilitre"]
+            case .centiliter: ["cl", "centiliter", "centilitre"]
+            case .deciliter: ["dl", "deciliter", "decilitre"]
+            case .liter: ["l", "liter", "litre"]
+            case .inch: ["inch", "in"]
+            case .millimeter: ["mm", "millimeter", "millimetre"]
+            case .centimeter: ["cm", "centimeter", "centimetre"]
+            }
+        }
+
+        static let byName: [String: Unit] = Dictionary(
+            allCases.flatMap { unit in unit.names.flatMap { [($0, unit), ($0 + "s", unit)] } } + [("inches", .inch)],
+            uniquingKeysWith: { first, _ in first }
+        )
+
+        var dimension: Dimension {
+            switch self {
+            case .ounce, .pound, .milligram, .gram, .kilogram: .weight
+            case .inch, .millimeter, .centimeter: .length
+            default: .volume
+            }
+        }
+
+        var isMetric: Bool {
+            switch self {
+            case .milligram, .gram, .kilogram, .milliliter, .centiliter, .deciliter, .liter, .millimeter, .centimeter: true
+            default: false
+            }
+        }
+
+        //* grams, milliliters or millimeters in one unit
+        var base: Double {
+            switch self {
+            case .milligram: 0.001
+            case .gram, .milliliter, .millimeter: 1
+            case .kilogram, .liter: 1000
+            case .ounce: 28.3495
+            case .pound: 453.592
+            case .teaspoon: 4.92892
+            case .tablespoon: 14.7868
+            case .fluidOunce: 29.5735
+            case .cup: 236.588
+            case .pint: 473.176
+            case .quart: 946.353
+            case .gallon: 3785.41
+            case .centiliter, .centimeter: 10
+            case .deciliter: 100
+            case .inch: 25.4
+            }
+        }
+
+        //* the sizes a cook would still use this unit for
+        var range: ClosedRange<Double> {
+            switch self {
+            case .ounce: 0.25...64
+            case .pound: 0.25...100
+            case .teaspoon: 0.125...12
+            case .tablespoon: 0.5...16
+            case .fluidOunce: 0.5...64
+            case .cup: 0.25...16
+            case .pint: 1...8
+            case .quart, .gallon: 1...100
+            case .gram, .milliliter: 1...1999
+            case .kilogram, .liter: 0.5...100
+            case .inch: 0.125...48
+            case .millimeter: 1...100
+            case .centimeter: 0.5...150
+            case .milligram, .centiliter, .deciliter: 0...0
+            }
+        }
+
+        //* the fractions printed on its spoon, cup or ruler, empty for units written as decimals
+        var fractions: [Int] {
+            switch self {
+            case .teaspoon: [2, 4, 8]
+            case .tablespoon, .fluidOunce: [2]
+            case .cup: [2, 3, 4]
+            case .ounce, .pound, .pint, .quart, .gallon: [2, 4]
+            case .inch: [2, 4, 8]
+            default: []
+            }
+        }
+    }
+
+    static let countWords: Set<String> = Set([
+        "clove", "can", "tin", "jar", "bottle", "package", "packet", "pkg", "bag", "bunch", "head", "stalk", "rib", "sprig",
+        "stem", "ear", "knob", "stick", "slice", "strip", "piece", "sheet", "wedge", "fillet", "pinch", "dash", "drop",
+        "splash", "handful", "scoop"
+    ].flatMap { [$0, $0 + "s", $0 + "es"] } + ["box", "boxes"])
+
+    private struct Amount {
+        var low: Double
+        var high: Double?
+        var unit: Unit
+
+        var ends: [Double] { [low] + (high.map { [$0] } ?? []) }
+    }
+
+    static func rows(for text: String, gramsPerCup: Double?) -> [ChipRow] {
+        let numbers = ChipNumbers(text).items
+        guard let last = numbers.last, let unit = unit(named: last.following) else {
+            return countRows(text)
+        }
+        if unit.dimension == .length {
+            return lengthRows(numbers.map(\.value), joiner: numbers[0].following, unit: unit)
+        }
+
+        guard let amount = amount(numbers, unit: unit) else { return [] }
+        var rows = [false, true].compactMap { isMetric in
+            row(isMetric ? "Metric" : "US", equals(of: amount, isMetric: isMetric))
+        }
+        if let gramsPerCup, gramsPerCup > 0 {
+            let gramsPerMilliliter = gramsPerCup / Unit.cup.base
+            let isWeight = unit.dimension == .weight
+            let factor = unit.base * (isWeight ? 1 / gramsPerMilliliter : gramsPerMilliliter)
+            let other = Amount(
+                low: amount.low * factor, high: amount.high.map { $0 * factor }, unit: isWeight ? .milliliter : .gram
+            )
+            let units: [Unit] = isWeight ? [.cup, .tablespoon, .teaspoon] : [.gram]
+            let best = units.lazy.compactMap { written(other, as: $0, tolerance: 0.15) }.first
+            let second = written(other, as: isWeight ? .milliliter : .ounce, tolerance: 0.15)
+            if let row = row(isWeight ? "Volume" : "Weight", [best, second].compactMap { $0 }) {
+                rows.append(row)
+            }
+        }
+        return rows
+    }
+
+    private static func row(_ label: String, _ values: [String]) -> ChipRow? {
+        values.isEmpty ? nil : ChipRow(label: label, value: values.joined(separator: " · "))
+    }
+
+    private static func unit(named text: String) -> Unit? {
+        let name = text.replacing(".", with: " ")
+            .split { $0.isWhitespace || "-‐‑,".contains($0) }
+            .filter { $0 != "and" }
+            .joined(separator: " ")
+        return Unit.byName[name]
+    }
+
+    private static func amount(_ numbers: [ChipNumbers.Item], unit: Unit) -> Amount? {
+        switch numbers.count {
+        case 1:
+            return Amount(low: numbers[0].value, unit: unit)
+        case 2 where ChipNumbers.joinsRange(numbers[0].following):
+            return numbers[1].value > numbers[0].value
+                ? Amount(low: numbers[0].value, high: numbers[1].value, unit: unit) : nil
+        case 2... where numbers.dropLast().allSatisfy({ ChipNumbers.multiplies($0.following) }):
+            return Amount(low: numbers.map(\.value).reduce(1, *), unit: unit)
+        case 2:
+            // 1 lb 4 oz is one weight in two units
+            guard let first = Self.unit(named: numbers[0].following), first.dimension == unit.dimension else { return nil }
+            return Amount(low: numbers[0].value * first.base / unit.base + numbers[1].value, unit: unit)
+        default:
+            return nil
+        }
+    }
+
+    private static func equals(of amount: Amount, isMetric: Bool) -> [String] {
+        let units = Unit.allCases.filter { $0.isMetric == isMetric && $0.dimension == amount.unit.dimension }
+        guard amount.unit.isMetric != isMetric else {
+            return Array(units.filter { $0 != amount.unit }.compactMap { written(amount, as: $0, tolerance: 0.04) }.prefix(3))
+        }
+
+        // the same rounding as the Metric and US toggle, so the modal and the paper agree
+        let text = amount.ends.map { String(format: "%.4f", $0) }.joined(separator: "-") + " " + amount.unit.names[0]
+        let converted = RecipeUnitConverter.convertAmount(in: text, to: isMetric ? .metric : .usCustomary)
+        let numbers = ChipNumbers(converted).items
+        guard converted != text, let unit = numbers.last.flatMap({ unit(named: $0.following) }),
+              let shown = Self.amount(numbers, unit: unit) else {
+            return converted == text ? [] : [converted]
+        }
+        // a loosely rounded amount stands alone, since more units beside it would look exact
+        let isClose = shown.ends.count == amount.ends.count && zip(shown.ends, amount.ends).allSatisfy {
+            abs($0 * unit.base / ($1 * amount.unit.base) - 1) < 0.04
+        }
+        let others = isClose ? units.filter { $0 != unit }.compactMap { written(shown, as: $0, tolerance: 0.02) } : []
+        return Array(([converted] + others).prefix(3))
+    }
+
+    //* the amount in another unit, or nil when that unit doesn't suit it or rounds it too far
+    private static func written(_ amount: Amount, as unit: Unit, tolerance: Double) -> String? {
+        let values = amount.ends.map { $0 * amount.unit.base / unit.base }
+        guard values.allSatisfy({ unit.range.contains($0 + 0.0001) }) else { return nil }
+        let rounded = values.map { round($0, to: unit) }
+        guard zip(values, rounded).allSatisfy({ abs($0 - $1.value) <= $0 * tolerance }) else { return nil }
+        let texts = rounded.map(\.text)
+        let number = texts.first == texts.last ? texts[0] : texts.joined(separator: "-")
+        return number + " " + name(of: unit, isPlural: (rounded.last?.value ?? 0) > 1.001)
+    }
+
+    private static func name(of unit: Unit, isPlural: Bool) -> String {
+        guard isPlural else { return unit.names[0] }
+        switch unit {
+        case .cup, .pint, .quart, .gallon: return unit.names[0] + "s"
+        case .inch: return "inches"
+        default: return unit.names[0]
+        }
+    }
+
+    private static func round(_ value: Double, to unit: Unit) -> (value: Double, text: String) {
+        guard unit.fractions.isEmpty else { return fraction(value, denominators: unit.fractions) }
+        let step: Double = switch unit {
+        case .kilogram, .liter: 0.05
+        case .centimeter: value < 10 ? 0.5 : 1
+        case .gram, .milliliter: value < 10 ? 0.5 : value < 100 ? 1 : 5
+        default: 1
+        }
+        let rounded = (value / step).rounded() * step
+        return (rounded, rounded.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "en_US"))))
+    }
+
+    private static func fraction(_ value: Double, denominators: [Int]) -> (value: Double, text: String) {
+        let whole = value.rounded(.down)
+        var best = (top: 0, bottom: 1)
+        for bottom in denominators {
+            let top = Int(((value - whole) * Double(bottom)).rounded())
+            let error = abs(Double(top) / Double(bottom) - (value - whole))
+            if error < abs(Double(best.top) / Double(best.bottom) - (value - whole)) - 0.0001 {
+                best = (top, bottom)
+            }
+        }
+        let total = Int(whole) + best.top / best.bottom
+        let top = best.top % best.bottom
+        let rounded = Double(total) + Double(top) / Double(best.bottom)
+        if top == 0 { return (rounded, String(total)) }
+        return (rounded, (total > 0 ? "\(total) " : "") + "\(top)/\(best.bottom)")
+    }
+
+    private static func lengthRows(_ values: [Double], joiner: String, unit: Unit) -> [ChipRow] {
+        let separator = values.count > 1 && ChipNumbers.multiplies(joiner) ? " x " : "-"
+        let units: [Unit] = [.inch, .centimeter, .millimeter].filter { $0 != unit }
+        func text(_ target: Unit) -> String? {
+            let sizes = values.map { $0 * unit.base / target.base }
+            let rounded = sizes.map { round($0, to: target) }
+            guard sizes.allSatisfy({ target.range.contains($0 + 0.0001) }),
+                  zip(sizes, rounded).allSatisfy({ abs($0 - $1.value) <= $0 * 0.1 }) else { return nil }
+            return rounded.map(\.text).joined(separator: separator) + " "
+                + name(of: target, isPlural: rounded.contains { $0.value > 1.001 })
+        }
+        return [false, true].compactMap { isMetric in
+            row(isMetric ? "Metric" : "US", units.filter { $0.isMetric == isMetric }.compactMap(text))
+        }
+    }
+
+    //* a count such as 2 cloves has no other unit, so it shows what half and twice as much come to
+    private static func countRows(_ text: String) -> [ChipRow] {
+        let rows = [("Half", 0.5), ("Double", 2.0)].map { label, factor in
+            ChipRow(label: label, value: RecipeServingsScaler.scaleLine(text, by: factor))
+        }
+        return rows.allSatisfy { $0.value != text } ? rows : []
+    }
+}
+
+// MARK: - Temperatures
+
+enum ChipTemperature {
+    static func rows(for text: String, line: String) -> [ChipRow] {
+        let lowercased = text.lowercased()
+        guard let scale = lowercased.last(where: { "fc℉℃".contains($0) && $0.isLetter || "℉℃".contains($0) }) else { return [] }
+        let isCelsius = lowercased.contains("celsius") || (!lowercased.contains("fahrenheit") && "c℃".contains(scale))
+        let isNegative = text.first.map { "-−".contains($0) } ?? false
+        let degrees = text.matches(of: #/\d+/#).prefix(2).compactMap { Int($0.output) }
+        guard let first = degrees.first else { return [] }
+        let values = [isNegative ? -first : first] + degrees.dropFirst()
+
+        let others = values.map { converted($0, fromCelsius: isCelsius) }
+        let fahrenheit = isCelsius ? others : values
+        let celsius = isCelsius ? values : others
+        var rows = [
+            ChipRow(label: "Fahrenheit", value: joined(fahrenheit.map(String.init)) + "°F"),
+            ChipRow(label: "Celsius", value: joined(celsius.map(String.init)) + "°C")
+        ]
+
+        guard isOven(line) else { return rows }
+        let exact = isCelsius ? values.map(Double.init) : values.map { Double($0 - 32) * 5 / 9 }
+        let marks = exact.compactMap { gasMark(celsius: $0) }
+        if marks.count == values.count {
+            rows.append(ChipRow(label: "Gas mark", value: joined(marks)))
+            let heats = exact.map { heatName(celsius: $0) }
+            rows.append(ChipRow(
+                label: "Oven heat",
+                value: heats.first == heats.last ? heats[0] : heats[0] + " to " + heats[heats.count - 1].lowercased()
+            ))
+        }
+        return rows
+    }
+
+    private static func joined(_ values: [String]) -> String {
+        values.first == values.last ? values[0] : values.joined(separator: "-")
+    }
+
+    private static func converted(_ degrees: Int, fromCelsius: Bool) -> Int {
+        // the same rounding as the Metric and US toggle, which leaves temperatures below zero alone
+        let text = "\(degrees)°" + (fromCelsius ? "C" : "F")
+        let result = RecipeUnitConverter.convertTemperatures(in: text, to: fromCelsius ? .usCustomary : .metric)
+        if degrees >= 0, result != text, let value = Int(result.prefix { $0 != "°" }) {
+            return value
+        }
+        let value = Double(degrees)
+        return Int((fromCelsius ? value * 9 / 5 + 32 : (value - 32) * 5 / 9).rounded())
+    }
+
+    //* false for frying oil, syrup and the inside of meat, where a gas mark means nothing
+    private static func isOven(_ line: String) -> Bool {
+        let text = line.lowercased()
+        if text.contains(#/\bair[ -]?fry/#) { return false }
+        if text.contains(#/\b(?:oven|bak(?:e|ing)|roast|preheat|broil)/#) { return true }
+        return !text.contains(#/\b(?:oil|fry(?:er|ing)?|internal|reach(?:es)?|registers?|thermometer|syrup|caramel|candy|sugar|water|milk|grill|smoker)\b/#)
+    }
+
+    private static func gasMark(celsius: Double) -> String? {
+        guard (105...265).contains(celsius) else { return nil }
+        let marks: [(under: Double, mark: String)] = [
+            (115, "1/4"), (135, "1/2"), (145, "1"), (155, "2"), (175, "3"), (185, "4"), (195, "5"), (215, "6"), (225, "7"),
+            (235, "8"), (250, "9")
+        ]
+        return marks.first { celsius < $0.under }?.mark ?? "10"
+    }
+
+    private static func heatName(celsius: Double) -> String {
+        switch celsius {
+        case ..<145: "Very low"
+        case ..<175: "Low"
+        case ..<195: "Moderate"
+        case ..<235: "Hot"
+        default: "Very hot"
+        }
+    }
+}
+
+// MARK: - Times
+
+struct ChipDuration: Equatable {
+    //* seconds, where a range counts down to its lower end
+    var low: TimeInterval
+    var high: TimeInterval?
+    var otherForm: String?
+
+    private static let units: [(name: String, seconds: Double)] = [
+        ("month", 2_592_000), ("week", 604_800), ("day", 86_400), ("hour", 3600), ("minute", 60), ("second", 1)
+    ]
+
+    init?(_ text: String) {
+        var total = 0.0
+        var held: [Double] = []
+        var parts: [(value: Double, unit: (name: String, seconds: Double))] = []
+        var range: (low: Double, high: Double)?
+        for item in ChipNumbers(text).items {
+            if ChipNumbers.joinsRange(item.following) {
+                held.append(item.value)
+                continue
+            }
+            let letters = item.following.drop { !$0.isLetter }
+            guard let unit = Self.units.first(where: { letters.hasPrefix($0.name.prefix($0.name == "month" ? 2 : 1)) }) else {
+                return nil
+            }
+            // the first unit of a range covers both its ends, and a smaller unit after it belongs to the upper one
+            if let lower = held.last {
+                range = (total + lower * unit.seconds, total + item.value * unit.seconds)
+                held = []
+            } else if let current = range {
+                range = (current.low, current.high + item.value * unit.seconds)
+            }
+            total += item.value * unit.seconds
+            parts.append((item.value, unit))
+        }
+        guard total > 0, let unit = parts.first?.unit else { return nil }
+
+        low = range?.low ?? total
+        high = range.flatMap { $0.high > $0.low ? $0.high : nil }
+        guard unit.name != "month" else { return }
+
+        let ends = [low] + (high.map { [$0] } ?? [])
+        let written = ends.map { end in
+            parts.count == 1 ? Self.count(end / unit.seconds, unit.name) : Self.split(end)
+        }
+        let split = ends.map { Self.split($0) }
+        if split != written {
+            otherForm = Self.joined(split)
+        } else if let smaller = ends.map({ Self.single($0) }) as? [String] {
+            otherForm = Self.joined(smaller)
+        }
+    }
+
+    //* a countdown only runs while the app is open, so one longer than a day isn't offered
+    var canCountDown: Bool {
+        low <= 86_400
+    }
+
+    static func split(_ seconds: Double) -> String {
+        var rest = seconds.rounded()
+        var parts: [String] = []
+        for unit in units.dropFirst() where rest >= unit.seconds {
+            let value = (rest / unit.seconds).rounded(.down)
+            parts.append(count(value, unit.name))
+            rest -= value * unit.seconds
+        }
+        return parts.joined(separator: " ")
+    }
+
+    //* the whole duration in one smaller unit, as in 90 minutes, or nil below an hour
+    private static func single(_ seconds: Double) -> String? {
+        if seconds >= 604_800 { return count(seconds / 86_400, "day") }
+        if seconds >= 86_400 { return count(seconds / 3600, "hour") }
+        if seconds >= 3600 { return count(seconds / 60, "minute") }
+        return seconds > 60 && seconds.truncatingRemainder(dividingBy: 60) != 0 ? count(seconds, "second") : nil
+    }
+
+    private static func count(_ value: Double, _ unit: String) -> String {
+        let number = value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "en_US")))
+        return number + " " + unit + (value > 1 ? "s" : "")
+    }
+
+    //* 60 to 90 minutes when both ends share one unit, and both in full otherwise
+    private static func joined(_ ends: [String]) -> String {
+        guard ends.count == 2 else { return ends.joined() }
+        let words = ends.map { $0.split(separator: " ") }
+        if words.allSatisfy({ $0.count == 2 }), words[0][1].prefix(3) == words[1][1].prefix(3) {
+            return "\(words[0][0]) to \(ends[1])"
+        }
+        return ends.joined(separator: " to ")
+    }
+
+    //* the clock time some seconds from now, with the day once it's another one
+    static func endText(
+        after seconds: [TimeInterval], from now: Date, calendar: Calendar = .current, locale: Locale = .current
+    ) -> String {
+        let texts = seconds.map { seconds in
+            let end = now.addingTimeInterval(seconds)
+            var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+            if !calendar.isDate(end, inSameDayAs: now) {
+                style = seconds < 518_400 ? style.weekday(.abbreviated) : style.month(.abbreviated).day()
+            }
+            return end.formatted(style.hour().minute())
+        }
+        return texts.first == texts.last ? texts.first ?? "" : texts.joined(separator: " to ")
+    }
+
+    static func clock(_ seconds: TimeInterval) -> String {
+        let total = Int(seconds.rounded(.up))
+        let tail = String(format: "%02d", total % 60)
+        return total >= 3600
+            ? String(format: "%d:%02d:", total / 3600, total / 60 % 60) + tail
+            : "\(total / 60):" + tail
+    }
+}
+
+// MARK: - Countdowns
+
+struct ChipCountdown: Equatable {
+    enum State: Equatable {
+        case idle
+        case running(end: Date)
+        case paused(remaining: TimeInterval)
+        case finished
+    }
+
+    var duration: TimeInterval
+    var state = State.idle
+
+    func remaining(at now: Date) -> TimeInterval {
+        switch state {
+        case .idle: duration
+        case .running(let end): min(max(end.timeIntervalSince(now), 0), duration)
+        case .paused(let remaining): remaining
+        case .finished: 0
+        }
+    }
+
+    var isRunning: Bool {
+        if case .running = state { true } else { false }
+    }
+
+    mutating func start(at now: Date) {
+        guard !isRunning else { return }
+        state = .running(end: now.addingTimeInterval(state == .finished ? duration : remaining(at: now)))
+    }
+
+    mutating func pause(at now: Date) {
+        guard isRunning else { return }
+        state = .paused(remaining: remaining(at: now))
+    }
+}
+
+//* the countdowns started from time chips, which go on after the modal closes and ring when they reach zero
+@Observable
+final class ChipTimers {
+    struct Key: Hashable {
+        var recipeID: UUID?
+        var text: String
+        var line: String
+
+        init(_ chip: InspectedChip, recipeID: UUID?) {
+            self.recipeID = recipeID
+            text = chip.text
+            line = chip.line
+        }
+    }
+
+    private var countdowns: [Key: ChipCountdown] = [:]
+    @ObservationIgnored private var tasks: [Key: Task<Void, Never>] = [:]
+    @ObservationIgnored private var activity: (any NSObjectProtocol)?
+    @ObservationIgnored private let ring: () -> Void
+
+    init(ring: @escaping () -> Void) {
+        self.ring = ring
+    }
+
+    func countdown(for key: Key, duration: TimeInterval) -> ChipCountdown {
+        countdowns[key] ?? ChipCountdown(duration: duration)
+    }
+
+    func start(_ key: Key, duration: TimeInterval) {
+        var countdown = countdown(for: key, duration: duration)
+        guard !countdown.isRunning else { return }
+        countdown.start(at: .now)
+        countdowns[key] = countdown
+
+        let remaining = countdown.remaining(at: .now)
+        tasks[key] = Task { [weak self] in
+            // the continuous clock keeps counting while the Mac sleeps
+            try? await Task.sleep(for: .seconds(remaining), tolerance: .milliseconds(100), clock: .continuous)
+            guard !Task.isCancelled else { return }
+            self?.finish(key)
+        }
+        updateActivity()
+    }
+
+    func pause(_ key: Key) {
+        stopTask(key)
+        countdowns[key]?.pause(at: .now)
+        updateActivity()
+    }
+
+    func reset(_ key: Key) {
+        stopTask(key)
+        countdowns[key] = nil
+        updateActivity()
+    }
+
+    private func finish(_ key: Key) {
+        tasks[key] = nil
+        countdowns[key]?.state = .finished
+        updateActivity()
+        ring()
+    }
+
+    private func stopTask(_ key: Key) {
+        tasks.removeValue(forKey: key)?.cancel()
+    }
+
+    //! App Nap and idle sleep would both hold the alert back, so neither may start while a countdown runs
+    private func updateActivity() {
+        if tasks.isEmpty {
+            activity.map(ProcessInfo.processInfo.endActivity)
+            activity = nil
+        } else if activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .idleSystemSleepDisabled], reason: "Recipe timer"
+            )
+        }
+    }
+}

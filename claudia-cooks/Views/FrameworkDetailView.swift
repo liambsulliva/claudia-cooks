@@ -86,6 +86,7 @@ struct FrameworkDetailView: View {
             onOpenRecipe: selectRecipe,
             onShowInGraph: showGraph
         )
+        .chipModalHost()
         .environment(\.ingredientContextRecipeID, editingRecipeID)
         .overlay {
             if showFrameworkPicker {
