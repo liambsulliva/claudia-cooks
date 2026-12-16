@@ -133,6 +133,14 @@ struct RecipeLineReader {
             let name = openSize.replacing(in: parsed.name, with: "").trimmingCharacters(in: .whitespaces)
             if name.isEmpty || RecipeUnit.mayBecome(name) { return true }
         }
+        // "2 κουταλιές της" is a spoon whose name goes on, and "1 до" a range
+        let start = RecipeAmount.afterLead(item[...])
+        if let amount = RecipeAmount.leading(start) {
+            let rest = start[amount.numberEnd...].trimmingCharacters(in: .whitespaces)
+            if RecipeUnit.mayBecome(rest) || amount.high == nil && RecipeAmount.mayOpenRange(rest) { return true }
+        } else if RecipeAmount.mayOpenAmount(item) {
+            return true
+        }
         // a unit in a column of its own is still part of the amount
         if let groups = countCell.groups(in: item), RecipeUnit.mayBecome(groups[1] ?? "") { return true }
         // an amount waits for its name, and so does the half of one in "1/" or "1 1"
@@ -142,7 +150,7 @@ struct RecipeLineReader {
     }
 
     private static let openSize = ModelPattern(#"^(?:\([^)]*\)?|[x×](?:\s*\d[\d.,/]*\s*\p{L}*)?(?=\s|$))"#)
-    private static let countCell = ModelPattern(#"^[\d\s.,/½¼¾⅓⅔⅛]+[|｜]\s*(\p{L}+)$"#)
+    private static let countCell = ModelPattern(#"^[\d\s.,/½¼¾⅓⅔⅛]+[|｜]\s*(\p{L}[\p{L}\p{M}. ]*)$"#)
     private static let openNumber = ModelPattern(#"([\d½¼¾⅓⅔⅛])\s*[/⁄.,–-]$"#)
     private static let numberMarks = ModelPattern(#"^[\d½¼¾⅓⅔⅛][\d½¼¾⅓⅔⅛\s.,/⁄–-]*$"#)
     private static let loneMark = ModelPattern(#"^[>#*_(\[`+•-]*\s*\d{0,2}[.)\]*_`]*$"#)

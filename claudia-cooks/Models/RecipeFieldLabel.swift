@@ -74,7 +74,7 @@ nonisolated struct RecipeFieldLabel: Equatable, Sendable {
 
     private static let fieldsByName: [String: RecipeField] = {
         var fields: [String: RecipeField] = [:]
-        for (field, list) in names {
+        for (field, list) in names + RecipeLanguageWords.labels {
             for name in list.split(whereSeparator: \.isWhitespace) {
                 fields[ModelText.squashed(String(name))] = fields[ModelText.squashed(String(name))] ?? field
             }
@@ -84,7 +84,7 @@ nonisolated struct RecipeFieldLabel: Equatable, Sendable {
 
     private static let passingNames: Set<String> = Set(
         ["tip", "note", "protip", "cheftip", "chefstip", "chefsnote", "cooksnote", "hint", "consejo", "astuce", "conseil", "tipp",
-         "hinweis", "consiglio", "dica"]
+         "hinweis", "consiglio", "dica"] + RecipeLanguageWords.passingLabels.map(ModelText.squashed)
     )
 
     private static let markers: [String: RecipeField] = [

@@ -25,6 +25,12 @@ enum IngredientLineParser {
             amount += " " + name.prefix(2)
             name = name.dropFirst(3)
         }
+        // the portion at the end of "2 lb ribs" is the food
+        if name.allSatisfy(\.isWhitespace), case let start = RecipeAmount.afterLead(trimmed[...]), let unit = RecipeAmount.leading(start)?.unit,
+           !unit.unit.isLength, unit.endWithStop < end, case let food = trimmed[unit.endWithStop...].trimmingCharacters(in: .whitespaces),
+           food.first?.isLetter == true {
+            return ParsedIngredientLine(amount: trimmed[..<unit.endWithStop].trimmingCharacters(in: .whitespaces), name: food)
+        }
         // a line such as "5 cloves" ends on its unit, which is then the name
         guard !name.allSatisfy(\.isWhitespace) else { return ParsedIngredientLine(amount: nil, name: withoutArticle(trimmed)) }
         return ParsedIngredientLine(amount: amount, name: name.trimmingCharacters(in: .whitespaces))
@@ -49,7 +55,11 @@ enum IngredientLineParser {
     }
 
     private static func isPortion(_ text: Substring) -> Bool {
-        RecipeAmount.portions.contains(word(text).lowercased())
+        let portion = word(text)
+        let name = portion.lowercased()
+        guard RecipeAmount.portions.contains(name) else { return false }
+        guard let foods = RecipeLanguageWords.foodsAfterPortion[name] else { return true }
+        return !foods.contains(word(text[portion.endIndex...]).lowercased())
     }
 
     //* where the name starts, or nil when the line opens with no amount
