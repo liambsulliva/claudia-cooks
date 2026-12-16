@@ -737,6 +737,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             if let delta = chunk.choices?.first?.delta?.content, !delta.isEmpty {
                 if ttftMilliseconds == nil {
                     ttftMilliseconds = Self.milliseconds(since: started)
+                    ModelTextSignal.onFirstText?()
                 }
                 accumulated += delta
                 onAccumulatedText?(accumulated)

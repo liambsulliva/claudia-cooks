@@ -19,6 +19,7 @@ struct MiseEnPlaceDock: View {
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
     private let models = MLXModelSettingsViewModel.shared
     @State private var rejectionCount = 0
+    @State private var presses = PressDebounce()
     @State private var baseHeight: CGFloat = 108
     @State private var isModelMenuHovered = false
     @State private var isModelMenuOpen = false
@@ -125,7 +126,8 @@ struct MiseEnPlaceDock: View {
                 .onTapGesture { isPromptFocused = true }
         }
         .background {
-            if viewModel.isGenerating, primaryAction != .stop {
+            // ⌘. works in every state, also while the button shows the spinner
+            if viewModel.isGenerating {
                 Button("Stop") { viewModel.stopGeneration() }
                     .keyboardShortcut(".", modifiers: .command)
                     .opacity(0)
@@ -247,6 +249,7 @@ struct MiseEnPlaceDock: View {
 
     private enum PrimaryAction {
         case send
+        case wait
         case stop
         case acceptAll
     }
@@ -256,7 +259,7 @@ struct MiseEnPlaceDock: View {
             return .send
         }
         if viewModel.isGenerating {
-            return .stop
+            return viewModel.isWaitingForText ? .wait : .stop
         }
         return viewModel.hasPendingRecipeEdit ? .acceptAll : .send
     }
@@ -269,8 +272,15 @@ struct MiseEnPlaceDock: View {
     @ViewBuilder
     private var primaryButton: some View {
         switch primaryAction {
+        case .wait:
+            ProgressView()
+                .controlSize(.small)
+                .frame(width: 32, height: 32)
+                .background(Color.primary.opacity(0.1), in: Circle())
+                .accessibilityLabel("Waiting for the model")
+                .help("Waiting for the model (⌘. to stop)")
         case .stop:
-            Button(action: { viewModel.stopGeneration() }) {
+            Button(action: { press { viewModel.stopGeneration() } }) {
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(.white)
                     .frame(width: 8, height: 8)
@@ -280,11 +290,10 @@ struct MiseEnPlaceDock: View {
             }
             .buttonStyle(.plain)
             .clickablePointer()
-            .keyboardShortcut(".", modifiers: .command)
             .accessibilityLabel("Stop")
             .help("Stop (⌘.)")
         case .acceptAll:
-            Button(action: viewModel.acceptAllPendingRecipeEditChanges) {
+            Button(action: { press(viewModel.acceptAllPendingRecipeEditChanges) }) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.white)
@@ -458,12 +467,21 @@ struct MiseEnPlaceDock: View {
             return
         }
 
-        if isEditingGeneratedRecipe {
-            viewModel.submitEditPromptDraft()
+        press {
+            if isEditingGeneratedRecipe {
+                viewModel.submitEditPromptDraft()
+            } else {
+                viewModel.submitRecipePrompt(viewModel.promptDraft)
+            }
+        }
+    }
+
+    //* the button changes its job in place, so a double-click would send a request and stop it
+    private func press(_ action: () -> Void) {
+        guard presses.allows() else {
             return
         }
-
-        viewModel.submitRecipePrompt(viewModel.promptDraft)
+        action()
     }
 }
 
