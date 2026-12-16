@@ -103,7 +103,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             framework: framework,
             selections: selections
         )
-        let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
+        let language = RecipeGenerationLanguagePreferenceStore.language(for: selections)
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
         let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()
         let ingredientPrefix = selections.flatMap {
@@ -206,7 +206,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             framework: framework,
             selections: selections
         )
-        let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
+        let language = RecipeGenerationLanguagePreferenceStore.language(for: selections)
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
         let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()
 
@@ -317,7 +317,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         }
 
         let baseURL = try await serverController.ensureRunning()
-        let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
+        let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
         let sanitizedEdit = Self.sanitizeUntrustedInput(editPrompt)
@@ -513,7 +513,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             language.promptOpening,
             "Practical home-cook recipe writer. Use only selected ingredients plus basic pantry staples (salt, pepper, oil, water, vinegar) when needed.",
             RecipeFramework.sharedCookingSkillGuardrail,
-            framework.cookingSkill(for: measurementSystem),
+            framework.cookingSkill(for: measurementSystem ?? (language == .english ? nil : .metric)),
             unitLine,
             prefBlock,
             """
@@ -526,8 +526,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             1. Concise cooking step.
             K:
             1. Concise tip.\(macroLine)
-            \(RecipeFigure.guidance(for: framework))
-            Prefix each of these lines with X: as in X: Storage: Chill overnight
+            \(RecipeFigure.guidance(for: framework, example: language.sectionExample))
+            Prefix each of these lines with X: as in X: \(language.sectionExample)
             \(language.lineFormatReminder)
             """
         ]

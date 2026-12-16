@@ -86,7 +86,9 @@ enum RecipeMarkdownChipRules {
 
     //* 40 C, too few digits to be a temperature without help and too many to be cups
     static func lowCelsius(_ candidate: Candidate) -> Verdict {
-        warmth.matches(candidate.before) && preposition.matches(candidate.before) && BareTemperature.ending.matches(candidate.after)
+        // nobody writes 74C for cups, whatever the language around it
+        if attachedCelsius.matches(candidate.text) { return insideNutrition(candidate) ? .reject : .keep }
+        return warmth.matches(candidate.before) && preposition.matches(candidate.before) && BareTemperature.ending.matches(candidate.after)
             && !insideNutrition(candidate) ? .keep : .reject
     }
 
@@ -98,6 +100,7 @@ enum RecipeMarkdownChipRules {
 
     private static let bareScale = ModelPattern(#"^[-−]?[\d\s]+(?:[FC]?\s*(?:to|or|[-‐‑–—])\s*[\d\s]+)?\s*[FC]$"#, options: [])
     private static let bareCelsius = ModelPattern(#"^\d(?:\s*(?:to|or|[-‐‑–—])\s*\d)?\s?C$"#, options: [])
+    private static let attachedCelsius = ModelPattern(#"^[5-9]\dC$"#, options: [])
     private static let chilled = ModelPattern(#"\b(?:chill\w*|stor(?:e|ed|es|ing|age)|refrigerat\w*|fridge|freez\w*|cool\w*|cold|keep|kept)\b"#)
     private static let warmth = ModelPattern(
         #"\b(?:chill\w*|stor(?:e|ed|es|ing|age)|refrigerat\w*|fridge|freez\w*|cool\w*|cold|keep|kept|warm\w*|lukewarm|heat\w*|hot|temp|temps|"#

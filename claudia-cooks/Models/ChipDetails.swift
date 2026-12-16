@@ -34,7 +34,9 @@ struct ChipDetails: Equatable {
     //* the food an ingredient line names, as in garlic for 2 cloves garlic, minced
     static func ingredientName(in line: String) -> String? {
         let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.hasSuffix("."), text.prefixMatch(of: #/(?i:about\s+)?[\d.½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚]/#) != nil else { return nil }
+        guard let last = text.last, !".。।".contains(last) else { return nil }
+        if let name = localName(in: text) { return name }
+        guard text.prefixMatch(of: #/(?i:about\s+)?[\d.½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚]/#) != nil else { return nil }
 
         var rest = text.replacing(#/\([^()]*\)/#, with: " ")[...]
         let amount = #/\s*(?i:about|approximately|plus|and|to|or|x|of)?\s*[\-‐‑–—\/+,×]?\s*(?:\d[\d.,\/⁄]*|[½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚])+/#
@@ -55,6 +57,17 @@ struct ChipDetails: Equatable {
             ? nil : name
     }
 
+    //* aceite for 2 cucharadas de aceite, or nil when the line's unit is an English one
+    private static func localName(in line: String) -> String? {
+        let start = RecipeAmount.afterLead(line[...])
+        guard let amount = RecipeAmount.leading(start) else { return nil }
+        let word = line[amount.numberEnd...].drop { $0 == " " }.prefix(while: \.isLetter).lowercased()
+        let isPortion = RecipeAmount.portions.contains(word) && !unitWords.contains(word)
+        guard amount.unit?.isLocal == true || start.startIndex > line.startIndex && line.prefixMatch(of: #/大さじ|小さじ|カップ/#) != nil || isPortion else { return nil }
+        let name = IngredientLineParser.parse(line).name.replacing(#/^(?i:de\s|di\s|d['’]|del\s|av\s)\s*/#, with: "")
+        return name.prefix { !",;(、，（".contains($0) }.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private static let unitWords: Set<String> = ChipMeasure.countWords.union(ChipMeasure.Unit.byName.keys)
         .union(["of", "fl", "fluid", "t", "doz", "dozen", "dozens"])
 }
@@ -71,7 +84,7 @@ private struct ChipNumbers {
     var items: [Item] = []
 
     init(_ text: String) {
-        let pattern = #/(\d+)(?:\s+and)?\s+(\d{1,2})[\/⁄](\d{1,2})|(\d{1,2})[\/⁄](\d{1,2})|(\d*)\s?([½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚])|\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+/#
+        let pattern = #/(\d+)(?:\s+and)?\s+(\d{1,2})[\/⁄](\d{1,2})|(\d{1,2})[\/⁄](\d{1,2})|(\d*)\s?([½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚])|[1-9]\d{0,2}(?:,\d{3})+(?!\d)(?:\.\d+)?|\d+,\d{1,3}(?!\d)|\d+(?:\.\d+)?|\.\d+/#
         let matches = text.matches(of: pattern)
         for (index, match) in matches.enumerated() {
             func number(_ part: Substring??) -> Double? { part.flatMap { $0 }.flatMap { Double($0) } }
@@ -84,7 +97,9 @@ private struct ChipNumbers {
             } else if let character = output.7?.first, let part = Self.fractions[character] {
                 value = (number(output.6) ?? 0) + part
             } else {
-                let digits = output.0.replacing(",", with: "")
+                // 1,5 is one and a half, and 1,000 a thousand
+                let isDecimal = output.0.wholeMatch(of: #/(?:\d+,\d{1,2}|0+,\d{3})/#) != nil
+                let digits = output.0.replacing(",", with: isDecimal ? "." : "")
                 value = Double(digits.hasPrefix(".") ? "0" + digits : String(digits))
             }
             let end = index + 1 < matches.count ? matches[index + 1].range.lowerBound : text.endIndex
@@ -105,7 +120,8 @@ private struct ChipNumbers {
     }
 
     static func joinsRange(_ text: String) -> Bool {
-        isDash(text) || ["to", "or"].contains(text.trimmingCharacters(in: .whitespaces))
+        let word = text.trimmingCharacters(in: .whitespaces)
+        return isDash(text) || ["to", "or", "a", "o"].contains(word) || RecipeTimeWords.ranges.contains(word)
     }
 
     static func multiplies(_ text: String) -> Bool {
@@ -247,8 +263,8 @@ enum ChipMeasure {
 
     static func rows(for text: String, gramsPerCup: Double?) -> [ChipRow] {
         // T is a tablespoon and t a teaspoon, which lowercasing would lose
-        let text = spoons.reduce(text) { $1.pattern.replacing(in: $0, with: $1.name) }
-        let numbers = ChipNumbers(text).items
+        let text = spoons.reduce(Self.unitLast(text)) { $1.pattern.replacing(in: $0, with: $1.name) }
+        let numbers = inGrams(ChipNumbers(text).items)
         guard let last = numbers.last, let unit = unit(named: last.following) else {
             if numbers.last?.following.trimmingCharacters(in: .whitespaces).hasPrefix("doz") == true {
                 let counts = numbers.map { ($0.value * 12).formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) }
@@ -281,6 +297,13 @@ enum ChipMeasure {
         return rows
     }
 
+    //* 1 and 1/2 大さじ for 大さじ1と1/2, the one amount written with its unit first
+    private static func unitLast(_ text: String) -> String {
+        let text = RecipeTimeWords.folded(text)
+        guard let match = text.wholeMatch(of: #/\s*(大さじ|小さじ|カップ)\s*(\d.*|[½¼¾⅓⅔])/#) else { return text }
+        return match.output.2.replacing("と", with: " and ") + " " + match.output.1
+    }
+
     private static func row(_ label: String, _ values: [String]) -> ChipRow? {
         values.isEmpty ? nil : ChipRow(label: label, value: values.joined(separator: " · "))
     }
@@ -290,7 +313,24 @@ enum ChipMeasure {
             .split { $0.isWhitespace || "-‐‑,".contains($0) }
             .filter { $0 != "and" }
             .joined(separator: " ")
-        return Unit.byName[name]
+        return Unit.byName[name] ?? localUnit(named: text.trimmingCharacters(in: .whitespaces))
+    }
+
+    //* 2 Pfund as 1000 g, since a German, Dutch or Danish pound is half a kilogram and no US unit
+    private static func inGrams(_ numbers: [ChipNumbers.Item]) -> [ChipNumbers.Item] {
+        guard let last = numbers.last, RecipeUnit.leading(last.following[...])?.unit == .metricPound else { return numbers }
+        let isProduct = numbers.dropLast().contains { ChipNumbers.multiplies($0.following) }
+        return numbers.enumerated().map { index, item in
+            let isLast = index == numbers.count - 1
+            return ChipNumbers.Item(
+                value: isLast || !isProduct ? item.value * RecipeUnit.metricPound.base : item.value, following: isLast ? " g" : item.following
+            )
+        }
+    }
+
+    private static func localUnit(named text: String) -> Unit? {
+        guard let written = RecipeUnit.leading(text[...]), written.endWithStop == text.endIndex else { return nil }
+        return written.unit.names.lazy.compactMap { Unit.byName[$0] }.first
     }
 
     private static func amount(_ numbers: [ChipNumbers.Item], unit: Unit) -> Amount? {
@@ -414,7 +454,8 @@ enum ChipTemperature {
         text.lowercased().contains { "fc℉℃".contains($0) }
     }
 
-    static func rows(for text: String, line: String, pageScale: String? = nil) -> [ChipRow] {
+    static func rows(for raw: String, line: String, pageScale: String? = nil) -> [ChipRow] {
+        let text = RecipeHeatWords.inEnglish(raw, pageScale: pageScale) ?? raw
         var lowercased = text.lowercased()
         if let mark = lowercased.prefixMatch(of: #/gas(?:\s*mark)?/#) {
             return gasRows(for: String(text[mark.range.upperBound...]), line: line)
@@ -439,7 +480,7 @@ enum ChipTemperature {
             ChipRow(label: "Celsius", value: joined(celsius.map(String.init)) + "°C")
         ]
 
-        guard isOven(line, around: text) else { return rows }
+        guard isOven(line, around: raw) else { return rows }
         let exact = isCelsius ? values.map(Double.init) : values.map { Double($0 - 32) * 5 / 9 }
         let marks = exact.compactMap { gasMark(celsius: $0) }
         if marks.count == values.count {
@@ -501,7 +542,7 @@ enum ChipTemperature {
             return (ovenEnd ?? text.startIndex) > (otherEnd ?? text.startIndex)
         }
         let after = text[start...]
-        return after.contains(oven) || !after.contains(other)
+        return after.contains(oven) || !after.contains(other) && RecipeHeatWords.isOven(line) != false
     }
 
     private static func gasMark(celsius: Double) -> String? {
@@ -572,6 +613,12 @@ struct ChipDuration: Equatable {
     }
 
     init?(_ raw: String) {
+        // English first, so a word two languages share keeps its English meaning
+        guard let read = Self(english: raw) ?? RecipeTimeWords.inEnglish(raw).flatMap({ Self(english: $0) }) else { return nil }
+        self = read
+    }
+
+    private init?(english raw: String) {
         let text = Self.inDigits(raw)
         var total = 0.0
         var held: [Double] = []

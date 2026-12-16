@@ -104,9 +104,10 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             tips: []
         )
 
+        let language = RecipeGenerationLanguagePreferenceStore.language(for: selections)
         let titleSummaryResponse = try await streamChatResponse(
             container: container,
-            instructions: titleSummarySystemPrompt(for: framework),
+            instructions: titleSummarySystemPrompt(for: framework, language: language),
             userMessage: titleSummaryUserPrompt(framework: framework, selections: selections),
             maxTokens: 180
         ) { partialText in
@@ -132,10 +133,11 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
 
         let ingredientsResponse = try await streamChatResponse(
             container: container,
-            instructions: ingredientsSystemPrompt(for: framework),
+            instructions: ingredientsSystemPrompt(for: framework, language: language),
             userMessage: ingredientsUserPrompt(
                 framework: framework,
                 selections: selections,
+                language: language,
                 title: recipe.title,
                 summary: recipe.summary
             ),
@@ -161,7 +163,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
 
         let instructionsResponse = try await streamChatResponse(
             container: container,
-            instructions: instructionsSystemPrompt(for: framework),
+            instructions: instructionsSystemPrompt(for: framework, language: language),
             userMessage: instructionsUserPrompt(
                 framework: framework,
                 selections: selections,
@@ -255,7 +257,9 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
 
         let session = ChatSession(
             container,
-            instructions: recipeEditSystemPrompt,
+            instructions: recipeEditSystemPrompt(
+                language: RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
+            ),
             generateParameters: GenerateParameters(
                 maxTokens: 700,
                 temperature: 0.1,
@@ -421,12 +425,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         return "\n\(preferredMeasurementSystem.systemPromptInstruction)"
     }
 
-    private var preferredGenerationLanguage: RecipeGenerationLanguage {
-        RecipeGenerationLanguagePreferenceStore.preferredLanguage
-    }
-
-    private var ingredientTranslationSuffix: String {
-        preferredGenerationLanguage.ingredientTranslationNote.map { "\n\($0)" } ?? ""
+    private func ingredientTranslationSuffix(_ language: RecipeGenerationLanguage) -> String {
+        language.ingredientTranslationNote.map { "\n\($0)" } ?? ""
     }
 
     private var ingredientQuantityExampleHint: String {
@@ -434,13 +434,9 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             ?? "e.g. \"2\", \"1 tbsp\", \"200 g\""
     }
 
-    private var ingredientJSONExample: String {
-        preferredGenerationLanguage.ingredientJSONExample(measurementSystem: preferredMeasurementSystem)
-    }
-
-    private func titleSummarySystemPrompt(for framework: RecipeFramework) -> String {
+    private func titleSummarySystemPrompt(for framework: RecipeFramework, language: RecipeGenerationLanguage) -> String {
         """
-        \(preferredGenerationLanguage.promptOpening)
+        \(language.promptOpening)
         You are a practical cooking assistant for home cooks.
         \(framework.mlxCategoryGuidance)
         Write a concise recipe title and one-sentence summary for a \(framework.title.lowercased()) dish (\(framework.dishExamples)) from the user's selections.
@@ -448,31 +444,31 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         Use only the selected ingredients plus common pantry staples such as salt, pepper, oil, water, and vinegar ONLY if applicable.
         Do not invent unavailable specialty ingredients.\(measurementSystemPromptSuffix)
         Reply with a single JSON object only. No markdown, no code fences, no commentary, no thinking tags.
-        \(preferredGenerationLanguage.jsonReminder)
+        \(language.jsonReminder)
         Required keys: title, summary.
         Example shape:
         {"title":"Garlic Herb Chicken","summary":"A quick skillet dinner with crisp skin and fresh herbs."}
         """
     }
 
-    private func ingredientsSystemPrompt(for framework: RecipeFramework) -> String {
+    private func ingredientsSystemPrompt(for framework: RecipeFramework, language: RecipeGenerationLanguage) -> String {
         """
-        \(preferredGenerationLanguage.promptOpening)
+        \(language.promptOpening)
         You are a practical cooking assistant for home cooks.
         \(framework.mlxCategoryGuidance)
         Generate the ingredient list for a concise \(framework.title.lowercased()) dish (\(framework.dishExamples)) from the user's selections.
         List amounts appropriate to the dish style (e.g. enough broth for soup, enough bread for handhelds, enough starch for a bowl).
         Use only the selected ingredients plus common pantry staples such as salt, pepper, oil, water, and vinegar ONLY if applicable.
-        Do not invent unavailable specialty ingredients.\(ingredientTranslationSuffix)\(measurementSystemPromptSuffix)
+        Do not invent unavailable specialty ingredients.\(ingredientTranslationSuffix(language))\(measurementSystemPromptSuffix)
         Reply with a single JSON object only. No markdown, no code fences, no commentary, no thinking tags.
-        \(preferredGenerationLanguage.jsonReminder)
+        \(language.jsonReminder)
         Required key: ingredients.
-        ingredients must be a JSON array of objects. Each object requires "name" (ingredient only, no amount, no variant, e.g. "\(preferredGenerationLanguage.ingredientNameFieldExample)").
+        ingredients must be a JSON array of objects. Each object requires "name" (ingredient only, no amount, no variant, e.g. "\(language.ingredientNameFieldExample)").
         Include "quantity" (\(ingredientQuantityExampleHint)) and ensure that measurements are included when applicable to the ingredient.
-        Include "variant" only when a catalog ingredient has multiple types and you need to disambiguate which type you used (e.g. "\(preferredGenerationLanguage.ingredientVariantFieldExample)"); omit it otherwise.
-        The app concatenates quantity, variant, and name for markdown in a natural order (e.g. quantity "2" + variant "\(preferredGenerationLanguage.ingredientVariantFieldExample)" + name "\(preferredGenerationLanguage.ingredientNameFieldExample)").
+        Include "variant" only when a catalog ingredient has multiple types and you need to disambiguate which type you used (e.g. "\(language.ingredientVariantFieldExample)"); omit it otherwise.
+        The app concatenates quantity, variant, and name for markdown in a natural order (e.g. quantity "2" + variant "\(language.ingredientVariantFieldExample)" + name "\(language.ingredientNameFieldExample)").
         Example shape:
-        \(ingredientJSONExample)
+        \(language.ingredientJSONExample(measurementSystem: preferredMeasurementSystem))
         """
     }
 
@@ -490,9 +486,9 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         """
     }
 
-    private func instructionsSystemPrompt(for framework: RecipeFramework) -> String {
+    private func instructionsSystemPrompt(for framework: RecipeFramework, language: RecipeGenerationLanguage) -> String {
         """
-        \(preferredGenerationLanguage.promptOpening)
+        \(language.promptOpening)
         You are a practical cooking assistant for home cooks.
         \(framework.mlxCategoryGuidance)
         Write clear, safe, realistic cooking instructions for a \(framework.title.lowercased()) dish (\(framework.dishExamples)).
@@ -500,18 +496,18 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         Use the provided ingredient list exactly; do not add new ingredients beyond common pantry staples already listed.
         When mentioning amounts in steps, use the same measurement units as the ingredient list.\(measurementSystemPromptSuffix)
         Reply with a single JSON object only. No markdown, no code fences, no commentary, no thinking tags.
-        \(preferredGenerationLanguage.jsonReminder)
+        \(language.jsonReminder)
         Include steps. Omit tips when unnecessary. extras is an array of strings, one per line below.
-        \(RecipeFigure.guidance(for: framework))
+        \(RecipeFigure.guidance(for: framework, example: language.sectionExample))
         steps and tips must be JSON arrays of strings.
         Example shape:
-        {"steps":["Season the chicken.","Sear until golden, then finish in the oven."],"tips":["Rest before slicing."],"extras":["Storage: Chill overnight"]}
+        {"steps":["Season the chicken.","Sear until golden, then finish in the oven."],"tips":["Rest before slicing."],"extras":["\(language.sectionExample)"]}
         """
     }
 
-    private var recipeEditSystemPrompt: String {
+    private func recipeEditSystemPrompt(language: RecipeGenerationLanguage) -> String {
         """
-        \(preferredGenerationLanguage.promptOpening)
+        \(language.promptOpening)
         You edit generated recipes by calling recipe patch tools.
         Use tool calls only. Do not reply with a full rewritten recipe, markdown, commentary, or thinking tags.
 
@@ -519,12 +515,16 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         set_title, set_summary,
         add_ingredient, replace_ingredient, remove_ingredient,
         add_step, replace_step, remove_step,
-        add_tip, replace_tip, remove_tip.
+        add_tip, replace_tip, remove_tip,
+        add_section, replace_section, remove_section,
+        scale_servings, set_units.
 
         Use 1-based indexes. For replacements and removals, include the original text in "from".
         For additions and replacements, include the new text in "to".
-        Return only the smallest set of tool calls needed to satisfy the user's edit request.\(ingredientTranslationSuffix)\(measurementSystemPromptSuffix)
-        \(preferredGenerationLanguage.jsonReminder)
+        Optional sections have no index or "from". Name each one by its "heading".
+        To change only the serving count or the unit system, call scale_servings or set_units alone. The app recalculates every amount.
+        Return only the smallest set of tool calls needed to satisfy the user's edit request.\(ingredientTranslationSuffix(language))\(measurementSystemPromptSuffix)
+        \(language.jsonReminder)
         """
     }
 
@@ -540,6 +540,14 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         let toProperty = [
             "type": "string",
             "description": "The new text to add or replace with."
+        ] as [String: any Sendable]
+        let headingProperty = [
+            "type": "string",
+            "description": "The section's heading, such as Storage."
+        ] as [String: any Sendable]
+        let sectionTextProperty = [
+            "type": "string",
+            "description": "The section's text without its heading, as plain text on one line."
         ] as [String: any Sendable]
 
         return [
@@ -608,6 +616,38 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                 description: "Remove a recipe tip.",
                 properties: ["index": indexProperty, "from": fromProperty],
                 required: []
+            ),
+            recipeEditToolSchema(
+                name: "add_section",
+                description: "Add an optional section, such as Storage or Equipment.",
+                properties: ["heading": headingProperty, "to": sectionTextProperty],
+                required: ["heading", "to"]
+            ),
+            recipeEditToolSchema(
+                name: "replace_section",
+                description: "Replace the text of an optional section, found by its heading.",
+                properties: ["heading": headingProperty, "to": sectionTextProperty],
+                required: ["heading", "to"]
+            ),
+            recipeEditToolSchema(
+                name: "remove_section",
+                description: "Remove an optional section.",
+                properties: ["heading": headingProperty],
+                required: ["heading"]
+            ),
+            recipeEditToolSchema(
+                name: "scale_servings",
+                description: "Scale the whole recipe to a new serving count.",
+                properties: ["servings": ["type": "integer", "description": "The new number of servings."] as [String: any Sendable]],
+                required: ["servings"]
+            ),
+            recipeEditToolSchema(
+                name: "set_units",
+                description: "Show the whole recipe in metric or US units.",
+                properties: [
+                    "system": ["type": "string", "enum": ["metric", "US"], "description": "The unit system to show."] as [String: any Sendable]
+                ],
+                required: ["system"]
             )
         ]
     }
@@ -688,6 +728,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
     private func ingredientsUserPrompt(
         framework: RecipeFramework,
         selections: RecipeSelections,
+        language: RecipeGenerationLanguage,
         title: String,
         summary: String
     ) -> String {
@@ -700,7 +741,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         let variantInstruction = variantSelectionPromptLines(
             for: selections,
             categories: framework.applicableCategories,
-            language: preferredGenerationLanguage
+            language: language
         )
 
         let customInstruction = context.customPrompt.isEmpty
@@ -714,7 +755,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             Recipe title: \(sanitizePromptText(title))
             Summary: \(sanitizePromptText(summary))
 
-            Generate the ingredient list for this recipe.\(ingredientInstruction)\(variantInstruction)\(ingredientTranslationSuffix)\(customInstruction)
+            Generate the ingredient list for this recipe.\(ingredientInstruction)\(variantInstruction)\(ingredientTranslationSuffix(language))\(customInstruction)
             Return one JSON object with key ingredients only.
             Each ingredient is an object with "name" (no amount), optional "quantity", and optional "variant" (only for typed catalog items).
             Start with { and end with }. Do not wrap the JSON in markdown.

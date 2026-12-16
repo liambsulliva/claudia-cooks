@@ -5,8 +5,9 @@ cd "$(dirname "$0")/../claudia-cooks"
 awk 'tolower($0) ~ /layers/ { print FILENAME ":" FNR ": " $0; found = 1 } END { exit found }' \
     Services/TurboFieldfare/TurboFieldfareBackend.swift Services/MLX/MLXClient.swift
 for file in Services/TurboFieldfare/TurboFieldfareBackend.swift Services/MLX/MLXClient.swift; do
-    awk '/Storage: Chill overnight/ { found = 1 } END { exit !found }' "$file"
+    awk '/guidance\(for: framework, example: language.sectionExample\)/ { found = 1 } END { exit !found }' "$file"
 done
+awk '/Storage: Chill overnight/ { found = 1 } END { exit !found }' Models/RecipeGenerationLanguage.swift
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 cat > "$out/main.swift" <<'SWIFT'
