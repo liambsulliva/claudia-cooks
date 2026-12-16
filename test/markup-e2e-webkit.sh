@@ -295,6 +295,7 @@ for (name, html) in [
     ("styled spans", "<span style='font-weight:700;color:red;font-size:30px'>red</span> <span style='font-style:italic'>slant</span>"),
     ("line breaks", "one<br>two<br><br>three"),
     ("divs", "<div>one</div><div>two <div>three</div></div>"),
+    ("text around a div in a div", "<div>a<div>b<div>c</div></div>d</div>"),
     ("a quote and code", "<blockquote>said</blockquote><pre>a\n  b</pre>"),
     ("a link and an image", "<p>See <a href='https://example.com'>this</a> <img src='data:,'></p>"),
     ("amounts", "<p>Add 2 cups stock, then simmer for 15 minutes at 180°C.</p>"),
@@ -314,6 +315,7 @@ for (name, html) in [
         let after = await page.paste(html: html)
         await check(what, keepsTitle: place != "the title")
         Check.that(after != recipe, "\(what): nothing was pasted")
+        Check.that(await page.isTrue("!document.querySelector('.recipe-body li :is(p, div, ul, ol, li)')"), "\(what): an item holds another line")
         if place == "the title" {
             let body = { (markdown: String) in markdown.components(separatedBy: "</h1>").dropFirst().joined(separator: "</h1>") }
             Check.that(body(after) == body(recipe), "\(what): the text under it\(lineChanges(body(after), body(recipe)))")

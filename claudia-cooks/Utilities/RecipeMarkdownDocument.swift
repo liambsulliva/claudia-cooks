@@ -1225,15 +1225,14 @@ enum RecipeMarkdownDocument {
                 blocks('ul > *, ol > *').forEach(function(child) {
                     if (child.matches('ul, ol')) unwrap(child); else if (child.tagName !== 'LI') rename(child, 'li');
                 });
-                blocks('li').forEach(function(item) {
+                blocks('li').forEach(function split(item) {
                     if (!holdsBlocks(item)) return;
                     wrapLoose(item, 'p');
                     Array.from(item.children).forEach(function(block) {
-                        if (block.matches('ul, ol')) {
-                            item.before.apply(item, Array.from(block.children));
-                        } else {
-                            item.before(rename(block, 'li'));
-                        }
+                        // a block can hold more blocks, so each new item is split too
+                        var items = block.matches('ul, ol') ? Array.from(block.children) : [rename(block, 'li')];
+                        item.before.apply(item, items);
+                        items.forEach(split);
                     });
                     item.remove();
                 });
