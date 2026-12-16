@@ -184,12 +184,15 @@ enum RecipeMarkdownDiffRenderer {
         let before = labelledLines(macros.base)
         let after = labelledLines(macros.proposed)
         let allLabels = labelledLines(RecipeMacros(servings: 0, calories: 0, proteinGrams: 0, carbsGrams: 0, fatGrams: 0))
-        let items = allLabels.compactMap { entry -> String? in
+        let numbers = allLabels.compactMap { entry -> String? in
             let old = before.first { $0.label == entry.label }?.line
             let new = after.first { $0.label == entry.label }?.line
             guard old != nil || new != nil else { return nil }
             return lineHTML(before: old, after: new, marker: "•", changeID: nil, actions: "")
         }
+        // an edit prompt only ever sets the five numbers, so the other lines stay
+        let others = (macros.proposed ?? macros.base)?.others ?? []
+        let items = numbers + others.map { lineHTML(before: $0, after: $0, marker: "•", changeID: nil, actions: "") }
         guard !items.isEmpty else {
             return ""
         }

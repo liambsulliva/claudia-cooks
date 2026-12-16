@@ -147,7 +147,7 @@ enum RecipeMarkdownIngredientsParser {
         }
 
         let title = String(line.dropFirst(3))
-        return MarkdownToHTML.strippingInlineMarkers(stripMarkup(title)).trimmingCharacters(in: .whitespacesAndNewlines)
+        return MarkdownToHTML.plainText(title).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func bulletListItem(from line: String) -> String? {
@@ -157,7 +157,7 @@ enum RecipeMarkdownIngredientsParser {
 
         let item = String(line.dropFirst(2))
             .replacingOccurrences(of: #"^\s*\[[ xX]\]\s+|__|`"#, with: "", options: .regularExpression)
-        return MarkdownToHTML.unescapeMarkdown(MarkdownToHTML.strippingInlineMarkers(stripMarkup(item)))
+        return MarkdownToHTML.plainText(item)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -207,23 +207,6 @@ enum RecipeMarkdownIngredientsParser {
         }
 
         return false
-    }
-
-    private static func stripMarkup(_ text: String) -> String {
-        var result = text
-
-        if let tagStart = result.firstIndex(of: "<"),
-           let tagEnd = result[tagStart...].firstIndex(of: ">") {
-            result.removeSubrange(tagStart...tagEnd)
-            return stripMarkup(result.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-
-        return result
-            .replacingOccurrences(of: "&amp;", with: "&")
-            .replacingOccurrences(of: "&lt;", with: "<")
-            .replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&quot;", with: "\"")
-            .replacingOccurrences(of: "&#39;", with: "'")
     }
 
     private static func isPlaceholder(_ line: String) -> Bool {
