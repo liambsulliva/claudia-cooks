@@ -446,6 +446,31 @@ Check.equal(after("", wordy).steps, ["Salt the chops.", "Add ingredients 2 to 3 
 Check.equal(after("", wordy.replacingOccurrences(of: "1. Salt", with: "Salt").replacingOccurrences(of: "2. Add", with: "Add")).steps,
             ["Salt the chops.", "Add ingredients 2 to 3 and fry."], "a step that opens like an edit, with no number")
 
+// a rewrite turns any set of sections into its own, and leaves the others alone when it stops early
+let kept = ["Storage: Chill overnight", "Serving ideas: Rice", "Olive Style: Add olives", "Seed Style: Add seeds", "Storage: Freeze", "Layers: Pork > Butter > Salt",
+            "Layers: Pork > Salt", "Equipment: A pan", "保存: 冷蔵庫で2日", "Keep it <warm> at 5:30"]
+func sorted(_ recipe: GeneratedRecipe) -> [String] { recipe.extras.sorted() }
+for index in 0..<300 {
+    var old = pork
+    var new = pork
+    old.extras = (0..<random(4)).map { _ in pick(kept) }
+    new.extras = (0..<random(4)).map { _ in pick(kept) }
+    for recipe in [old, new] where recipe.extras.filter({ $0.hasPrefix("Layers") }).count > 1 { old.extras = []; new.extras = [] }
+    new.macros = RecipeMacros(servings: 2, calories: 300, proteinGrams: 30, carbsGrams: 2, fatGrams: 20)
+    let patch = RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: RecipeLineFormatParser.formatRecipe(new), to: old), to: old)
+    let layers = new.layersLine == nil ? old.extras.filter { $0.hasPrefix("Layers") } : []
+    Check.equal(sorted(patch.recipe), (new.extras + layers).sorted(), "rewrite \(index) of \(old.extras)")
+    var review = RecipeEditPendingDiff(recipe: old)
+    review.merge(patch.changes)
+    Check.equal(sheet(review.proposedRecipe), sheet(patch.recipe), "the review of rewrite \(index)")
+    for change in review.changes { review.reject(change.id) }
+    Check.equal(sorted(review.proposedRecipe), sorted(old), "rejecting rewrite \(index)")
+    let part = RecipeResponseParser.edits(from: "T: Pork Chops\nS: A quick dinner.\nI:\n1. 4 | pork chops", to: old)
+    Check.that(!part.contains { $0.name.hasSuffix("section") }, "a rewrite that stopped early took out \(part)")
+}
+let twice = RecipeLineFormatParser.parse(written + "\nX: Storage: Chill.\n\n" + written + "\nX: Storage: Freeze.\nX: Equipment: A pan.", isComplete: true)
+Check.equal(twice.recipe?.extras, ["Storage: Freeze.", "Equipment: A pan."], "the sections of the last copy")
+
 func row(_ text: String) -> [String] {
     RecipeLineFormatParser.parseIngredientColumns(text).map { [$0.quantity ?? "", $0.name, $0.variant ?? ""] } ?? []
 }

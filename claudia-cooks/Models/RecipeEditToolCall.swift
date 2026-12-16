@@ -26,6 +26,8 @@ enum RecipeEditSection: String, Sendable {
     case ingredients
     case steps
     case tips
+    //* the optional sections, one change for each
+    case extras
     case macros
 }
 
@@ -61,6 +63,11 @@ struct RecipeEditToolCall: Equatable, Sendable {
             return [RecipeEditToolCall(name: name, arguments: RecipeEditToolArguments(reading: arguments, for: name))]
         }
 
+        if let (name, heading) = sectionEdit(verb: verb, target: target, isSection: target != nil && target == holder["section"]?.text) {
+            let arguments = holder[argumentKeys] ?? value[argumentKeys] ?? holder
+            return [RecipeEditToolCall(name: name, arguments: RecipeEditToolArguments(reading: arguments, for: name, heading: heading))]
+        }
+
         let nested = members.flatMap { member -> [RecipeEditToolCall] in
             // a call keyed by its own name, as in {"set_title": {"to": "Bowl"}}
             if member.value.members != nil, let name = canonicalName(member.key) {
@@ -70,11 +77,29 @@ struct RecipeEditToolCall: Equatable, Sendable {
         }
         guard nested.isEmpty else { return nested }
         return members.compactMap { member in
+            if let text = member.value.text, RecipeLineReader.namesExtra(member.key),
+               let line = RecipeSection.line(from: text, heading: capitalized(member.key)) {
+                return RecipeEditToolCall(name: "replace_section", arguments: RecipeEditToolArguments(to: line))
+            }
             guard let text = member.value.text, let field = RecipeFieldLabel.field(named: member.key), field == .title || field == .summary else {
                 return nil
             }
             return RecipeEditToolCall(name: field == .title ? "set_title" : "set_summary", arguments: RecipeEditToolArguments(to: text))
         }
+    }
+
+    private static func capitalized(_ name: String) -> String {
+        let words = name.replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    //* an edit that names its section in place of a kind of line, as "set_storage" and {"action": "remove", "section": "Storage"} do
+    private static func sectionEdit(verb: String?, target: String?, isSection: Bool) -> (name: String, heading: String)? {
+        let words = (verb ?? "").split { !$0.isLetter }.map(String.init)
+        guard let first = words.first, let action = RecipeEditLineReader.Verb(word: first) else { return nil }
+        let heading = target ?? words.dropFirst().joined(separator: " ")
+        guard !heading.isEmpty, isSection || RecipeLineReader.namesExtra(heading) else { return nil }
+        return ("\(action.rawValue)_section", capitalized(heading))
     }
 
     //* one name for each edit, so "editStep", "update_step" and "set instruction" are all replace_step
@@ -92,7 +117,8 @@ struct RecipeEditToolCall: Equatable, Sendable {
         words = words.filter { !$0.isEmpty }
         guard words.count <= 5, let verb = words.lazy.compactMap(RecipeEditLineReader.Verb.init(word:)).first else { return nil }
         let targets = words.filter { RecipeEditLineReader.Verb(word: $0) == nil }.compactMap(RecipeEditLineReader.Target.init(word:))
-        guard let target = targets.first else { return nil }
+        // "add_extra_ingredient" is about the ingredient
+        guard let target = targets.first(where: { $0 != .section }) ?? targets.first else { return nil }
         if target.isList { return "\(verb.rawValue)_\(target.rawValue)" }
         return verb == .remove ? nil : "set_\(target.rawValue)"
     }
@@ -141,7 +167,10 @@ struct RecipeEditToolArguments: Equatable, Sendable {
     ]
     private static let indexText = ModelPattern(#"^\s*(?:[ipk]|step|ingredient|tip|line)?\s*#?(\d{1,3})\s*$"#)
 
-    init(reading value: ModelValue, for name: String) {
+    private static let headingKeys = ["heading", "header", "title", "name", "section", "sectionname", "label", "topic"]
+    private static let bodyKeys = ["body", "to", "text", "content", "value", "newtext", "newvalue", "new", "replacement", "updated", "with", "description", "lines"]
+
+    init(reading value: ModelValue, for name: String, heading: String? = nil) {
         func wholeNumber(_ value: ModelValue?) -> Int? {
             value?.text.flatMap { Int($0) ?? Self.indexText.groups(in: $0)?[1].flatMap { Int($0) } }
         }
@@ -164,8 +193,36 @@ struct RecipeEditToolArguments: Equatable, Sendable {
                 ?? (to ?? text ?? self.value).flatMap { $0.contains("|") ? RecipeLineFormatParser.parseIngredientColumns($0) : nil }
             if let ingredientEntry { to = ingredientEntry.displayLine }
         }
+        if name.hasSuffix("section") { readSection(value, for: name, heading: heading) }
         if name == "set_macros" {
             macros = RecipeMacros.reading(value["macros", "nutrition", "to", "value"] ?? value) ?? RecipeMacros.reading(value)
+        }
+    }
+}
+
+private extension RecipeEditToolArguments {
+    //* leaves the whole section in to, or only its heading in title for one to remove
+    mutating func readSection(_ value: ModelValue, for name: String, heading: String?) {
+        let held = ["section", "to", "new", "value", "item", "entry"].lazy.compactMap { value[$0] }.first { $0.members != nil } ?? value
+        let headings = Self.headingKeys.compactMap { held[$0]?.text ?? value[$0]?.text }.filter {
+            // the key can also hold the name of the tool, or say that this is a section
+            RecipeEditToolCall.canonicalName($0) == nil && [nil, .layers].contains(RecipeEditLineReader.Target(word: $0))
+        }
+        let body = Self.bodyKeys.lazy.compactMap { held[$0] }.first { $0.members == nil }
+        let text = body?.text ?? body?.items?.compactMap(\.text).joined(separator: " ")
+        let found = heading ?? headings.first
+
+        title = nil
+        to = nil
+        self.text = nil
+        self.value = nil
+        if name.hasPrefix("remove") {
+            let line = found ?? from ?? text
+            title = line.map { RecipeSection(line: $0) }.map { $0.heading.isEmpty ? $0.body : $0.heading }
+        } else {
+            // a number beside a new section says nothing its heading does not
+            if name.hasPrefix("add") { index = nil }
+            to = text.flatMap { RecipeSection.line(from: $0, heading: found) } ?? found.flatMap { RecipeSection.line(from: $0) }
         }
     }
 }
@@ -196,9 +253,14 @@ enum RecipeEditToolCallApplier {
         var ingredientCalls: [RecipeEditToolCall] = []
         var stepCalls: [RecipeEditToolCall] = []
         var tipCalls: [RecipeEditToolCall] = []
+        var sectionCalls: [RecipeEditToolCall] = []
 
         for call in toolCalls {
-            let name = normalizedToolName(call.name)
+            var name = normalizedToolName(call.name)
+            // a model can write the Layers line as one more section
+            if name.hasSuffix("section"), !name.hasPrefix("remove"), newText(from: call.arguments).flatMap(RecipeLayers.body)?.isEmpty == false {
+                name = "setlayers"
+            }
             switch name {
             case "settitle", "updatetitle", "replacetitle":
                 applyTextEdit(
@@ -239,6 +301,8 @@ enum RecipeEditToolCallApplier {
                 stepCalls.append(call)
             case "addtip", "replacetip", "updatetip", "removetip", "deletetip":
                 tipCalls.append(call)
+            case "addsection", "replacesection", "updatesection", "setsection", "removesection", "deletesection":
+                sectionCalls.append(call)
             default:
                 continue
             }
@@ -270,7 +334,76 @@ enum RecipeEditToolCallApplier {
             )
         }
 
+        let sectionEdits = resolvedSectionEdits(sectionCalls, in: recipe)
+        if !sectionEdits.isEmpty {
+            var lines = recipe.figureLines
+            applySnapshotListEdits(sectionEdits, section: .extras, values: &lines, changes: &changes)
+            editedRecipe.figureLines = lines
+        }
+
         return RecipeEditPatchResult(recipe: editedRecipe, changes: changes)
+    }
+
+    //* section edits as list edits of figureLines, with at most one for each section, where the last one counts
+    private static func resolvedSectionEdits(_ calls: [RecipeEditToolCall], in recipe: GeneratedRecipe) -> [RecipeEditToolCall] {
+        let lines = recipe.figureLines
+        // a number counts every X line of the prompt, the Layers line among them
+        let places = recipe.extras.indices.filter { RecipeLayers.body(of: recipe.extras[$0]) == nil }
+        var edits: [Int: String?] = [:]
+        var added: [String] = []
+
+        func place(of heading: String, _ arguments: RecipeEditToolArguments) -> Int? {
+            let numbered = arguments.index.flatMap { places.firstIndex(of: $0 - 1) }
+            if let numbered, heading.isEmpty || RecipeSection.isSame(RecipeSection(line: lines[numbered]).heading, heading) { return numbered }
+            if let from = arguments.from {
+                if let place = lines.firstIndex(where: { normalizedRecipeText($0) == normalizedRecipeText(from) }) { return place }
+                let old = RecipeSection(line: from)
+                if let place = RecipeSection.place(of: old.heading.isEmpty ? old.body : old.heading, in: lines) { return place }
+            }
+            return RecipeSection.place(of: heading, in: lines)
+        }
+        func add(_ line: String) {
+            let heading = RecipeSection(line: line).heading
+            if let place = RecipeSection.place(of: heading, in: lines, isExact: true) {
+                edits[place] = .some(line)
+            } else if let place = RecipeSection.place(of: heading, in: added, isExact: true) {
+                added[place] = line
+            } else {
+                added.append(line)
+            }
+        }
+
+        for call in calls {
+            let name = normalizedToolName(call.name)
+            if name == "removesection" || name == "deletesection" {
+                let heading = call.arguments.title ?? newText(from: call.arguments) ?? ""
+                if let place = place(of: heading, call.arguments) {
+                    edits[place] = .some(nil)
+                } else {
+                    // "Storage and Equipment" is two sections when none has that name
+                    let names = heading.replacingOccurrences(of: " and ", with: ",").split { ",&;".contains($0) }.map(String.init)
+                    for found in names.compactMap({ RecipeSection.place(of: $0, in: lines) }) where names.count > 1 { edits[found] = .some(nil) }
+                }
+                continue
+            }
+
+            guard let line = newText(from: call.arguments), RecipeLayers.body(of: line) == nil else { continue }
+            let section = RecipeSection(line: line)
+            if name == "addsection" {
+                // only a rewritten recipe numbers a new section, to add a second one of the same name
+                if call.arguments.index == nil { add(line) } else { added.append(line) }
+            } else if let place = place(of: section.heading, call.arguments) ?? (section.heading.isEmpty && lines.count == 1 ? 0 : nil) {
+                let old = RecipeSection(line: lines[place]).heading
+                let keepsHeading = !old.isEmpty && (section.heading.isEmpty || ModelText.squashed(old) == ModelText.squashed(section.heading))
+                edits[place] = .some(keepsHeading ? "\(old): \(section.body)" : line)
+            } else {
+                add(line)
+            }
+        }
+
+        return edits.sorted { $0.key < $1.key }.map { place, line in
+            RecipeEditToolCall(name: line == nil ? "remove_section" : "replace_section", arguments: RecipeEditToolArguments(index: place + 1, to: line))
+        } + added.map { RecipeEditToolCall(name: "add_section", arguments: RecipeEditToolArguments(to: $0)) }
     }
 
     private static func applySnapshotIngredientEdits(

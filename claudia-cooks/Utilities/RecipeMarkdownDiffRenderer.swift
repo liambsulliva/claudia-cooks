@@ -61,7 +61,7 @@ enum RecipeMarkdownDiffRenderer {
             blocks.append(listHTML(pendingDiff.tips, isOrdered: false, emptyMessage: nil, actions: actions))
         }
 
-        blocks += pendingDiff.figureLines.map { RecipeFigure.html($0) }
+        blocks += pendingDiff.extras.map { sectionHTML($0, actions: actions) }
         blocks.append(nutritionHTML(pendingDiff.macros, actions: actions))
 
         return blocks
@@ -175,6 +175,24 @@ enum RecipeMarkdownDiffRenderer {
         case (.none, .none):
             return ""
         }
+    }
+
+    //* a changed section keeps its heading in place and marks its text, and a renamed one marks both
+    private static func sectionHTML(_ line: RecipeEditPendingDiff.Line, actions: String) -> String {
+        guard line.isChanged else { return RecipeFigure.html(line.base ?? "") }
+        let before = line.base.map { RecipeSection(line: $0) }
+        let after = line.proposed.map { RecipeSection(line: $0) }
+        let title = after?.heading ?? before?.heading ?? ""
+        let isRenamed = before != nil && after != nil && before?.heading != after?.heading
+        let text: String
+        switch (before, after) {
+        case (.some(let before), .some(let after)):
+            text = isRenamed ? markedHTML(from: line.base ?? "", to: line.proposed ?? "") : markedHTML(from: before.body, to: after.body)
+        default: text = MarkdownToHTML.escapeHTML((after ?? before)?.body ?? "")
+        }
+        let kind = before == nil ? "added" : after == nil ? "removed" : "replaced"
+        return (title.isEmpty || isRenamed ? "" : heading(title) + "\n")
+            + "<p data-diff=\"\(kind)\" data-change-id=\"\(line.id.uuidString)\"><span class=\"diff-text\">\(text)</span>\(actions)</p>"
     }
 
     private static func nutritionHTML(

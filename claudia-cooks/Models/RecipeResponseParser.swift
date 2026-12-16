@@ -79,7 +79,7 @@ enum RecipeResponseParser {
             let later = RecipeLineFormatParser.parseEditLines(lines[start...].joined(separator: "\n"))
             let page = RecipeEditToolCallApplier.apply(difference(from: recipe, to: rewritten), to: recipe).recipe
             let result = RecipeEditToolCallApplier.apply(later, to: page).recipe
-            return difference(from: recipe, to: result, isFinal: true) + later.filter { $0.name == "set_layers" }
+            return difference(from: recipe, to: result, isFinal: true)
         }
         return nil
     }
@@ -101,10 +101,39 @@ enum RecipeResponseParser {
         )
         calls += listDifference("step", from: recipe.steps, to: rewritten.steps, isWhole: hasTail, isFinal: isFinal)
         calls += listDifference("tip", from: recipe.tips, to: rewritten.tips, isWhole: hasEnd, isFinal: isFinal)
+        // a section counts as left out only when the rewrite holds every other part the recipe has
+        let holdsRest = rewritten.hasMinimumRecipeContent && hasTail && (recipe.tips.isEmpty || !rewritten.tips.isEmpty)
+            && (recipe.macros?.hasNutrition != true || rewritten.macros?.hasNutrition == true)
+        calls += sectionDifference(from: recipe, to: rewritten, isWhole: isFinal || holdsRest)
         if let macros = rewritten.macros, macros.hasNutrition, macros != recipe.macros {
             calls.append(RecipeEditToolCall(name: "set_macros", arguments: RecipeEditToolArguments(macros: macros)))
         }
         return calls
+    }
+
+    private static func sectionDifference(from recipe: GeneratedRecipe, to rewritten: GeneratedRecipe, isWhole: Bool) -> [RecipeEditToolCall] {
+        var calls: [RecipeEditToolCall] = []
+        if let layers = rewritten.layersLine, layers != recipe.layersLine {
+            calls.append(RecipeEditToolCall(name: "set_layers", arguments: RecipeEditToolArguments(to: layers)))
+        }
+        let (old, new) = (recipe.figureLines, rewritten.figureLines)
+        let places = recipe.extras.indices.filter { RecipeLayers.body(of: recipe.extras[$0]) == nil }
+        let pairs = RecipeSection.pairs(from: old, to: new)
+        for (index, line) in new.enumerated() {
+            guard let pair = pairs[index] else {
+                calls.append(RecipeEditToolCall(name: "add_section", arguments: RecipeEditToolArguments(index: recipe.extras.count, to: line)))
+                continue
+            }
+            if old[pair] != line {
+                calls.append(RecipeEditToolCall(
+                    name: "replace_section", arguments: RecipeEditToolArguments(index: places[pair] + 1, from: old[pair], to: line)
+                ))
+            }
+        }
+        guard isWhole else { return calls }
+        return calls + old.indices.filter { !pairs.values.contains($0) }.map {
+            RecipeEditToolCall(name: "remove_section", arguments: RecipeEditToolArguments(index: places[$0] + 1, from: old[$0]))
+        }
     }
 
     //* pairs each taken-out line with one put in at the same place, so a changed line stays one change

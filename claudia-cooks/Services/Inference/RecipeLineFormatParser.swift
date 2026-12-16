@@ -82,7 +82,14 @@ enum RecipeLineFormatParser {
         }
         if takes(later.steps, over: earlier.steps, isFollowed: hasTail) { recipe.steps = later.steps }
         if takes(later.tips, over: earlier.tips, isFollowed: hasEnd) { recipe.tips = later.tips }
-        recipe.extras += later.extras.filter { !recipe.extras.contains($0) }
+        // the last section of a reply still streaming in may stop short
+        let sections = isComplete ? later.extras : later.extras.dropLast()
+        let pairs = RecipeSection.pairs(from: earlier.extras, to: sections)
+        for (index, line) in sections.enumerated() {
+            guard let pair = pairs[index] else { recipe.extras.append(line); continue }
+            if earlier.extras[pair] != line { replaced.append(earlier.extras[pair]) }
+            recipe.extras[pair] = line
+        }
         recipe.macros = later.macros ?? earlier.macros
         return (recipe, replaced)
     }
