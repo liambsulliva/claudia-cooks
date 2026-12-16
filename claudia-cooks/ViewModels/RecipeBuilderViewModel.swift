@@ -45,7 +45,14 @@ final class RecipeBuilderViewModel {
     var promptError: RecipePromptError?
     private(set) var rejectedTag: UUID?
     //* what the dock's field holds before it is sent, kept here so each recipe has its own
-    var promptDraft: String
+    var promptDraft: String {
+        didSet {
+            // a typed request asks for nutrition in other words, so the warmed prompt has to change with it
+            if Self.isBlank(promptDraft) != Self.isBlank(oldValue) {
+                prewarmSelectionsIfNeeded()
+            }
+        }
+    }
     var editPromptDraft = ""
     private(set) var editQueue = RecipeEditPromptQueue()
     private(set) var activeEditPrompt: String?
@@ -257,13 +264,19 @@ final class RecipeBuilderViewModel {
         String(selections.customPrompt.prefix(RecipeSelections.maxGenerationPromptLength))
     }
 
+    private static func isBlank(_ text: String) -> Bool {
+        text.allSatisfy(\.isWhitespace)
+    }
+
     private func prewarmSelectionsIfNeeded(for targetFramework: RecipeFramework? = nil) {
         guard isOpen, mlxSetup.modelAvailability == nil, !isBusy else {
             return
         }
         let resolvedFramework = targetFramework ?? framework
         if let prewarmService = generationService as? any RecipeIngredientPrewarmProviding {
-            prewarmService.prewarmIfNeeded(for: resolvedFramework, selections: selections)
+            var upcoming = selections
+            upcoming.customPrompt = promptDraft
+            prewarmService.prewarmIfNeeded(for: resolvedFramework, selections: upcoming)
         } else {
             generationService.prewarmIfNeeded(for: resolvedFramework)
         }
