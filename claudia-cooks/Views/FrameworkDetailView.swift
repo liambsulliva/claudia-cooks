@@ -56,13 +56,15 @@ struct FrameworkDetailView: View {
                         .frame(height: 0)
                         .allowsHitTesting(false)
                 }
-                .navigationTitle(activeFramework.title)
+                .navigationTitle(isLibraryEmpty ? "" : activeFramework.title)
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        ScreenModePicker(selection: $screenMode)
+                    if !isLibraryEmpty {
+                        ToolbarItem(placement: .primaryAction) {
+                            ScreenModePicker(selection: $screenMode)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
                     }
-                    .sharedBackgroundVisibility(.hidden)
                 }
                 .disabled(showFrameworkPicker)
         }
@@ -134,25 +136,42 @@ struct FrameworkDetailView: View {
     }
 
     private var timerClearHeight: CGFloat {
-        guard screenMode == .editor else { return 0 }
+        guard screenMode == .editor, !isLibraryEmpty else { return 0 }
         return FrameworkBuildScreenLayout.clearHeightAbovePaper(
             editorSize: editorSize, dockHeight: dockHeight, sheets: session.paperSheets.count
         )
     }
 
+    private var isLibraryEmpty: Bool {
+        libraryStore.recipes.isEmpty
+    }
+
     @ViewBuilder
     private var detailContent: some View {
-        switch screenMode {
-        case .editor:
-            editorScreen
-        case .graph:
-            IngredientGraphView(
-                recipes: libraryStore.recipes,
-                contentRefreshKey: viewModel.recipeMarkdown,
-                recipeHover: recipeHover
-            )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        if isLibraryEmpty {
+            starterScreen
+        } else {
+            switch screenMode {
+            case .editor:
+                editorScreen
+            case .graph:
+                IngredientGraphView(
+                    recipes: libraryStore.recipes,
+                    contentRefreshKey: viewModel.recipeMarkdown,
+                    recipeHover: recipeHover
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
+    }
+
+    //* the frameworks to start the first recipe from, once the last one is deleted
+    private var starterScreen: some View {
+        RecipeFrameworksSection(onSelect: startRecipe)
+            .frame(maxWidth: 900)
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { Color.appBackground.ignoresSafeArea() }
     }
 
     private var editorScreen: some View {
@@ -481,8 +500,12 @@ struct FrameworkDetailView: View {
 
     private func selectFrameworkFromOverlay(_ selectedFramework: RecipeFramework) {
         closeFrameworkPicker()
+        startRecipe(with: selectedFramework)
+    }
+
+    private func startRecipe(with framework: RecipeFramework) {
         showEditor {
-            session.startRecipe(with: selectedFramework)
+            session.startRecipe(with: framework)
         }
     }
 

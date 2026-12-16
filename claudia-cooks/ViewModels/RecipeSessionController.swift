@@ -298,6 +298,11 @@ final class RecipeSessionController {
     func libraryDidChange(from previousRecipes: [SavedRecipe]) {
         drop(Set(previousRecipes.map(\.id)).filter { builders[$0] != nil && libraryStore.recipe(for: $0) == nil })
 
+        // a file added to an empty library opens, since no page was open
+        if previousRecipes.isEmpty, libraryStore.recipe(for: activeRecipeID) == nil, let first = libraryStore.recipes.first {
+            open(first.id)
+        }
+
         for previous in previousRecipes where builders[previous.id] != nil {
             guard let updated = libraryStore.recipe(for: previous.id) else {
                 continue

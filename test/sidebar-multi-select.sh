@@ -244,9 +244,18 @@ func deletesABatch() async {
     session.delete(stale)
     precondition(session.activeRecipeID == kept && store.recipes.map(\.id) == [kept] && files() == 1)
 
-    // deleting everything leaves one empty page
+    // deleting everything leaves no page, and a framework starts the first one
     session.delete(saved([kept]))
     precondition(store.recipes.isEmpty && session.activeRecipeID != kept && session.activeBuilder.recipeMarkdown.isEmpty)
+    session.startRecipe(with: .soups)
+    precondition(store.recipes.count == 1 && store.recipes[0].framework == .soups && session.activeRecipeID == store.recipes[0].id)
+
+    // a file another app adds to an empty library opens
+    session.delete(store.recipes)
+    let empty = store.recipes
+    let added = add("Added")
+    session.libraryDidChange(from: empty)
+    precondition(empty.isEmpty && session.activeRecipeID == added && session.activeBuilder.recipeMarkdown.contains("Added"))
 }
 
 clicks()

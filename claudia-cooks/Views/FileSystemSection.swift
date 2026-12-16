@@ -272,15 +272,13 @@ struct FileSystemSection: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Color.appSecondaryText)
 
-            Text(
-                searchQuery.isEmpty
-                    ? "Generate a recipe or tap New Recipe to start another page."
-                    : "Try a different recipe name, framework, or ingredient."
-            )
-            .font(.caption)
-            .foregroundStyle(.tertiary)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 18)
+            if !searchQuery.isEmpty {
+                Text("Try a different recipe name, framework, or ingredient.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 18)
+            }
 
             Spacer()
         }
