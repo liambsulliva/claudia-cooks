@@ -543,8 +543,11 @@ final class RecipePreviewWebView: WKWebView {
 
     //* undoes or redoes one step on the recipe, after taking in any text the page hasn't posted yet
     func stepRecipeEdit(isRedo: Bool) {
-        evaluateJavaScript("window.claudiaFlushPendingEdit ? window.claudiaFlushPendingEdit() : null") { [weak self] result, _ in
-            guard let self, let manager = recipeEditUndoManager else { return }
+        let flush = "(window.claudiaFlushPendingEdit ? window.claudiaFlushPendingEdit() : null)"
+        // an emptied title takes the undo for itself
+        let script = isRedo ? flush : "window.claudiaRestoreTitle && window.claudiaRestoreTitle() ? true : \(flush)"
+        evaluateJavaScript(script) { [weak self] result, _ in
+            guard let self, let manager = recipeEditUndoManager, result as? Bool != true else { return }
             if let markdown = result as? String {
                 onTypedMarkdown?(markdown)
             }

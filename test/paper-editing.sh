@@ -171,6 +171,20 @@ must(posts.contains { $0.contains(">C</h1>") } && posts.last!.contains(">Chicken
 // the keyboard leaving the paper sends blur alone, and that puts the text back too
 await run("document.querySelector('h1').dispatchEvent(new Event('blur'));")
 expect(await text("document.querySelector('h1').textContent"), "Chicken Bowl Deluxe", "the title after the keyboard left")
+// a title typed and then deleted in one go ends as the text typed, without the caret leaving it
+await caret("h1")
+await type(" Two")
+_ = await saved()
+await run("var title = document.querySelector('h1'); window.getSelection().selectAllChildren(title); document.execCommand('delete');")
+expect(await text("document.querySelector('h1').textContent"), "", "the title deleted in one go")
+try? await Task.sleep(for: .milliseconds(400))
+must(posts.last!.contains(">Chicken Bowl Deluxe Two</h1>"), posts.last!)
+// an undo there puts the text back in the title and takes no step from the recipe
+must(await isTrue("window.claudiaRestoreTitle()"), "the emptied title took no undo")
+expect(await text("document.querySelector('h1').textContent + '|' + window.getSelection().focusOffset"), "Chicken Bowl Deluxe Two|23", "the title after an undo")
+must(!(await isTrue("window.claudiaRestoreTitle()")), "a title with text took an undo")
+for _ in 0..<4 { await backspace() }
+_ = await saved()
 await caret(".recipe-body p")
 
 // a title under other text is still the title when the page saves
@@ -290,6 +304,30 @@ await run("document.querySelector('ol').children[1].remove(); document.querySele
 await run("var line = document.querySelector('ol li').lastChild; window.getSelection().collapse(line, 0); document.querySelector('.recipe-body').focus(); window.getSelection().collapse(line, 0);")
 await show(paper.replacingOccurrences(of: "1. Heat the oil.\n2. Cook", with: "1. Heat the oil.\n2. Then wait.\n3. Cook"))
 expect(await text(caretLine), "Then wait.|", "a caret after a line break, on the same page drawn again")
+
+// a whole line taken back or put back leaves the caret at the end of the line above the next one, not in front of it
+let salted = paper.replacingOccurrences(of: "1. Heat the oil.\n", with: "1. Heat the oil.\n2. Add salt.\n")
+await show(salted)
+await caret("ol li:nth-child(2)")
+await show(paper)
+expect(await text(caretLine), "Heat the oil.|Heat the oil.", "the caret after an undo took a whole line")
+await show(salted)
+expect(await text(caretLine), "Add salt.|Add salt.", "the caret after a redo put a whole line back")
+// a line that starts like the one under it still leaves the caret above
+let peppered = paper.replacingOccurrences(of: "- 1 lb chicken", with: "- 1 lb chicken\n- 1 tsp pepper")
+let salty = peppered.replacingOccurrences(of: "- 1 lb chicken", with: "- 1 lb chicken\n- 1 tsp salt")
+await show(salty)
+await caret("ul li:nth-child(3)")
+await show(peppered)
+expect(await text(caretLine), "1 lb chicken| chicken", "the caret after an undo took a line like the next one")
+await show(salty)
+expect(await text(caretLine), "1 tsp salt| salt", "the caret after a redo put that line back")
+// a title that comes back whole keeps the caret in the title
+await show(paper)
+await caret("h1")
+await run("document.querySelector('h1').textContent = '';")
+await show(paper)
+expect(await text(caretLine), "Chicken Bowl|Chicken Bowl", "the caret after an undo put the title back")
 
 // MARK: - Undo
 

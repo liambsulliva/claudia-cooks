@@ -468,6 +468,7 @@ enum RecipeMarkdownDocument {
 
             document.body.addEventListener('beforeinput', function(event) {
                 var isDelete = event.inputType.indexOf('delete') === 0;
+                if (isDelete && !lastInput.isDelete) rememberTitle();
                 lastInput = { isDelete: isDelete, hitsChip: isDelete && deleteHitsChip(/Forward/.test(event.inputType)) };
                 //! backspace at the start of the heading would delete the chart beside it, and the Nutrition section with it
                 var chart = document.querySelector('.macro-chart');
@@ -853,17 +854,29 @@ enum RecipeMarkdownDocument {
                 }
             }
 
+            // the text an emptied title goes back to is the one it had before the deleting began
+            function rememberTitle() {
+                var title = titleElement();
+                var text = title ? title.textContent.replace(/\s+/g, ' ').trim() : '';
+                if (text) title.dataset.title = text;
+                return text;
+            }
+
             //* when the caret leaves the title, an emptied one gets its last text back and a typed one becomes that text
             function settleTitle(event) {
                 var title = titleElement();
                 if (!title || event.target !== title || title.dataset.title === undefined) return;
-                var text = title.textContent.replace(/\s+/g, ' ').trim();
-                if (text) {
-                    title.dataset.title = text;
-                } else {
-                    title.textContent = title.dataset.title;
-                }
+                if (!rememberTitle()) title.textContent = title.dataset.title;
             }
+
+            //* an undo on an emptied title puts its text back, a change that never became a step
+            window.claudiaRestoreTitle = function() {
+                var title = titleElement();
+                if (!title || document.activeElement !== title || title.textContent.trim() || !title.dataset.title) return false;
+                title.textContent = title.dataset.title;
+                placeCaretAtEdge(title, true);
+                return true;
+            };
 
             function keepSelection(change) {
                 var selection = window.getSelection();
@@ -1077,6 +1090,30 @@ enum RecipeMarkdownDocument {
                 return { text: page.text, offset: page.caret };
             };
 
+            //* a whole line put in or taken out can read as ending part way into the next line, so the caret goes before that line's own break
+            function lineEnd(text, old, start, end, oldEnd) {
+                var added = text.slice(start, end);
+                var removed = old.slice(start, oldEnd);
+                var size = (added || removed).length;
+                if (added.length + removed.length < 2) return end;
+                var slide = -1;
+                if (added && removed) {
+                    if (added.slice(-1) === '\n' && removed.slice(-1) === '\n') slide = 0;
+                } else {
+                    // the same change can sit further left when the letters before it repeat the ones at its end
+                    var whole = added ? text : old;
+                    for (var back = 0; back <= start; back++) {
+                        if (whole[start - back + size - 1] === '\n') {
+                            slide = back;
+                            break;
+                        }
+                        if (back === start || whole[start - back - 1] !== whole[start - back - 1 + size]) break;
+                    }
+                }
+                if (slide < 0) return end;
+                return text[end - slide - 1] === '\n' ? end - slide - 1 : end - slide;
+            }
+
             //* puts the caret back after a swap, at the end of what changed when the text is different
             window.claudiaRestoreCaret = function(before) {
                 var host = bodyHost();
@@ -1092,6 +1129,7 @@ enum RecipeMarkdownDocument {
                     while (suffix < limit - prefix
                         && text[text.length - 1 - suffix] === before.text[before.text.length - 1 - suffix]) suffix++;
                     offset = text.length - suffix;
+                    offset = lineEnd(text, before.text, prefix, offset, before.text.length - suffix);
                 }
                 var range = null;
                 if (offset !== null && text.length) {
