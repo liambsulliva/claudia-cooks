@@ -240,7 +240,7 @@ final class RecipeBuilderViewModel {
     }
 
     func modelDidBecomeReady() {
-        guard !generationService.usesExplicitGenerateTrigger, !selections.ingredientMakeup.isEmpty else {
+        guard !isGenerating, !generationService.usesExplicitGenerateTrigger, !selections.ingredientMakeup.isEmpty else {
             return
         }
         scheduleGenerationIfMakeupChanged()
@@ -852,6 +852,7 @@ final class RecipeBuilderViewModel {
 
     func scheduleGeneration(force: Bool = false) {
         guard acceptsPrompt(selections.customPrompt) else { return }
+        makeupDebounceTask?.cancel()
         debounceTask?.cancel()
         activeEditPrompt = nil
         generationRequestID += 1
@@ -954,7 +955,7 @@ final class RecipeBuilderViewModel {
                     framework: framework,
                     selections: selections
                 ) { [weak self] partialRecipe in
-                    Task { @MainActor in
+                    Task { @MainActor [weak self] in
                         self?.renderStreamingPreview(
                             partialRecipe: partialRecipe,
                             requestID: requestID,
@@ -988,8 +989,7 @@ final class RecipeBuilderViewModel {
                 return
             }
 
-            isGenerating = false
-            editQueue.removeAll()
+            stopGeneration()
             errorMessage = Self.userFacingGenerationError(error)
         }
     }
@@ -1029,7 +1029,7 @@ final class RecipeBuilderViewModel {
                     framework: framework,
                     editPrompt: editPrompt
                 ) { [weak self] partialPatch in
-                    Task { @MainActor in
+                    Task { @MainActor [weak self] in
                         self?.renderStreamingEditPreview(
                             partialPatch: partialPatch,
                             baseReview: baseReview,
@@ -1200,7 +1200,7 @@ final class RecipeBuilderViewModel {
 
     private func firstTextHandler(for requestID: Int) -> @Sendable () -> Void {
         { [weak self] in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.firstTextDidArrive(for: requestID)
             }
         }

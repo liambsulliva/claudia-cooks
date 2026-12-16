@@ -29,6 +29,7 @@ final class MLXSetupViewModel {
 final class RecipeGenerationService {
     struct Request {
         let firstText: (@Sendable () -> Void)?
+        let partial: (@Sendable (GeneratedRecipe) -> Void)?
         let finish: CheckedContinuation<GeneratedRecipe, Error>
     }
     var usesExplicitGenerateTrigger = true
@@ -37,12 +38,12 @@ final class RecipeGenerationService {
     var missingModel: String?
     var requests: [Request] = []
     func prewarmIfNeeded(for framework: RecipeFramework) {}
-    private func wait() async throws -> GeneratedRecipe {
-        try await withCheckedThrowingContinuation { requests.append(Request(firstText: ModelTextSignal.onFirstText, finish: $0)) }
+    private func wait(_ partial: (@Sendable (GeneratedRecipe) -> Void)? = nil) async throws -> GeneratedRecipe {
+        try await withCheckedThrowingContinuation { requests.append(Request(firstText: ModelTextSignal.onFirstText, partial: partial, finish: $0)) }
     }
     func generateRecipe(
         framework: RecipeFramework, selections: RecipeSelections, onPartialResponse: (@Sendable (GeneratedRecipe) -> Void)?
-    ) async throws -> GeneratedRecipe { try await wait() }
+    ) async throws -> GeneratedRecipe { try await wait(onPartialResponse) }
     func editRecipe(_ recipe: GeneratedRecipe, framework: RecipeFramework, editPrompt: String) async throws -> RecipeEditPatchResult {
         let edited = try await wait()
         return RecipeEditToolCallApplier.apply([RecipeEditToolCall(name: "set_title", arguments: RecipeEditToolArguments(to: edited.title))], to: recipe)
@@ -124,6 +125,16 @@ precondition(model.isWaitingForText)
 await until("no model") { !model.isGenerating }
 precondition(model.errorMessage == "Not downloaded" && model.recipeMarkdown == page && model.promptDraft == "tofu dinner")
 precondition(service.requests.count == 4)
+
+service.lastAvailability = nil
+service.missingModel = nil
+model.submitRecipePrompt("tofu dinner")
+await until("retry") { service.requests.count == 5 }
+service.requests[4].partial?(recipe("Unfinished"))
+await until("partial recipe") { model.recipeMarkdown.contains("Unfinished") }
+service.requests[4].finish.resume(throwing: URLError(.badServerResponse))
+await until("failed generation") { !model.isGenerating }
+precondition(model.recipeMarkdown == page && model.errorMessage != nil)
 
 // a double-click or a held key counts once, and a later press counts again
 var presses = PressDebounce()

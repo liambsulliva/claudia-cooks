@@ -291,7 +291,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         ) {
             switch generation {
             case .chunk(let text):
-                if response.isEmpty { ModelTextSignal.onFirstText?() }
+                if response.isEmpty, !text.isEmpty { ModelTextSignal.onFirstText?() }
                 response += text
             case .toolCall(let toolCall):
                 if response.isEmpty, toolCalls.isEmpty { ModelTextSignal.onFirstText?() }
@@ -387,7 +387,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         var response = ""
         var lastPartialInstant: ContinuousClock.Instant?
         for try await chunk in session.streamResponse(to: userMessage) {
-            if response.isEmpty { ModelTextSignal.onFirstText?() }
+            if response.isEmpty, !chunk.isEmpty { ModelTextSignal.onFirstText?() }
             response += chunk
             if let onPartialText {
                 let now = ContinuousClock.now
