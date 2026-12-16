@@ -340,6 +340,22 @@ undo.redo()
 undo.redo()
 precondition(model.recipeMarkdown == converted)
 
+// an undo on a page that doesn't read as a recipe still hands its text over for the file
+var restored: [String] = []
+model.onRecipeTextRestored = { restored.append($0) }
+open("Shopping notes", entries: [])
+await settle()
+precondition(model.currentRecipe == nil)
+model.typeRecipeMarkdown("Shopping notes, and limes")
+await settle()
+let savedCount = saved.count
+undo.undo()
+precondition(model.recipeMarkdown == "Shopping notes" && restored == ["Shopping notes"] && saved.count == savedCount)
+undo.redo()
+expect(restored, ["Shopping notes", "Shopping notes, and limes"], "notes handed over")
+open()
+await settle()
+
 // text from disk is not typing, so it still drops the steps
 model.updateRecipeMarkdown(paper)
 precondition(!undo.canUndo && !undo.canRedo)

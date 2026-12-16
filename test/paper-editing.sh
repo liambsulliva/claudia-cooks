@@ -122,12 +122,21 @@ expect(await text(pageText), before, "the page after a backspace at the top")
 await caret("h1")
 await run("document.execCommand('bold'); document.execCommand('insertUnorderedList');")
 await type(" Deluxe")
-expect(await saved(), paper.replacingOccurrences(of: "Chicken Bowl<", with: "Chicken Bowl Deluxe<"), "a typed title")
 must(await isTrue("!document.querySelector('h1').firstElementChild"), "the title took markup")
-func press(_ key: String) async -> Bool {
-    await isTrue("!document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '\(key)', bubbles: true, cancelable: true }))")
+// a title half typed is not the recipe's name yet, so its file isn't renamed letter by letter
+try? await Task.sleep(for: .milliseconds(400))
+must(posts.allSatisfy { $0 == paper }, "a title saved while it was being typed")
+func press(_ key: String, shift: Bool = false) async -> Bool {
+    await isTrue("!document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '\(key)', shiftKey: \(shift), bubbles: true, cancelable: true }))")
 }
+// a line break never splits the title, typed or pasted
+must(await press("Enter", shift: true), "Shift and Return in the title were left to the page")
+await caret("h1")
+await type(" a\\nb")
+expect(await text("document.querySelector('h1').textContent + document.querySelectorAll('h1 br').length"), "Chicken Bowl Deluxe a b0", "a pasted line break")
+for _ in 0..<4 { await backspace() }
 must(await press("Enter"), "Return in the title was left to the page")
+expect(await saved(), paper.replacingOccurrences(of: "Chicken Bowl<", with: "Chicken Bowl Deluxe<"), "a typed title")
 must(await isTrue("document.activeElement.matches('.recipe-body') && document.querySelector('.recipe-body').contains(window.getSelection().focusNode)"))
 expect(await text("document.querySelector('h1').textContent"), "Chicken Bowl Deluxe", "the title after Return")
 must(await press("ArrowUp"), "the up arrow on the first line stayed in the text")
@@ -137,12 +146,26 @@ must(await isTrue("document.activeElement.matches('.recipe-body')"))
 await caret("ol li:last-child")
 must(!(await press("ArrowUp")), "the up arrow left the text from its last line")
 
-// an emptied title saves its last text, and gets it back when the caret leaves
-await run("var title = document.querySelector('h1'); title.focus(); window.getSelection().selectAllChildren(title); document.execCommand('delete');")
+// a title backspaced away one letter at a time never saves a shorter name, and comes back when the caret leaves
+await caret("h1")
+let titled = posts.count
+for _ in 0..<"Chicken Bowl Deluxe".count {
+    await backspace()
+    try? await Task.sleep(for: .milliseconds(30))
+}
 expect(await text("document.querySelector('h1').textContent"), "", "the emptied title")
-must((await saved()).contains(">Chicken Bowl Deluxe</h1>"), posts.last!)
+try? await Task.sleep(for: .milliseconds(400))
+must(posts[titled...].allSatisfy { $0.contains(">Chicken Bowl Deluxe</h1>") }, posts.last!)
 await caret(".recipe-body p")
 expect(await text("document.querySelector('h1').textContent"), "Chicken Bowl Deluxe", "the title after the caret left")
+
+// a heading pasted into the text is a section, and the title stays the title
+await caret(".recipe-body p")
+await run("document.execCommand('insertHTML', false, '<h1>Big news</h1>');")
+let pasted = await saved()
+must(pasted.contains("## Big news") && pasted.components(separatedBy: "<h1").count == 2 && pasted.contains(">Chicken Bowl Deluxe</h1>"), pasted)
+must(await isTrue("!document.querySelector('.recipe-body h1')"), "the pasted title stayed a title on the page")
+await show(paper.replacingOccurrences(of: "Chicken Bowl<", with: "Chicken Bowl Deluxe<"))
 
 // selecting everything in the text and deleting it leaves the label and the title
 await run("document.querySelector('.recipe-body').focus(); document.execCommand('selectAll'); document.execCommand('delete');")
@@ -184,6 +207,23 @@ await type("board")
 await until("a cupboard is no amount") { await chipTexts() == "measure[1 lb] time[10 mins]" }
 must((await saved()).contains("- 2 cupsboard rice"), posts.last!)
 
+// a line WebKit starts as a div gets chips too
+await caret("ol li:last-child")
+await run("""
+    var line = document.createElement('div');
+    line.textContent = 'Chill';
+    document.querySelector('.recipe-body').appendChild(line);
+    """)
+await caret(".recipe-body > div")
+await type(" 2 hours")
+await until("a time in a div is a chip") { await chipTexts() == "measure[1 lb] time[10 mins] time[2 hours]" }
+// letters typed where a whole chip was deleted look like the text around them
+await run("window.getSelection().selectAllChildren(document.querySelector('.recipe-body > div .rich-chip')); document.execCommand('delete');")
+await type("soon")
+try? await Task.sleep(for: .milliseconds(150))
+expect(await text("document.querySelector('.recipe-body > div').innerHTML.replace(/&nbsp;/g, ' ')"), "Chill soon", "the line after a deleted chip")
+await run("document.querySelector('.recipe-body > div').remove(); document.body.dispatchEvent(new Event('input'));")
+
 // a click on a chip opens it and leaves the caret alone
 await run("document.querySelector('ol .rich-chip').click();")
 await until("the click reaches the app") { chips.count == 1 }
@@ -202,6 +242,21 @@ expect(await text("(function() { var s = window.getSelection(); return s.focusNo
 await show(paper.replacingOccurrences(of: "Heat the oil.", with: "Heat the oil well, then wait."))
 expect(await text("(function() { var s = window.getSelection(); return s.focusNode.data.slice(0, s.focusOffset); })()"),
        "Heat the oil well, then wait", "the caret after the same page again")
+
+// a caret at the start of a line stays there, and one at the top of the text stays out of the title
+let caretLine = "(function() { var s = window.getSelection(); var n = s.focusNode; return (n.nodeType === 3 ? n.parentElement : n).closest('li, p, h1').textContent + '|' + (n.nodeType === 3 ? n.data.slice(0, s.focusOffset) : ''); })()"
+await show(paper)
+await caret("ol li:last-child", atEnd: false)
+await show(paper)
+expect(await text(caretLine), "Cook the chicken.|", "a caret at the start of a step")
+await caret(".recipe-body p", atEnd: false)
+await show(paper)
+expect(await text(caretLine), "A quick dinner.|", "a caret at the top of the text")
+// a non-breaking space further down, which typing after a chip leaves, doesn't pull the caret to its line
+await caret("ol li:first-child")
+await run("var node = document.querySelector('ol li:last-child').firstChild; node.data = node.data.replace(' the', '\\u00a0the');")
+await show(paper.replacingOccurrences(of: "Heat the oil.", with: "Heat the oil well."))
+expect(await text(caretLine), "Heat the oil well.|Heat the oil well", "the caret after text changed above a non-breaking space")
 
 // MARK: - Undo
 

@@ -154,6 +154,9 @@ final class RecipeSessionController {
         builder.onRecipeDocumentCleared = {
             libraryStore.clearRecipeDocument(for: recipeID)
         }
+        builder.onRecipeTextRestored = { markdown in
+            libraryStore.scheduleMarkdownSave(markdown, for: recipeID, ingredientEntries: nil)
+        }
         builder.onRecipeGenerated = { [weak builder] recipe, markdown in
             guard let builder else {
                 return

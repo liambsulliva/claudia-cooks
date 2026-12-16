@@ -429,7 +429,8 @@ enum RecipeMarkdownDocument {
 
             //* hands over text typed since the last post, for an undo that comes before it was sent
             window.claudiaFlushPendingEdit = function() {
-                if (pendingPost === null) {
+                var hasTitle = commitTitle();
+                if (pendingPost === null && !hasTitle) {
                     return null;
                 }
                 window.claudiaCancelPendingEdit();
@@ -460,6 +461,7 @@ enum RecipeMarkdownDocument {
 
             document.body.addEventListener('input', function(event) {
                 keepTitle();
+                if (!event.isComposing) tidyText();
                 postMarkdownChange();
                 if (!event.isComposing) refreshChips();
             });
@@ -625,8 +627,9 @@ enum RecipeMarkdownDocument {
                         return;
                     }
                     var lines = readLines([node]);
-                    if (tag === 'h1') {
-                        var title = lines.map(plainText).join(' ') || node.dataset.title || '';
+                    if (tag === 'h1' && !node.closest('.recipe-body')) {
+                        // the title being typed saves once the caret leaves it, so the file isn't renamed letter by letter
+                        var title = node.dataset.title !== undefined ? node.dataset.title : lines.map(plainText).join(' ');
                         if (title) {
                             blocks.push('<h1 class="recipe-title" style="color: \#(framework.htmlAccentHex)">' + escapeHTML(title) + '</h1>');
                         }
@@ -638,8 +641,8 @@ enum RecipeMarkdownDocument {
                         blocks.push(node.outerHTML);
                     } else if (node.classList.contains('framework-label')) {
                         blocks.push('<p class="framework-label">' + escapeHTML(lines.map(plainText).join(' ')) + '</p>');
-                    } else if (tag === 'h2' || tag === 'h3') {
-                        blocks.push((tag === 'h2' ? '## ' : '### ') + lines.map(inlineMarkdown).join('\n'));
+                    } else if (tag === 'h1' || tag === 'h2' || tag === 'h3') {
+                        blocks.push((tag === 'h3' ? '### ' : '## ') + lines.map(inlineMarkdown).join('\n'));
                     } else if (tag === 'ul' || tag === 'ol') {
                         blocks.push(lines.map(function(line, index) {
                             return (tag === 'ol' ? (index + 1) + '. ' : '- ') + inlineMarkdown(line);
@@ -777,7 +780,8 @@ enum RecipeMarkdownDocument {
     private static let paperScript = #"""
         var root = document.getElementById('claudia-content');
             var BREAK = '￼';
-            var CHIP_SKIPS = 'button, figure, svg, ul, ol, p, .scene, .macro-chart';
+            var CHIP_SKIPS = 'button, figure, svg, ul, ol, p, div, .scene, .macro-chart';
+            var LINES = 'li, p, div, h1, h2, h3, h4, .framework-label';
             var chipRequest = 0;
             // whether the last edit was a deletion, and whether it took a letter from a chip
             var lastInput = { isDelete: false, hitsChip: false };
@@ -811,19 +815,75 @@ enum RecipeMarkdownDocument {
                     title.setAttribute('contenteditable', isInteractive() ? 'plaintext-only' : 'false');
                     title.dataset.title = title.textContent.trim();
                 }
+                document.execCommand('defaultParagraphSeparator', false, 'p');
                 chipBlocks().forEach(function(block) { block.claudiaChipText = readBlock(block).text; });
             };
 
-            // an emptied title shows its last text as a placeholder, which a stray br would hide
             function keepTitle() {
                 var title = titleElement();
                 if (!title) return;
-                var text = title.textContent.trim();
-                if (text) {
-                    title.dataset.title = text;
-                } else if (title.firstChild) {
-                    title.textContent = '';
+                if (!title.textContent.trim()) {
+                    // an emptied title shows its last text as a placeholder, which a stray br would hide
+                    if (title.firstChild) title.textContent = '';
+                } else if (title.firstElementChild || /[\n\r]/.test(title.textContent)) {
+                    // a pasted line break would split the title over two lines
+                    title.textContent = title.innerText.replace(/\s+/g, ' ');
+                    if (document.activeElement === title) placeCaretAtEdge(title, true);
                 }
+            }
+
+            //* takes the typed title as the recipe's title, or puts the last one back when it was emptied
+            function commitTitle() {
+                var title = titleElement();
+                if (!title || title.dataset.title === undefined) return false;
+                var text = title.textContent.replace(/\s+/g, ' ').trim();
+                if (!text) {
+                    title.textContent = title.dataset.title;
+                    return false;
+                }
+                if (text === title.dataset.title) return false;
+                title.dataset.title = text;
+                return true;
+            }
+
+            function keepSelection(change) {
+                var selection = window.getSelection();
+                var node = selection.focusNode;
+                var offset = selection.focusOffset;
+                var isCaret = selection.rangeCount && selection.isCollapsed;
+                change();
+                if (isCaret && node.isConnected && selection.focusNode !== node) selection.collapse(node, offset);
+            }
+
+            //* clears what WebKit leaves in the text: a pasted title, and a deleted chip's look on the next letters
+            function tidyText() {
+                var host = bodyHost();
+                if (!host || !isInteractive()) return;
+                var stale = Array.from(host.querySelectorAll('h1, font, span[style]:not(.rich-chip)')).filter(function(element) {
+                    return !element.closest('[contenteditable="false"], figure, .scene, .macro-chart, .macro-anchor');
+                });
+                var empty = Array.from(host.querySelectorAll('.rich-chip')).filter(function(chip) { return !chip.textContent; });
+                if (!stale.length && !empty.length) return;
+                keepSelection(function() {
+                    empty.forEach(function(chip) { chip.remove(); });
+                    stale.forEach(function(element) {
+                        if (element.tagName === 'H1') {
+                            var heading = document.createElement('h2');
+                            heading.append.apply(heading, Array.from(element.childNodes));
+                            element.replaceWith(heading);
+                            return;
+                        }
+                        if (element.tagName === 'SPAN') {
+                            // only the styles that save as bold, italic or struck text stay
+                            Array.from(element.style).forEach(function(name) {
+                                if (!/^(font-weight|font-style|text-decoration-line)$/.test(name)) element.style.removeProperty(name);
+                            });
+                            if (element.style.fontWeight === '500') element.style.removeProperty('font-weight');
+                            if (element.getAttribute('style')) return;
+                        }
+                        element.replaceWith.apply(element, Array.from(element.childNodes));
+                    });
+                });
             }
 
             function placeCaret(host, range) {
@@ -881,9 +941,11 @@ enum RecipeMarkdownDocument {
                 var title = titleElement();
                 var host = bodyHost();
                 if (!title || !host || !isInteractive() || event.isComposing) return;
-                if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                var isReturn = event.key === 'Enter' && document.activeElement === title && !event.metaKey && !event.ctrlKey;
+                if (!isReturn && (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)) return;
                 if (document.activeElement === title) {
-                    if (event.key === 'Enter' || (event.key === 'ArrowDown' && isOnEdgeLine(title, false))) {
+                    // Return never breaks the title's one line, with Shift or without
+                    if (isReturn || (event.key === 'ArrowDown' && isOnEdgeLine(title, false))) {
                         event.preventDefault();
                         placeCaretAtEdge(host, false);
                     }
@@ -894,10 +956,7 @@ enum RecipeMarkdownDocument {
             });
 
             root.addEventListener('focusout', function(event) {
-                var title = titleElement();
-                if (title && event.target === title && !title.textContent.trim()) {
-                    title.textContent = title.dataset.title || '';
-                }
+                if (event.target === titleElement() && commitTitle()) postMarkdownChange();
             });
 
             // a click on the page's margin lands on the nearest text, as it would if the whole page were editable
@@ -921,51 +980,84 @@ enum RecipeMarkdownDocument {
 
             // MARK: the caret across a swap
 
-            function caretTexts() {
-                var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-                var nodes = [];
-                var node;
-                while ((node = walker.nextNode())) {
-                    // the gaps between blocks differ between a typed page and a drawn one
-                    if (!node.data.trim() && node.parentElement.matches('#claudia-content, .recipe-body, ul, ol')) continue;
-                    nodes.push(node);
-                }
-                return nodes;
+            function lineOf(node) {
+                return (node.nodeType === Node.TEXT_NODE ? node.parentElement : node).closest(LINES);
             }
 
-            function joined(nodes) {
-                return nodes.map(function(node) { return node.data; }).join('');
+            //* the page's text as it saves: one line per block, with runs of spaces and non-breaking spaces as one space
+            function readPage() {
+                var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+                var text = '';
+                // the text node and the offset in it that each letter came from, with null for a line break
+                var nodes = [];
+                var offsets = [];
+                var line = null;
+                var node;
+                function trim() {
+                    while (text.slice(-1) === ' ') {
+                        text = text.slice(0, -1);
+                        nodes.pop();
+                        offsets.pop();
+                    }
+                }
+                while ((node = walker.nextNode())) {
+                    if (!node.data.trim() && node.parentElement.matches('#claudia-content, .recipe-body, ul, ol')) continue;
+                    var next = lineOf(node);
+                    if (text && next !== line) {
+                        trim();
+                        text += '\n';
+                        nodes.push(null);
+                        offsets.push(0);
+                    }
+                    line = next;
+                    for (var index = 0; index < node.length; index++) {
+                        var letter = /\s/.test(node.data[index]) ? ' ' : node.data[index];
+                        if (letter === ' ' && (!text || /[ \n]/.test(text.slice(-1)))) continue;
+                        text += letter;
+                        nodes.push(node);
+                        offsets.push(index);
+                    }
+                }
+                trim();
+                return { text: text, nodes: nodes, offsets: offsets };
             }
 
             //* the page's text and where the caret is in it, or null when the page has no focus
             window.claudiaReadCaret = function() {
                 var active = document.activeElement;
                 if (!active || active === document.body || !root.contains(active)) return null;
-                var nodes = caretTexts();
+                var page = readPage();
                 var selection = window.getSelection();
                 var offset = null;
                 if (selection.rangeCount && root.contains(selection.focusNode)) {
                     var caret = document.createRange();
                     caret.setStart(selection.focusNode, selection.focusOffset);
-                    offset = 0;
-                    for (var index = 0; index < nodes.length; index++) {
-                        if (nodes[index] === selection.focusNode) {
-                            offset += selection.focusOffset;
-                            break;
+                    // the last letter before the caret
+                    var last = -1;
+                    var isBefore = new Map();
+                    page.nodes.forEach(function(node, index) {
+                        if (!node) return;
+                        if (node === selection.focusNode) {
+                            if (page.offsets[index] < selection.focusOffset) last = index;
+                        } else {
+                            if (!isBefore.has(node)) isBefore.set(node, caret.comparePoint(node, 0) < 0);
+                            if (isBefore.get(node)) last = index;
                         }
-                        if (caret.comparePoint(nodes[index], 0) >= 0) break;
-                        offset += nodes[index].length;
-                    }
+                    });
+                    offset = last + 1;
+                    // the end of one line and the start of the next are one place in the text, so the caret's own line decides
+                    var isNextLine = last >= 0 && page.text[offset] === '\n' && lineOf(selection.focusNode) !== lineOf(page.nodes[last]);
+                    if (isNextLine) offset += 1;
                 }
-                return { text: joined(nodes), offset: offset };
+                return { text: page.text, offset: offset };
             };
 
             //* puts the caret back after a swap, at the end of what changed when the text is different
             window.claudiaRestoreCaret = function(before) {
                 var host = bodyHost();
                 if (!before || !host || !isInteractive()) return;
-                var nodes = caretTexts();
-                var text = joined(nodes);
+                var page = readPage();
+                var text = page.text;
                 var offset = before.offset;
                 if (text !== before.text) {
                     var limit = Math.min(text.length, before.text.length);
@@ -977,17 +1069,18 @@ enum RecipeMarkdownDocument {
                     offset = text.length - suffix;
                 }
                 var range = null;
-                for (var index = 0; offset !== null && index < nodes.length; index++) {
-                    var node = nodes[index];
-                    var editable = enclosing(node, '.recipe-body, h1');
-                    if (editable && (offset < node.length || offset === node.length)) {
+                if (offset !== null && text.length) {
+                    offset = Math.min(offset, text.length);
+                    // after the letter before the caret, or before the first letter of a line
+                    var isAfter = offset > 0 && page.nodes[offset - 1];
+                    var index = isAfter ? offset - 1 : Math.min(offset, text.length - 1);
+                    var node = page.nodes[index];
+                    var editable = node && enclosing(node, '.recipe-body, h1');
+                    if (editable && editable.getAttribute('contenteditable') !== 'false') {
                         range = document.createRange();
-                        range.setStart(node, offset);
+                        range.setStart(node, page.offsets[index] + (isAfter ? 1 : 0));
                         host = editable;
-                        break;
                     }
-                    offset -= node.length;
-                    if (offset < 0) break;
                 }
                 if (!range) {
                     placeCaretAtEdge(host, false);
@@ -1004,7 +1097,7 @@ enum RecipeMarkdownDocument {
 
             function chipBlocks() {
                 var host = bodyHost();
-                return !host ? [] : Array.from(host.querySelectorAll('li, p')).filter(function(block) {
+                return !host ? [] : Array.from(host.querySelectorAll('li, p, div')).filter(function(block) {
                     return !block.closest('figure, .scene, .macro-chart, .macro-anchor, [data-diff], [data-change-id]');
                 });
             }

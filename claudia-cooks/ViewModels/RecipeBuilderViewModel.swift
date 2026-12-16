@@ -115,6 +115,8 @@ final class RecipeBuilderViewModel {
 
     @ObservationIgnored var onRecipeGenerated: ((GeneratedRecipe, String) -> Void)?
     @ObservationIgnored var onRecipeMarkdownChanged: ((String) -> Void)?
+    //* text an undo put back on a page that doesn't read as a recipe, which still has to reach its file
+    @ObservationIgnored var onRecipeTextRestored: ((String) -> Void)?
     @ObservationIgnored var onRecipeDocumentCleared: (() -> Void)?
     @ObservationIgnored var onSelectionsChanged: ((RecipeSelections) -> Void)?
     var mlxSetup: MLXSetupViewModel
@@ -243,6 +245,7 @@ final class RecipeBuilderViewModel {
     func discard() {
         onRecipeGenerated = nil
         onRecipeMarkdownChanged = nil
+        onRecipeTextRestored = nil
         onRecipeDocumentCleared = nil
         onSelectionsChanged = nil
         isOpen = false
@@ -716,8 +719,12 @@ final class RecipeBuilderViewModel {
             let currentSnapshot = viewModel.captureRecipeEditSnapshot()
             viewModel.restoreRecipeEditSnapshot(snapshot)
             // an accepted change is already in the saved file, so the restored recipe replaces it there
-            if let recipe = snapshot.currentRecipe, snapshot.recipeMarkdown != currentSnapshot.recipeMarkdown {
-                viewModel.onRecipeGenerated?(recipe, snapshot.recipeMarkdown)
+            if snapshot.recipeMarkdown != currentSnapshot.recipeMarkdown {
+                if let recipe = snapshot.currentRecipe {
+                    viewModel.onRecipeGenerated?(recipe, snapshot.recipeMarkdown)
+                } else {
+                    viewModel.onRecipeTextRestored?(snapshot.recipeMarkdown)
+                }
             }
             viewModel.registerRecipeEditUndo(restoring: currentSnapshot, named: name)
         }
