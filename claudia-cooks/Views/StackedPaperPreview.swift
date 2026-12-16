@@ -27,7 +27,7 @@ struct StackedPaperPreview: View {
     var measurementSystem: CookingMeasurementSystem? = nil
     var canSwitchUnits: Bool = true
     var onSwitchUnits: ((CookingMeasurementSystem) -> Void)?
-    //* nil hides the picker, for a blank page or a recipe that doesn't say how many it serves
+    //* nil hides the picker, for a blank page
     var servings: Int? = nil
     var originalServings: Int? = nil
     var canScaleServings: Bool = true

@@ -9,13 +9,12 @@ import Foundation
 enum RecipeMarkdownMacroChart {
     //* keeps the place of a Nutrition section that has something after it
     private static let anchor = "<div class=\"macro-anchor\" hidden></div>"
-    private static let headings: Set<String> = ["nutrition (per serving)", "nutrition", "macros", "macro"]
 
     //* swaps the Nutrition section for the chart above the Ingredients heading, when both are there and it has numbers
     static func replacingNutrition(in markdown: String) -> String {
         var lines = markdown.components(separatedBy: .newlines)
-        guard let start = lines.lastIndex(where: { heading($0).map(headings.contains) == true }),
-              lines.contains(where: { heading($0) == "ingredients" }) else {
+        guard let start = lines.lastIndex(where: { section($0) == .nutrition }),
+              lines.contains(where: { section($0) == .ingredients }) else {
             return markdown
         }
 
@@ -23,13 +22,14 @@ enum RecipeMarkdownMacroChart {
         while end < lines.count, isBlank(lines[end]) || item(lines[end]) != nil { end += 1 }
         while isBlank(lines[end - 1]) { end -= 1 }
 
-        let facts = Facts(items: lines[start..<end].compactMap { item($0) })
+        let words = RecipePageWords.language(ofHeadings: lines.compactMap { heading($0) }).pageWords
+        let facts = Facts(items: lines[start..<end].compactMap { item($0) }, words: words)
         guard facts.hasNumbers || facts.hasOnlyServings else { return markdown }
 
-        let chart = html(facts, nutrition: lines[start..<end].joined(separator: "\n"))
+        let chart = html(facts, words: words, nutrition: lines[start..<end].joined(separator: "\n"))
         let isLast = lines[end...].allSatisfy { isBlank($0) }
         lines.replaceSubrange(start..<end, with: isLast ? [] : [anchor])
-        let ingredients = lines.firstIndex { heading($0) == "ingredients" }!
+        let ingredients = lines.firstIndex { section($0) == .ingredients }!
         lines.insert(contentsOf: [chart, ""], at: ingredients)
         return lines.joined(separator: "\n")
     }
@@ -38,12 +38,15 @@ enum RecipeMarkdownMacroChart {
         line.allSatisfy(\.isWhitespace)
     }
 
+    private static func section(_ line: String) -> RecipeField? {
+        heading(line).flatMap { RecipeFieldLabel.section(named: $0) }
+    }
+
     private static func heading(_ line: String) -> String? {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         guard trimmed.hasPrefix("#") else { return nil }
         return MarkdownToHTML.unescapeMarkdown(MarkdownToHTML.strippingInlineMarkers(trimmed))
             .trimmingCharacters(in: CharacterSet(charactersIn: "# "))
-            .lowercased()
     }
 
     private static func item(_ line: String) -> String? {
@@ -73,7 +76,7 @@ enum RecipeMarkdownMacroChart {
         var hasNumbers: Bool { calories != nil || macros.contains { $0.grams != nil } }
         var hasOnlyServings: Bool { servings != nil && !hasNumbers && others.isEmpty }
 
-        init(items: [String]) {
+        init(items: [String], words: RecipePageWords) {
             var protein: Int?, carbs: Int?, fat: Int?
             for item in items {
                 let parts = item.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -89,9 +92,9 @@ enum RecipeMarkdownMacroChart {
             }
 
             macros = [
-                Macro(category: .protein, label: "Protein", grams: protein, energy: 4),
-                Macro(category: .carbs, label: "Carbs", grams: carbs, energy: 4),
-                Macro(category: .fats, label: "Fat", grams: fat, energy: 9)
+                Macro(category: .protein, label: words.protein, grams: protein, energy: 4),
+                Macro(category: .carbs, label: words.carbs, grams: carbs, energy: 4),
+                Macro(category: .fats, label: words.fat, grams: fat, energy: 9)
             ]
             let total = macros.reduce(0.0) { $0 + Double($1.grams ?? 0) * Double($1.energy) }
             guard total > 0 else { return }
@@ -117,7 +120,7 @@ enum RecipeMarkdownMacroChart {
 
     // MARK: - Drawing
 
-    private static func html(_ facts: Facts, nutrition: String) -> String {
+    private static func html(_ facts: Facts, words: RecipePageWords, nutrition: String) -> String {
         let hasShares = facts.macros.contains { $0.percent > 0 }
         var start = 0.0
         var slices = ""
@@ -130,7 +133,7 @@ enum RecipeMarkdownMacroChart {
                 start += macro.share
             }
             if let grams = macro.grams {
-                let share = hasShares ? ", \(macro.percent)% of calories" : ""
+                let share = hasShares ? ", \(macro.percent)%" : ""
                 rows += "<div class=\"macro-row\" title=\"\(macro.label): \(grams) g\(share)\">"
                     + "<i style=\"background: \(macro.category.htmlAccentHex)\"></i><span>\(macro.label)</span>"
                     + "<b class=\"macro-value\" data-macro=\"\(name)\">\(grams) g</b>"
@@ -141,20 +144,17 @@ enum RecipeMarkdownMacroChart {
         let calories = facts.calories.map {
             "<div class=\"macro-energy\"><b class=\"macro-value\" data-macro=\"calories\">\($0)</b><span>kcal</span></div>"
         } ?? ""
-        let servings = facts.servings.map {
-            ", <span class=\"macro-value\" data-macro=\"servings\">serves \($0)</span>"
-        } ?? ""
         let others = facts.others.map { "<div class=\"macro-note\">\(MarkdownToHTML.escapeHTML($0))</div>" }.joined()
         let source = MarkdownToHTML.escapeHTML(nutrition).replacingOccurrences(of: "\n", with: "&#10;")
 
-        let figure = "<figure class=\"macro-chart\" data-nutrition=\"\(source)\" contenteditable=\"false\" aria-label=\"Nutrition\">"
-        if facts.hasOnlyServings, let count = facts.servings {
-            return figure + "<div class=\"macro-note\"><span class=\"macro-value\" data-macro=\"servings\">Serves \(count)</span></div></figure>"
-        }
+        // the servings menu shows the count, so a section with nothing else is only kept for saving
+        let isHidden = facts.hasOnlyServings ? " hidden" : ""
+        let figure = "<figure class=\"macro-chart\"\(isHidden) data-nutrition=\"\(source)\" contenteditable=\"false\" aria-label=\"\(words.nutrition)\">"
+        guard !facts.hasOnlyServings else { return figure + "</figure>" }
 
         return figure + "<div class=\"macro-ring\"><svg viewBox=\"0 0 42 42\" aria-hidden=\"true\">"
             + "<circle class=\"macro-track\" cx=\"21\" cy=\"21\" r=\"17\"/>\(slices)</svg>\(calories)</div>"
-            + "\(rows)<div class=\"macro-note\">Per serving\(servings)</div>\(others)</figure>"
+            + "\(rows)<div class=\"macro-note\">\(words.perServing)</div>\(others)</figure>"
     }
 
     private static func rounded(_ value: Double) -> String {
@@ -180,6 +180,7 @@ enum RecipeMarkdownMacroChart {
             -webkit-user-select: none;
             user-select: none;
         }
+        .macro-chart[hidden] { display: none; }
         .macro-ring { position: relative; width: 5.8rem; height: 5.8rem; margin: 0 auto 5px; }
         .macro-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
         .macro-ring circle { fill: none; stroke-width: 5.5; }

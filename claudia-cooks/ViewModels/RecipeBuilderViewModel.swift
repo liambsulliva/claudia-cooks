@@ -98,12 +98,12 @@ final class RecipeBuilderViewModel {
     }
 
     var recipeServings: Int? {
-        currentRecipe?.macros?.servings.flatMap { $0 > 0 ? $0 : nil }
+        currentRecipe?.servingCount
     }
 
     //* the servings the recipe was written for, before any scaling
     var originalRecipeServings: Int? {
-        adjustmentOnPaper?.origin.recipe.macros?.servings ?? recipeServings
+        adjustmentOnPaper?.origin.recipe.servingCount ?? recipeServings
     }
 
     var hasStaleSelections: Bool {
@@ -581,8 +581,7 @@ final class RecipeBuilderViewModel {
 
     //* scales the paper's ingredients, always from the recipe as written, so no rounding builds up between changes
     func scaleRecipeServings(to servings: Int) {
-        guard canScaleRecipeServings, servings > 0, let recipe = recipeOnPaper,
-              let current = recipe.macros?.servings, current > 0, current != servings,
+        guard canScaleRecipeServings, servings > 0, let recipe = recipeOnPaper, recipe.servingCount != servings,
               var next = adjustmentOnPaper ?? newAdjustment(of: recipe) else {
             return
         }
@@ -600,7 +599,7 @@ final class RecipeBuilderViewModel {
             RecipeAdjustment(
                 markdown: recipeMarkdown,
                 origin: RecipeAdjustment.Origin(markdown: recipeMarkdown, currentRecipe: $0, recipe: recipe),
-                servings: recipe.macros?.servings
+                servings: recipe.servingCount
             )
         }
     }
@@ -608,7 +607,7 @@ final class RecipeBuilderViewModel {
     private func apply(_ next: RecipeAdjustment) {
         let origin = next.origin
         registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
-        if next.system == origin.system, next.servings == origin.recipe.macros?.servings {
+        if next.system == origin.system, next.servings == origin.recipe.servingCount {
             restoreRecipeEditSnapshot(RecipeEditUndoSnapshot(
                 pendingRecipeEdit: nil, recipeMarkdown: origin.markdown, currentRecipe: origin.currentRecipe
             ))
@@ -1023,12 +1022,9 @@ final class RecipeBuilderViewModel {
             editRestorePendingDiff = nil
             hasEditRestorePendingDiff = false
 
-            if patch.isMissingServings {
-                errorMessage = "Can't scale this recipe because it doesn't say how many it serves."
-            }
             if patch.changes.isEmpty {
                 pendingRecipeEdit = baselinePendingEdit
-                if patch.isMissingServings { returnEditPromptToDraft(editPrompt) } else { showNoChangesNotice() }
+                showNoChangesNotice()
             } else {
                 var review = baseReview
                 review.merge(patch.changes)
@@ -1149,6 +1145,9 @@ final class RecipeBuilderViewModel {
     }
 
     private func commitRecipeEdit(_ recipe: GeneratedRecipe) {
+        var recipe = recipe
+        // the headings follow an edit that translated the recipe
+        if let language = recipe.writtenLanguage(), language != currentRecipe?.writtenLanguage() { recipe.language = language }
         let renderedMarkdown = RecipeMarkdownRenderer.render(
             recipe: recipe,
             framework: framework

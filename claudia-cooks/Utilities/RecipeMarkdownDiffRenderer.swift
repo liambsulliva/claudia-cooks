@@ -39,6 +39,7 @@ enum RecipeMarkdownDiffRenderer {
         let layersChange = !layers.isChanged ? "" : "<p data-diff=\"replaced\" data-change-id=\"\(layers.id.uuidString)\">"
             + "<span class=\"diff-text\">\(RecipeLayers.label): \(markedHTML(from: layers.base, to: layers.proposed))</span>\(actions)</p>"
 
+        let words = pendingDiff.acceptedRecipe.language.pageWords
         var blocks = [
             "<p class=\"framework-label\">\(MarkdownToHTML.escapeHTML(framework.title.uppercased()))</p>",
             scalarHTML(
@@ -50,19 +51,19 @@ enum RecipeMarkdownDiffRenderer {
             scalarHTML(pendingDiff.summary, tag: "p", attributes: "", actions: actions),
             scene,
             layersChange,
-            heading("Ingredients"),
-            listHTML(pendingDiff.ingredients, isOrdered: false, emptyMessage: "No ingredients generated yet.", actions: actions),
-            heading("Steps"),
-            listHTML(pendingDiff.steps, isOrdered: true, emptyMessage: "No steps generated yet.", actions: actions)
+            heading(words.ingredients),
+            listHTML(pendingDiff.ingredients, isOrdered: false, emptyMessage: words.noIngredients, actions: actions),
+            heading(words.steps),
+            listHTML(pendingDiff.steps, isOrdered: true, emptyMessage: words.noSteps, actions: actions)
         ]
 
         if !pendingDiff.tips.isEmpty {
-            blocks.append(heading("Tips"))
+            blocks.append(heading(words.tips))
             blocks.append(listHTML(pendingDiff.tips, isOrdered: false, emptyMessage: nil, actions: actions))
         }
 
         blocks += pendingDiff.extras.map { sectionHTML($0, actions: actions) }
-        blocks.append(nutritionHTML(pendingDiff.macros, actions: actions))
+        blocks.append(nutritionHTML(pendingDiff.macros, words: words, actions: actions))
 
         return blocks
             .filter { !$0.isEmpty }
@@ -197,19 +198,24 @@ enum RecipeMarkdownDiffRenderer {
 
     private static func nutritionHTML(
         _ macros: RecipeEditPendingDiff.Macros,
+        words: RecipePageWords,
         actions: String
     ) -> String {
-        let before = labelledLines(macros.base)
-        let after = labelledLines(macros.proposed)
-        let allLabels = labelledLines(RecipeMacros(servings: 0, calories: 0, proteinGrams: 0, carbsGrams: 0, fatGrams: 0))
-        let numbers = allLabels.compactMap { entry -> String? in
-            let old = before.first { $0.label == entry.label }?.line
-            let new = after.first { $0.label == entry.label }?.line
-            guard old != nil || new != nil else { return nil }
-            return lineHTML(before: old, after: new, marker: "•", changeID: nil, actions: "")
-        }
+        let fields: [(label: String, unit: String, value: KeyPath<RecipeMacros, Int?>)] = [
+            (words.servings, "", \.servings), (words.calories, " kcal", \.calories), (words.protein, " g", \.proteinGrams),
+            (words.carbs, " g", \.carbsGrams), (words.fat, " g", \.fatGrams)
+        ]
         // an edit prompt only ever sets the five numbers, so the other lines stay
         let others = (macros.proposed ?? macros.base)?.others ?? []
+        let isOnlyCount = others.isEmpty && ![macros.base, macros.proposed].contains { $0?.hasNutrition == true }
+        let title = heading(isOnlyCount ? words.servings : words.nutrition)
+        let numbers = fields.compactMap { field -> String? in
+            let old = macros.base?[keyPath: field.value], new = macros.proposed?[keyPath: field.value]
+            // the servings menu shows the count, so it's only here while a change to it is in review
+            guard old != nil || new != nil, field.value != \.servings || old != new else { return nil }
+            let lines = [old, new].map { number in number.map { isOnlyCount ? "\($0)" : "\(field.label): \($0)\(field.unit)" } }
+            return lineHTML(before: lines[0], after: lines[1], marker: "•", changeID: nil, actions: "")
+        }
         let items = numbers + others.map { lineHTML(before: $0, after: $0, marker: "•", changeID: nil, actions: "") }
         guard !items.isEmpty else {
             return ""
@@ -217,14 +223,9 @@ enum RecipeMarkdownDiffRenderer {
 
         let list = "<ul class=\"diff-list\">\n\(items.joined(separator: "\n"))\n</ul>"
         guard macros.isChanged else {
-            return "\(heading("Nutrition"))\n\(list)"
+            return "\(title)\n\(list)"
         }
 
-        return "\(heading("Nutrition"))\n<div data-diff=\"block\" data-change-id=\"\(macros.id.uuidString)\">\n\(list)\n\(actions)</div>"
-    }
-
-    //* pairs each macro line with the label before its colon, in the order RecipeMacros writes them
-    private static func labelledLines(_ macros: RecipeMacros?) -> [(label: String, line: String)] {
-        (macros?.markdownLines ?? []).map { (String($0.prefix { $0 != ":" }), $0) }
+        return "\(title)\n<div data-diff=\"block\" data-change-id=\"\(macros.id.uuidString)\">\n\(list)\n\(actions)</div>"
     }
 }

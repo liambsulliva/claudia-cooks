@@ -14,6 +14,8 @@ struct GeneratedRecipe: Codable, Equatable, Sendable {
     var steps: [String]
     var tips: [String]
     var extras: [String]
+    //* the language of the headings on its page
+    var language = RecipeGenerationLanguage.english
 
     init(
         title: String,
@@ -23,7 +25,8 @@ struct GeneratedRecipe: Codable, Equatable, Sendable {
         ingredientEntries: [GeneratedIngredient] = [],
         steps: [String],
         tips: [String],
-        extras: [String] = []
+        extras: [String] = [],
+        language: RecipeGenerationLanguage = .english
     ) {
         self.title = title
         self.summary = summary
@@ -33,6 +36,12 @@ struct GeneratedRecipe: Codable, Equatable, Sendable {
         self.steps = steps
         self.tips = tips
         self.extras = extras
+        self.language = language
+    }
+
+    //* how many the recipe serves, which is the usual count when its text doesn't say
+    var servingCount: Int {
+        macros?.servings.flatMap { $0 > 0 ? $0 : nil } ?? RecipeMacroCalculator.defaultServings
     }
 
     mutating func syncIngredientsFromEntries() {
@@ -74,6 +83,7 @@ extension GeneratedRecipe {
         case steps
         case tips
         case extras
+        case language
     }
 
     init(from decoder: Decoder) throws {
@@ -84,6 +94,7 @@ extension GeneratedRecipe {
         steps = try container.decodeIfPresent([String].self, forKey: .steps) ?? []
         extras = try container.decodeIfPresent([String].self, forKey: .extras) ?? []
         tips = try container.decodeIfPresent([String].self, forKey: .tips) ?? []
+        language = (try? container.decode(RecipeGenerationLanguage.self, forKey: .language)) ?? .english
 
         if let entries = try? container.decode([GeneratedIngredient].self, forKey: .ingredients) {
             ingredientEntries = entries
@@ -103,6 +114,7 @@ extension GeneratedRecipe {
         try container.encode(steps, forKey: .steps)
         try container.encode(extras, forKey: .extras)
         try container.encode(tips, forKey: .tips)
+        if language != .english { try container.encode(language, forKey: .language) }
 
         if ingredientEntries.isEmpty {
             try container.encode(ingredients, forKey: .ingredients)

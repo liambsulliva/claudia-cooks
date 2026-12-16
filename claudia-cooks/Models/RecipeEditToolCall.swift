@@ -8,8 +8,6 @@ import Foundation
 struct RecipeEditPatchResult: Equatable, Sendable {
     var recipe: GeneratedRecipe
     var changes: [RecipeEditAppliedChange]
-    //* the reply asked for another serving count, and the recipe has none to scale from
-    var isMissingServings = false
 }
 
 struct RecipeEditAppliedChange: Equatable, Sendable {
@@ -388,9 +386,8 @@ enum RecipeEditToolCallApplier {
             }
         }
 
-        let adjusted = adjustedLines(of: editedRecipe, servings: servings, base: recipe.macros?.servings, system: system)
-        let isMissingServings = servings != nil && (recipe.macros?.servings ?? 0) <= 0
-        if let servings, !isMissingServings {
+        let adjusted = adjustedLines(of: editedRecipe, servings: servings, base: recipe.servingCount, system: system)
+        if let servings {
             applyMacrosEdit(
                 currentMacros: &editedRecipe.macros,
                 arguments: RecipeEditToolArguments(macros: RecipeMacros(servings: servings)),
@@ -434,15 +431,15 @@ enum RecipeEditToolCallApplier {
             editedRecipe.figureLines = lines
         }
 
-        return RecipeEditPatchResult(recipe: editedRecipe, changes: changes, isMissingServings: isMissingServings)
+        return RecipeEditPatchResult(recipe: editedRecipe, changes: changes)
     }
 
     //* the lines that change with the serving count and the unit system, by their place in each list
     private static func adjustedLines(
-        of recipe: GeneratedRecipe, servings: Int?, base: Int?, system: CookingMeasurementSystem?
+        of recipe: GeneratedRecipe, servings: Int?, base: Int, system: CookingMeasurementSystem?
     ) -> (ingredients: [Int: AdjustedLine], steps: [Int: AdjustedLine], tips: [Int: AdjustedLine]) {
         var ingredients: [Int: AdjustedLine] = [:]
-        let factor = servings.flatMap { servings in base.map { $0 > 0 ? Double(servings) / Double($0) : 1 } } ?? 1
+        let factor = servings.map { Double($0) / Double(base) } ?? 1
         for (index, entry) in recipe.ingredientEntries.enumerated() {
             let scaled = factor == 1 ? entry : RecipeServingsScaler.scale(entry, by: factor)
             var next = scaled

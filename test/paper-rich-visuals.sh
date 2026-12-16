@@ -50,7 +50,7 @@ precondition(!html.contains("<h2>Nutrition") && !html.contains("<li>Calories") &
 precondition(html.range(of: "<figure class=\"macro-chart\"")!.lowerBound < html.range(of: "<h2>Ingredients")!.lowerBound)
 precondition(html.contains("data-nutrition=\"\(nutrition.replacingOccurrences(of: "\n", with: "&#10;"))\""), html)
 // 152, 168 and 198 kcal of 518
-for part in [">520</b>", ">38 g</b>", ">42 g</b>", ">22 g</b>", ">29%<", ">33%<", ">38%<", ">serves 4<"] { precondition(html.contains(part), part) }
+for part in [">520</b>", ">38 g</b>", ">42 g</b>", ">22 g</b>", ">29%<", ">33%<", ">38%<", ">Per serving<"] { precondition(html.contains(part), part) }
 for (category, share) in [(IngredientCategory.protein, 29.344), (.carbs, 32.432), (.fats, 38.224)] {
     precondition(html.contains("stroke=\"\(category.htmlAccentHex)\"") && html.contains("--share: \(share)\""), html)
 }
@@ -62,8 +62,8 @@ precondition(chart("- *Protein*: **32.4 g** (28%)").contains("--share: 100.0") &
 precondition(chart("- Protein: 10 g", "- Fiber: 8 g <b>").contains("<div class=\"macro-note\">Fiber: 8 g &lt;b&gt;</div>"))
 precondition(chart("- Fat: 0 g").contains(">0 g</b>") && !chart("- Fat: 0 g").contains("%<"))
 let onlyCount = chart("- Servings: 4")
-precondition(onlyCount.contains(">Serves 4</span>") && onlyCount.contains("class=\"macro-chart\"") && !onlyCount.contains("<h2>Nutrition"), onlyCount)
-precondition(!onlyCount.contains("macro-ring") && !onlyCount.contains("macro-row") && !onlyCount.contains("Per serving"), onlyCount)
+precondition(onlyCount.contains("class=\"macro-chart\" hidden") && !onlyCount.contains("<h2>Nutrition"), onlyCount)
+precondition(!html.lowercased().contains("serves") && !onlyCount.lowercased().contains("serves"), onlyCount)
 precondition(chart("- Servings: 4", "- Fiber: 8 g").contains("<h2>Nutrition") && chart("Not worked out yet.").contains("<h2>Nutrition"))
 precondition(body(nutrition).contains("<h2>Nutrition") && !body(nutrition).contains("macro-chart"))
 
@@ -298,11 +298,11 @@ await motion("a review", from: plain, to: plain.replacingOccurrences(of: "165°F
 // a recipe with only a serving count saves it back, and a redraw keeps it
 let counted = paper(nutrition: "## Nutrition\n\n- Servings: 4")
 await show(counted)
-await check("var chart = document.querySelector('.macro-chart'); return chart.textContent === 'Serves 4' && !chart.querySelector('svg') && chart.scrollWidth <= chart.clientWidth;", "only a serving count")
+await check("var chart = document.querySelector('.macro-chart'); return chart.textContent === '' && chart.getClientRects().length === 0;", "only a serving count")
 expect(await saved("a page with only a serving count"), counted, "saving only a serving count")
 expect(RecipeMarkdownRecipeParser.parse(posts.last!, framework: .bowls)!.macros, RecipeMacros(servings: 4), "the saved serving count")
 await show(posts.last!)
-await check("return document.querySelector('.macro-chart').textContent === 'Serves 4';", "the count after a redraw")
+await check("return document.querySelector('.macro-chart').getClientRects().length === 0;", "the count after a redraw")
 
 // the classes come off once the motion is over, and saving meanwhile adds nothing
 await check("\(swap(paper(nutrition: ""))) \(swap(changed)) return \(moving) > 0 || matchMedia('(prefers-reduced-motion: reduce)').matches;", "a chart to settle")

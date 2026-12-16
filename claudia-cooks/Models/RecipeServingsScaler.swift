@@ -8,7 +8,8 @@ import Foundation
 //* multiplies a recipe's ingredient amounts for another number of servings, and leaves its per-serving macros alone
 enum RecipeServingsScaler {
     static func scale(_ recipe: GeneratedRecipe, to servings: Int) -> GeneratedRecipe {
-        guard let base = recipe.macros?.servings, base > 0, servings > 0, base != servings else {
+        let base = recipe.servingCount
+        guard servings > 0, base != servings else {
             return recipe
         }
 
@@ -19,7 +20,9 @@ enum RecipeServingsScaler {
         } else {
             scaled.applyStructuredIngredientEntries(recipe.ingredientEntries.map { scale($0, by: factor) })
         }
-        scaled.macros?.servings = servings
+        var macros = scaled.macros ?? RecipeMacros()
+        macros.servings = servings
+        scaled.macros = macros
         return scaled
     }
 

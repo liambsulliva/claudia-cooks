@@ -195,7 +195,8 @@ precondition(scaledEntries.ingredients == scaledEntries.markdownIngredientLines)
 precondition(scaledEntries.macros == RecipeMacros(servings: 8, calories: 520, proteinGrams: 38, carbsGrams: 42, fatGrams: 22))
 var unknown = recipe([entry("2", "eggs")])
 unknown.macros = nil
-precondition(RecipeServingsScaler.scale(unknown, to: 8) == unknown)
+precondition(RecipeServingsScaler.scale(unknown, to: 4) == unknown)
+precondition(RecipeServingsScaler.scale(unknown, to: 8).ingredients == ["4 eggs"] && RecipeServingsScaler.scale(unknown, to: 8).macros == RecipeMacros(servings: 8))
 
 let metric = recipe([entry("125 g", "flour"), entry("250 ml", "milk"), entry("1", "egg"), entry(nil, "salt to taste")])
 let service = RecipeGenerationService()

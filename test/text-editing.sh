@@ -349,24 +349,38 @@ model.acceptAllPendingRecipeEditChanges()
 expect(saved.last!.ingredients, scaled.ingredients, "the lines after accepting all")
 expect(saved.last!.steps[0], "Warm the oil.", "the step after accepting all")
 
-// MARK: - A serving count that can't scale
+// MARK: - A recipe with no serving count
 
-// a recipe that doesn't say how many it serves stays as it is, and the edit error says why
+// a recipe that doesn't say how many it serves counts as four, in the menu and in an edit
 var uncounted = base
 uncounted.macros = nil
 open(RecipeMarkdownRenderer.render(recipe: uncounted, framework: .bowls))
-let cannotScale = "Can't scale this recipe because it doesn't say how many it serves."
-let scaleCall = RecipeEditToolCall(name: "scale_servings", arguments: RecipeEditToolArguments(servings: 4))
-await edit([scaleCall])
-expect(model.errorMessage, cannotScale, "the error for a count that can't scale")
-precondition(model.pendingRecipeEdit == nil && !model.showsNoChangesNotice && model.currentRecipe!.ingredients == base.ingredients, "the recipe changed")
-expect(model.editPromptDraft, "change it", "the prompt to try again")
-model.editPromptDraft = ""
-model.errorMessage = nil
-await edit([scaleCall, call("set_title", to: "Big Bowl")])
-expect(model.errorMessage, cannotScale, "the error beside another edit")
-expect(model.pendingRecipeEdit!.changes.map(\.section), [.title], "the other edit in review")
-expect(model.editPromptDraft, "", "the draft after an edit that applied")
+expect(model.recipeServings, 4, "the servings with no count")
+await edit([RecipeEditToolCall(name: "scale_servings", arguments: RecipeEditToolArguments(servings: 8))])
+precondition(model.errorMessage == nil && !model.showsNoChangesNotice)
+model.acceptAllPendingRecipeEditChanges()
+expect(saved.last!.ingredients[1], "4 cups rice", "the rice for eight")
+expect(model.recipeServings, 8, "the servings after the edit")
+
+// MARK: - Headings
+
+// the headings follow an edit that translates the recipe, and stay through any other change
+open()
+await edit([
+    call("set_title", to: "Bol de pollo"), call("set_summary", to: "Una cena rápida para toda la familia."),
+    call("replace_step", 1, to: "Calienta el aceite en una sartén grande."), call("replace_step", 2, to: "Cocina el pollo hasta que esté dorado."),
+    call("replace_step", 3, to: "Sirve el pollo sobre el arroz caliente.")
+])
+precondition(model.recipeMarkdown.contains("## Steps"))
+model.acceptAllPendingRecipeEditChanges()
+precondition(model.recipeMarkdown.contains("## Ingredientes") && model.recipeMarkdown.contains("## Pasos") && !model.recipeMarkdown.contains("## Steps"), model.recipeMarkdown)
+expect(model.currentRecipe!.language, .spanish, "the language of a translated recipe")
+expect(model.currentRecipe!.steps.count, base.steps.count, "the steps of a translated recipe")
+model.scaleRecipeServings(to: 4)
+precondition(model.recipeMarkdown.contains("## Pasos") && model.recipeMarkdown.contains("- 4 cups rice"), model.recipeMarkdown)
+model.recipeEditUndoManagerForPreview.undo()
+model.recipeEditUndoManagerForPreview.undo()
+precondition(model.recipeMarkdown.contains("## Steps") && model.currentRecipe!.language == .english)
 
 // MARK: - Undo for typing
 

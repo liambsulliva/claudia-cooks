@@ -123,9 +123,9 @@ for language in Language.allCases {
     }
 }
 precondition(Language.french.ingredientJSONExample(measurementSystem: nil)
-    == #"{"ingredients":[{"quantity":"2","name":"poulet","variant":"blanc"},{"quantity":"2","name":"ail","variant":"gousse"},{"quantity":"1 c. à soupe","name":"huile d'olive"}]}"#)
+    == #"{"servings":4,"ingredients":[{"quantity":"2","name":"poulet","variant":"blanc"},{"quantity":"2","name":"ail","variant":"gousse"},{"quantity":"1 c. à soupe","name":"huile d'olive"}]}"#)
 precondition(Language.english.ingredientJSONExample(measurementSystem: .metric)
-    == #"{"ingredients":[{"quantity":"400 g","name":"chicken","variant":"breast"},{"quantity":"2","name":"garlic","variant":"clove"},{"quantity":"15 ml","name":"olive oil"}]}"#)
+    == #"{"servings":4,"ingredients":[{"quantity":"400 g","name":"chicken","variant":"breast"},{"quantity":"2","name":"garlic","variant":"clove"},{"quantity":"15 ml","name":"olive oil"}]}"#)
 
 // the system prompt names the language first and last, English included, and adds little to it
 for language in Language.allCases {

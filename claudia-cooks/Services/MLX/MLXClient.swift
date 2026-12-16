@@ -105,6 +105,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         )
 
         let language = RecipeGenerationLanguagePreferenceStore.language(for: selections)
+        recipe.language = language
         let titleSummaryResponse = try await streamChatResponse(
             container: container,
             instructions: titleSummarySystemPrompt(for: framework, language: language),
@@ -159,6 +160,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         }
 
         recipe.applyStructuredIngredientEntries(ingredientsRecipe.ingredientEntries)
+        let servings = ingredientsRecipe.macros?.servings.flatMap { $0 > 0 ? $0 : nil }
         onPartialResponse?(recipe)
 
         let instructionsResponse = try await streamChatResponse(
@@ -194,7 +196,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         onPartialResponse?(recipe)
 
         if MacroCalculationsPreferenceStore.isEnabled {
-            if let calculated = RecipeMacroCalculator.calculate(for: recipe) {
+            if let calculated = RecipeMacroCalculator.calculate(for: recipe, servings: servings) {
                 recipe.macros = calculated
                 onPartialResponse?(recipe)
             } else if let macrosResponse = try? await streamChatResponse(
@@ -204,6 +206,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                     framework: framework,
                     selections: selections,
                     ingredients: recipe.ingredients,
+                    servings: servings,
                     title: recipe.title,
                     summary: recipe.summary
                 ),
@@ -222,9 +225,12 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                let macrosRecipe = RecipeResponseParser.recipe(from: macrosResponse, expecting: .nutrition),
                let macros = macrosRecipe.macros,
                macros.hasNutrition {
-                recipe.macros = RecipeMacroCalculator.resolvedMacros(for: recipe, servings: macros.servings) ?? macros
+                recipe.macros = RecipeMacroCalculator.resolvedMacros(for: recipe, servings: servings ?? macros.servings) ?? macros
             }
         }
+        recipe.macros = RecipeMacroCalculator.finalMacros(
+            for: recipe, includeMacros: MacroCalculationsPreferenceStore.isEnabled, servings: recipe.macros?.servings ?? servings
+        )
 
         try Task.checkCancellation()
         guard recipe.hasMinimumRecipeContent else {
@@ -462,7 +468,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         Do not invent unavailable specialty ingredients.\(ingredientTranslationSuffix(language))\(measurementSystemPromptSuffix)
         Reply with a single JSON object only. No markdown, no code fences, no commentary, no thinking tags.
         \(language.jsonReminder)
-        Required key: ingredients.
+        Required keys: servings, ingredients.
+        servings is a whole number, the portions these amounts make. Prefer 2 to 4 unless the dish clearly serves more or less.
         ingredients must be a JSON array of objects. Each object requires "name" (ingredient only, no amount, no variant, e.g. "\(language.ingredientNameFieldExample)").
         Include "quantity" (\(ingredientQuantityExampleHint)) and ensure that measurements are included when applicable to the ingredient.
         Include "variant" only when a catalog ingredient has multiple types and you need to disambiguate which type you used (e.g. "\(language.ingredientVariantFieldExample)"); omit it otherwise.
@@ -756,7 +763,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             Summary: \(sanitizePromptText(summary))
 
             Generate the ingredient list for this recipe.\(ingredientInstruction)\(variantInstruction)\(ingredientTranslationSuffix(language))\(customInstruction)
-            Return one JSON object with key ingredients only.
+            Return one JSON object with keys servings and ingredients only.
             Each ingredient is an object with "name" (no amount), optional "quantity", and optional "variant" (only for typed catalog items).
             Start with { and end with }. Do not wrap the JSON in markdown.
             """
@@ -798,6 +805,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         framework: RecipeFramework,
         selections: RecipeSelections,
         ingredients: [String],
+        servings: Int?,
         title: String,
         summary: String
     ) -> String {
@@ -817,7 +825,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         Summary: \(sanitizePromptText(summary))
 
         Ingredients:
-        \(ingredientList)
+        \(ingredientList)\(servings.map { "\n\nThis recipe makes \($0) servings." } ?? "")
 
         Estimate per-serving nutrition for this recipe.
         Return one JSON object with keys servings, calories, protein_g, carbs_g, and fat_g only.

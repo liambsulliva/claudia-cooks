@@ -47,11 +47,6 @@ enum RecipeMarkdownRecipeParser {
         MarkdownToHTML.plainText(text).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static func isPlaceholderLine(_ text: String) -> Bool {
-        ["no ingredients generated yet.", "no steps generated yet.", "no tips generated yet.", "no nutrition generated yet."]
-            .contains(text.lowercased())
-    }
-
     // MARK: - Reading
 
     private struct Page {
@@ -60,6 +55,7 @@ enum RecipeMarkdownRecipeParser {
         private var summary: [String] = []
         private var sections: [RecipeField: [String]] = [:]
         private var extras: [String] = []
+        private var headings: [String] = []
         private var layers: String?
 
         private var section: RecipeField?
@@ -95,6 +91,7 @@ enum RecipeMarkdownRecipeParser {
             }
             // a plain line such as "Method" is text
             if wholeBold.matches(line), let named = RecipeFieldLabel.section(named: cleanText(line).replacingOccurrences(of: "__", with: "")) {
+                headings.append(cleanText(line))
                 return open(named, level: 6)
             }
             takeText(raw, line: line, next: next)
@@ -117,7 +114,10 @@ enum RecipeMarkdownRecipeParser {
             // a title can hold a word such as tips, so only a bare name opens a section in its place
             let mayBeTitle = level == 1 && title.isEmpty
             let isName = [.ingredients, .steps, .tips, .nutrition].contains(RecipeFieldLabel.field(named: text))
-            if !isHTML, !mayBeTitle || isName, let named = RecipeFieldLabel.section(named: text) { return open(named, level: level) }
+            if !isHTML, !mayBeTitle || isName, let named = RecipeFieldLabel.section(named: text) {
+                headings.append(text)
+                return open(named, level: level)
+            }
             if mayBeTitle {
                 title = text
                 return
@@ -198,7 +198,7 @@ enum RecipeMarkdownRecipeParser {
             } else if let markIndent, indent > markIndent + 1, let last = sections[section]?.indices.last {
                 if !text.isEmpty { sections[section]?[last] += " " + text }
                 return
-            } else if isPlaceholderLine(text) {
+            } else if RecipePageWords.isEmptyListNote(text) {
                 return
             }
             add(text, to: section)
@@ -235,7 +235,8 @@ enum RecipeMarkdownRecipeParser {
                 ingredients: sections[.ingredients] ?? [],
                 steps: sections[.steps] ?? [],
                 tips: sections[.tips] ?? [],
-                extras: (layers.map { [RecipeLayers.line(body: $0)] } ?? []) + extras
+                extras: (layers.map { [RecipeLayers.line(body: $0)] } ?? []) + extras,
+                language: RecipePageWords.language(ofHeadings: headings)
             )
         }
     }

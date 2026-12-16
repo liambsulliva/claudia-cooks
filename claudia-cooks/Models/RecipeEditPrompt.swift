@@ -32,7 +32,7 @@ enum RecipeEditPrompt {
 
     //! none of these requests is in scripts/sample-model/edit-sets.json, which times and scores the prompt
     static func examples(includeMacros: Bool) -> [Turn] {
-        let nutrition = includeMacros ? "\nN: 1 servings, 420 kcal, 29 P, 8 C, 30 F" : ""
+        let nutrition = includeMacros ? "\nN: 1 servings, 420 kcal, 29 P, 8 C, 30 F" : "\nN: 1 servings"
         let swapped = includeMacros ? "\nset N: 1 servings, 340 kcal, 21 P, 9 C, 25 F" : ""
         let recipe = """
         T: Ham and Pea Omelette

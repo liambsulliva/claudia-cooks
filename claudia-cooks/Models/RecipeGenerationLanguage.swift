@@ -228,7 +228,7 @@ enum RecipeGenerationLanguage: String, CaseIterable, Codable, Identifiable, Send
     func ingredientJSONExample(measurementSystem: CookingMeasurementSystem?) -> String {
         let words = details
         let isMetric = measurementSystem == .metric
-        return #"{"ingredients":[{"quantity":"\#(isMetric ? "400 g" : "2")","name":"\#(words.chicken)","variant":"\#(words.breast)"},"#
+        return #"{"servings":4,"ingredients":[{"quantity":"\#(isMetric ? "400 g" : "2")","name":"\#(words.chicken)","variant":"\#(words.breast)"},"#
             + #"{"quantity":"2","name":"\#(words.garlic)","variant":"\#(words.clove)"},"#
             + #"{"quantity":"\#(isMetric ? "15 ml" : words.spoonful)","name":"\#(words.oil)"}]}"#
     }

@@ -161,13 +161,13 @@ var coveredSelections = RecipeSelections()
 coveredSelections.toggle("Chicken", in: .protein)
 coveredSelections.toggle("Rice", in: .carbs)
 coveredSelections.toggle("Olive Oil", in: .fats)
-precondition(RecipeMacroCalculator.promptMode(includeMacros: false, framework: .bowls, selections: coveredSelections, library: library) == .off)
 precondition(RecipeMacroCalculator.promptMode(includeMacros: true, framework: .bowls, selections: coveredSelections, library: library) == .servingsOnly)
 
 // custom ingredient without USDA per100g or custom free-text prompt falls back to full macro prompt
 var uncoveredSelections = coveredSelections
 precondition(uncoveredSelections.addCustomItem("dragon fruit", in: .produce))
 precondition(RecipeMacroCalculator.promptMode(includeMacros: true, framework: .bowls, selections: uncoveredSelections, library: library) == .full)
+precondition(RecipeMacroCalculator.promptMode(includeMacros: false, framework: .bowls, selections: uncoveredSelections, library: library) == .servingsOnly)
 
 var promptedSelections = coveredSelections
 promptedSelections.customPrompt = "add avocado and crispy shallots"

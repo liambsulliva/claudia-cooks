@@ -11,7 +11,6 @@ enum RecipeMacroCalculator {
     static let minimumCoverage = 0.75
 
     enum MacroPromptMode: Equatable, Sendable {
-        case off
         case servingsOnly
         case full
     }
@@ -25,7 +24,7 @@ enum RecipeMacroCalculator {
         let kind: Kind
     }
 
-    //* uses servings-only prompt when every selected ingredient has USDA per100g data and no custom prompt adds unlisted items
+    //* asks for the serving count alone when nutrition is off, or when every selected ingredient has USDA per100g data and no custom prompt adds unlisted items
     static func promptMode(
         includeMacros: Bool,
         framework: RecipeFramework,
@@ -33,7 +32,7 @@ enum RecipeMacroCalculator {
         library: IngredientFactsLibrary = .shared
     ) -> MacroPromptMode {
         guard includeMacros else {
-            return .off
+            return .servingsOnly
         }
         guard let selections,
               selections.normalizedCustomPrompt.isEmpty,
@@ -72,6 +71,20 @@ enum RecipeMacroCalculator {
             return existing
         }
         return nil
+    }
+
+    //* what a new recipe keeps, which always has a serving count and has nutrition only when that setting is on
+    static func finalMacros(
+        for recipe: GeneratedRecipe,
+        includeMacros: Bool,
+        servings: Int? = nil,
+        library: IngredientFactsLibrary = .shared
+    ) -> RecipeMacros {
+        let count = servings.flatMap { $0 > 0 ? $0 : nil } ?? recipe.servingCount
+        guard includeMacros else { return RecipeMacros(servings: count) }
+        var macros = resolvedMacros(for: recipe, servings: count, library: library) ?? RecipeMacros()
+        if (macros.servings ?? 0) <= 0 { macros.servings = count }
+        return macros
     }
 
     //* computes per-serving macros from ingredient quantities and USDA per100g/gramsPerCup data, or nil when coverage is too low

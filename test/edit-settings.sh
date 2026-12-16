@@ -118,17 +118,15 @@ for text in [
     "Scale the fish.", "remove servings", "servings: 8", "Scale to 8 servings by doubling the rice.", #"{"name":"scale_servings","arguments":{}}"#, #"{"name":"scale_servings","arguments":{"servings":0}}"#
 ] { Check.equal(result(text), base, text) }
 
-// with no count to scale from, the recipe stays as it is and the patch says why, while the other edits apply
+// a recipe with no count scales from the usual four, as the servings menu does
 func patch(_ text: String, of recipe: GeneratedRecipe) -> RecipeEditPatchResult { RecipeEditToolCallApplier.apply(edits(text, of: recipe), to: recipe) }
 for text in ["set servings: 8", #"{"name":"scale_servings","arguments":{"servings":8}}"#] {
-    let unscaled = patch(text, of: uncounted)
-    Check.that(unscaled.isMissingServings && unscaled.changes.isEmpty && unscaled.recipe == uncounted, "no count to scale from: \(text)")
-    Check.that(!patch(text, of: base).isMissingServings, "a count to scale from: \(text)")
+    let scaled = patch(text, of: uncounted).recipe
+    Check.equal(scaled.ingredients, doubled, "no count: \(text)")
+    Check.equal(scaled.macros, RecipeMacros(servings: 8), "no count: \(text)")
 }
-let partly = patch("set servings: 8\nset T: Big Chicken\nset units: metric", of: uncounted)
-Check.that(partly.isMissingServings && partly.recipe.title == "Big Chicken" && partly.recipe.macros == nil, "the title beside a count that can't scale")
-Check.equal(partly.recipe.ingredients, RecipeUnitConverter.convert(base, to: .metric).ingredients, "the units beside a count that can't scale")
-Check.that(!patch("set N: 8 servings", of: uncounted).isMissingServings, "a count in N asks for no scaling")
+let partly = patch("set servings: 8\nset T: Big Chicken", of: uncounted).recipe
+Check.that(partly.title == "Big Chicken" && partly.ingredients == doubled, "the title beside a new count")
 
 // MARK: - A count with no calories
 
@@ -136,6 +134,19 @@ var counted4 = uncounted
 counted4.macros = RecipeMacros(servings: 4)
 Check.equal(RecipeMacroCalculator.resolvedMacros(for: counted4), RecipeMacros(servings: 4), "a count with no calories")
 Check.equal(RecipeMacroCalculator.resolvedMacros(for: uncounted), nil, "no count and no calories")
+
+// a new recipe always gets a count, and nutrition only when it's on
+for (recipe, servings, expected) in [(uncounted, nil, 4), (uncounted, 6, 6), (uncounted, 0, 4), (counted, nil, 8), (base, nil, 4)] as [(GeneratedRecipe, Int?, Int)] {
+    Check.equal(RecipeMacroCalculator.finalMacros(for: recipe, includeMacros: false, servings: servings), RecipeMacros(servings: expected), "nutrition off")
+    Check.equal(RecipeMacroCalculator.finalMacros(for: recipe, includeMacros: true, servings: servings).servings, expected, "nutrition on")
+}
+
+// a review of a new count shows only the numbers, and a count that stays isn't listed
+var countOnly = RecipeEditPendingDiff(recipe: counted)
+Check.that(!RecipeMarkdownDiffRenderer.body(pendingDiff: countOnly, framework: .bakes, isReviewEnabled: true).contains("Nutrition"), "a review lists a count that stays")
+countOnly.merge(patch("set servings: 4", of: counted).changes)
+let countBody = RecipeMarkdownDiffRenderer.body(pendingDiff: countOnly, framework: .bakes, isReviewEnabled: true)
+Check.that(countBody.contains("<h2>Servings</h2>") && countBody.contains("<del>8</del> <ins>4</ins>") && !countBody.contains("Nutrition"), countBody)
 Check.equal(RecipeResponseParser.recipe(from: written.replacingOccurrences(of: ", 500 kcal, 40 P, 30 C, 20 F", with: ""))?.macros, RecipeMacros(servings: 4), "a reply with only a count")
 Check.that(RecipeLineFormatParser.formatRecipe(counted4).hasSuffix("\nN: 4 servings"), RecipeLineFormatParser.formatRecipe(counted4))
 Check.that(RecipeLineFormatParser.formatRecipe(base).hasSuffix("\nN: 4 servings, 500 kcal, 40 P, 30 C, 20 F"), RecipeLineFormatParser.formatRecipe(base))

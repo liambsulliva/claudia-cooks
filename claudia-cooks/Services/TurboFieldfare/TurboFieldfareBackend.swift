@@ -255,7 +255,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 return
             }
 
-            if let partial = RecipeResponseParser.recipe(from: accumulated, isComplete: false) {
+            if var partial = RecipeResponseParser.recipe(from: accumulated, isComplete: false) {
+                partial.language = language
                 didEmitFirstPartial = true
                 lastParseInstant = now
                 onPartialResponse(partial)
@@ -281,14 +282,11 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         }
 
         recipe.syncIngredientsFromEntries()
+        recipe.language = language
 
         //! prefer deterministic USDA totals when coverage is high, falling back to the model's N: estimate
-        if includeMacros {
-            let servings = recipe.macros?.servings ?? RecipeMacros.parseServings(fromLineFormat: completion.content)
-            recipe.macros = RecipeMacroCalculator.resolvedMacros(for: recipe, servings: servings)
-        } else {
-            recipe.macros = nil
-        }
+        let servings = recipe.macros?.servings ?? RecipeMacros.parseServings(fromLineFormat: completion.content)
+        recipe.macros = RecipeMacroCalculator.finalMacros(for: recipe, includeMacros: includeMacros, servings: servings)
 
         onPartialResponse?(recipe)
 
@@ -501,8 +499,6 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             }
         }
         let macroLine: String = switch macroPromptMode {
-        case .off:
-            ""
         case .servingsOnly:
             "\nN: 4 servings"
         case .full:

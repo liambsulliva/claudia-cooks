@@ -6,11 +6,6 @@
 import Foundation
 
 enum RecipeMarkdownIngredientsParser {
-    private static let placeholderLines: Set<String> = [
-        "no ingredients generated yet.",
-        "no selections yet."
-    ]
-
     /// True when the line is a numbered step (e.g. `1. Heat the pan`) or appears after `## Steps` in markdown.
     static func isLikelyStepContent(_ text: String, markdown: String? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -210,7 +205,7 @@ enum RecipeMarkdownIngredientsParser {
     }
 
     private static func isPlaceholder(_ line: String) -> Bool {
-        placeholderLines.contains(line.lowercased())
+        RecipePageWords.isEmptyListNote(line)
     }
 }
 

@@ -15,19 +15,20 @@ enum RecipeMarkdownRenderer {
             recipe.tips + offlineGuidanceTips(for: recipe, library: $0)
         } ?? recipe.tips
 
+        let words = recipe.language.pageWords
         return renderDocument(framework: framework) {
             [
                 htmlTitle(recipe.title, framework: framework),
                 paragraph(recipe.summary),
                 recipe.layersLine.map { RecipeLayers.line(body: escaped($0)) } ?? "",
-                section("Ingredients"),
-                bullets(recipe.markdownIngredientLines, emptyMessage: "No ingredients generated yet."),
-                section("Steps"),
-                numbered(recipe.steps, emptyMessage: "No steps generated yet."),
-                renderedTips.isEmpty ? "" : section("Tips"),
+                section(words.ingredients),
+                bullets(recipe.markdownIngredientLines, emptyMessage: words.noIngredients),
+                section(words.steps),
+                numbered(recipe.steps, emptyMessage: words.noSteps),
+                renderedTips.isEmpty ? "" : section(words.tips),
                 bullets(renderedTips)
             ] + recipe.figureLines.map { RecipeFigure.html($0) } + [
-                recipe.macros?.markdownLines.isEmpty == false ? section("Nutrition") : "",
+                recipe.macros?.markdownLines.isEmpty == false ? section(words.nutrition) : "",
                 bullets(recipe.macros?.markdownLines ?? [])
             ]
         }
