@@ -184,7 +184,7 @@ for name in ["buttermilk", "watermelon", "dragon fruit"] {
     expect(graph.nodes.first { $0.name == name }!.category, nil, "\(name) has a colour")
 }
 expect(graph.visibleCategories, [.carbs, .produce, .fats, .aromatics], "legend")
-expect(Set(graph.positions(in: CGSize(width: 900, height: 700)).keys), Set(graph.nodes.map(\.id)), "placed nodes")
+expect(Set(IngredientGraphPhysics(graph: graph, size: CGSize(width: 900, height: 700)).positions.keys), Set(graph.nodes.map(\.id)), "placed nodes")
 
 // an edited page rebuilds the graph although the recipe's own record is unchanged
 let builds = IngredientGraphBuilder.buildCount
