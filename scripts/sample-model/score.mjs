@@ -59,14 +59,14 @@ for (const label of labels) {
     const check = set.checks[set.requests.indexOf(edit.request)];
     const isHandedOver = faults(edit, check).length > 0 && handsOver(edit, check);
     const found = isHandedOver ? [] : faults(edit, check);
-    if (!found.length) right += 1;
     if (isHandedOver) handedOver += 1;
-    console.log(`${found.length ? "WRONG" : "right"}  ${edit.base}: "${edit.request}"${edit.isRewrite ? ", rewrite" : ""}, ${edit.run.seconds} s, ${edit.run.completionTokens} tokens${found.map((fault) => `\n         ${fault}`).join("")}`);
+    else if (!found.length) right += 1;
+    console.log(`${isHandedOver ? "NO-OP" : found.length ? "WRONG" : "right"}  ${edit.base}: "${edit.request}"${edit.isRewrite ? ", rewrite" : ""}, ${edit.run.seconds} s, ${edit.run.completionTokens} tokens${found.map((fault) => `\n         ${fault}`).join("")}`);
     if (process.argv.includes("--replies")) console.log(`${edit.reply}\n`);
   }
   const times = edits.map((edit) => edit.run.seconds).sort((a, b) => a - b);
   console.log(
-    `${label}: ${right} of ${edits.length} right${handedOver ? ` (${handedOver} by the right line alone)` : ""}, ${edits.filter((edit) => edit.isRewrite).length} rewrites, ${(total((edit) => edit.run.seconds) / edits.length).toFixed(1)} s mean, ` +
+    `${label}: ${right} of ${edits.length} right${handedOver ? ` + ${handedOver} right commands the app did nothing with` : ""}, ${edits.filter((edit) => edit.isRewrite).length} rewrites, ${(total((edit) => edit.run.seconds) / edits.length).toFixed(1)} s mean, ` +
       `${times[Math.floor(times.length / 2)]} s median, ${times.at(-1)} s longest, ${(total((edit) => edit.run.firstTokenSeconds) / edits.length).toFixed(1)} s to the first token, ` +
       `${Math.round(total((edit) => edit.run.completionTokens) / edits.length)} tokens written, ${edits.filter((edit) => edit.run.finish !== "stop").length} cut off\n`,
   );
