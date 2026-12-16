@@ -25,6 +25,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         var editTurnCount: Int
         //* what the conversation already holds, so the next edit still fits the context
         var tokenCount: Int
+        //* the language its first message asks for, which a translated recipe no longer has
+        let language: RecipeGenerationLanguage
     }
 
     private struct PrefixCacheKey: Equatable {
@@ -330,7 +332,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let canContinue = continuationState.map { state in
             // the prompt of an edit is a recipe at most, with its instructions
             let needed = state.tokenCount + 2 * maxEditTokens
-            return state.recipeHash == currentHash && state.editTurnCount < Self.maxContinuationEditTurns
+            return state.recipeHash == currentHash && state.language == language && state.editTurnCount < Self.maxContinuationEditTurns
                 && needed <= TurboFieldfareModelStore.recommendedMaxContext
         } ?? false
 
@@ -405,7 +407,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             messages: requestMessages + [ChatMessage(role: "assistant", content: completion.content)],
             recipeHash: Self.recipeHash(for: patch.recipe),
             editTurnCount: nextTurnCount,
-            tokenCount: completion.metrics.promptTokens + completion.metrics.completionTokens
+            tokenCount: completion.metrics.promptTokens + completion.metrics.completionTokens,
+            language: language
         )
 
         return patch
