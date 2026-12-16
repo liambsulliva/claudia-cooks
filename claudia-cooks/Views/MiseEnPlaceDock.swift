@@ -275,6 +275,8 @@ struct MiseEnPlaceDock: View {
         case .wait:
             ProgressView()
                 .controlSize(.small)
+                .tint(.gray)
+                .opacity(0.65)
                 .frame(width: 32, height: 32)
                 .background(Color.primary.opacity(0.1), in: Circle())
                 .accessibilityLabel("Waiting for the model")

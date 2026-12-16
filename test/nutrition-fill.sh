@@ -222,6 +222,73 @@ check(page(open).contains("Cook it well.") && macros(open) == numbers, "typing l
 let reopened = RecipeLibraryStore(libraryURL: folder)
 check(reopened.recipe(for: other).flatMap { reopened.recipeMarkdown(for: $0) } == page(other), "the file misses the numbers")
 
+func propose(_ builder: RecipeBuilderViewModel, _ calls: [RecipeEditToolCall]) {
+    let recipe = builder.currentRecipe!
+    var review = RecipeEditPendingDiff(recipe: recipe)
+    review.merge(RecipeEditToolCallApplier.apply(calls, to: recipe).changes)
+    builder.pendingRecipeEdit = review
+}
+let eggs = RecipeEditToolCall(name: "replace_ingredient", arguments: RecipeEditToolArguments(index: 1, to: "2 large eggs"))
+let rename = RecipeEditToolCall(name: "set_title", arguments: RecipeEditToolArguments(to: "Eggs"))
+let explicit = RecipeEditToolCall(name: "set_macros", arguments: RecipeEditToolArguments(macros: RecipeMacros(calories: 312)))
+let count = RecipeEditToolCall(name: "set_macros", arguments: RecipeEditToolArguments(macros: RecipeMacros(servings: 4)))
+let id = save("Breakfast", ["1 cup white rice"], macros: numbers)
+session.open(id)
+let builder = session.activeBuilder
+propose(builder, [eggs, rename])
+builder.acceptPendingRecipeEditChange(builder.pendingRecipeEdit!.changes.first { $0.section == .ingredients }!.id)
+let calculated = macros(id)
+check((70...74).contains(calculated?.calories ?? 0), "calories after accepting the eggs: \(String(describing: calculated))")
+builder.acceptAllPendingRecipeEditChanges()
+check(macros(id) == calculated, "the title brought the old numbers back")
+propose(builder, [count])
+builder.acceptAllPendingRecipeEditChanges()
+check((35...37).contains(macros(id)?.calories ?? 0), "changing only the serving count")
+let rice = RecipeEditToolCall(name: "replace_ingredient", arguments: RecipeEditToolArguments(index: 1, to: "1 cup white rice"))
+propose(builder, [rice, explicit])
+builder.acceptPendingRecipeEditChange(builder.pendingRecipeEdit!.macros.id)
+builder.acceptAllPendingRecipeEditChanges()
+check(macros(id)?.calories == 312, "an ingredient replaced the accepted nutrition")
+
+let key = MacroCalculationsPreferenceStore.userDefaultsKey
+let previous = UserDefaults.standard.object(forKey: key)
+MacroCalculationsPreferenceStore.isEnabled = false
+propose(builder, [eggs])
+builder.acceptAllPendingRecipeEditChanges()
+check(macros(id)?.calories == 312, "the macro button was off")
+UserDefaults.standard.set(previous, forKey: key)
+
+session.updateMarkdown(page(id).replacingOccurrences(of: "312", with: "291"), for: id)
+store.flushPendingMarkdownSave()
+propose(builder, [rice])
+builder.acceptAllPendingRecipeEditChanges()
+check(macros(id)?.calories == 291, "the edit replaced a typed value")
+UserDefaults.standard.removeObject(forKey: "typedNutrition." + id.uuidString)
+
+session.open(done)
+let edited = session.activeBuilder
+let fruit = RecipeEditToolCall(name: "replace_ingredient", arguments: RecipeEditToolArguments(index: 1, to: "1 cup dragon fruit"))
+propose(edited, [fruit])
+edited.acceptAllPendingRecipeEditChanges()
+check(macros(done)?.hasNutrition == false && macros(done)?.servings == 2, "the old nutrition stayed on the page")
+model.replies = ["N: 2 servings, 270 kcal, 12 P, 36 C, 9 F"]
+await fill()
+await until("the edited recipe") { macros(done)?.calories == 270 }
+edited.recipeEditUndoManagerForPreview.undo()
+check(macros(done) == numbers && edited.currentRecipe?.macros == numbers, "undo lost the old numbers")
+
+queue.userWorkDidBegin()
+let waitingID = save("Waiting", unknown)
+session.open(waitingID)
+await filler.fill(openRecipeID: waitingID) { $0 == busy || session.isBusy($0) }
+propose(session.activeBuilder, [fruit])
+session.activeBuilder.acceptAllPendingRecipeEditChanges()
+await filler.fill(openRecipeID: waitingID) { $0 == busy || session.isBusy($0) }
+model.replies = ["N: 2 servings, 350 kcal, 14 P, 44 C, 13 F"]
+queue.userWorkDidEnd()
+await until("a change while the model was busy") { macros(waitingID)?.calories == 350 }
+check(model.prompts.last?.contains("1 cup dragon fruit") == true, "the model read the old ingredients")
+
 guard failures == 0 else { print("\(failures) failed"); exit(1) }
 print("Food weights, saved replies, added nutrition and the idle request pass")
 SWIFT
@@ -231,6 +298,7 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
     Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
     Services/IngredientContextArchive.swift Services/IngredientContextStore.swift Services/RecipeNutritionFiller.swift \
-    ViewModels/RecipeBuilderViewModel.swift ViewModels/RecipeSessionController.swift \
+    Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift ViewModels/RecipeSessionController.swift \
     "$out/extracted.swift" "$out/main.swift" -o "$out/test"
+cp Resources/FoodNutrition.json Resources/IngredientFacts.json "$out/"
 "$out/test"

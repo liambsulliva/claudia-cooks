@@ -18,8 +18,8 @@ final class RecipeNutritionFiller {
     private let save: Save
     //* the pages already looked at, so only a changed one is read again
     private var settledPages: [UUID: String] = [:]
-    private var waiting: Set<UUID> = []
-    private var attempts: [UUID: Int] = [:]
+    private var waiting: [UUID: String] = [:]
+    private var attempts: [UUID: (page: String, count: Int)] = [:]
 
     init(libraryStore: RecipeLibraryStore, queue: IngredientContextStore, save: @escaping Save) {
         self.libraryStore = libraryStore
@@ -30,10 +30,11 @@ final class RecipeNutritionFiller {
     //* the open recipe is asked about right away, and the others once the model has been idle for a while
     func fill(openRecipeID: UUID, isBusy: (UUID) -> Bool) async {
         let recipes = libraryStore.recipes.filter { $0.id == openRecipeID } + libraryStore.recipes.filter { $0.id != openRecipeID }
-        for recipe in recipes where !recipe.isBlank && !waiting.contains(recipe.id) {
+        for recipe in recipes where !recipe.isBlank {
             await Task.yield()
             guard !Task.isCancelled else { return }
-            guard !isBusy(recipe.id), let page = libraryStore.recipeMarkdown(for: recipe), settledPages[recipe.id] != page else {
+            guard !isBusy(recipe.id), let page = libraryStore.recipeMarkdown(for: recipe),
+                  settledPages[recipe.id] != page, waiting[recipe.id] != page else {
                 continue
             }
             fill(recipe, page: page, isOpen: recipe.id == openRecipeID)
@@ -41,6 +42,8 @@ final class RecipeNutritionFiller {
     }
 
     private func fill(_ saved: SavedRecipe, page: String, isOpen: Bool) {
+        waiting[saved.id] = nil
+        if attempts[saved.id]?.page != page { attempts[saved.id] = nil }
         guard let recipe = Self.recipeLackingNutrition(saved, page: page) else {
             settledPages[saved.id] = page
             return
@@ -49,26 +52,31 @@ final class RecipeNutritionFiller {
             _ = add(macros, to: page, recipeID: saved.id)
             return
         }
-        guard attempts[saved.id, default: 0] < Self.maxAttempts else { return }
+        guard (attempts[saved.id]?.count ?? 0) < Self.maxAttempts else { return }
 
         let request = RecipeNutritionRequest(recipe: recipe)
         let recipeID = saved.id
-        waiting.insert(recipeID)
+        waiting[recipeID] = page
         queue.enqueue(
             IdleModelWork(
-                id: "nutrition:\(recipeID.uuidString)",
+                id: "nutrition:\(UUID().uuidString)",
                 isBackground: !isOpen,
                 run: { [weak self] write in
+                    guard self?.waiting[recipeID] == page else { return }
+                    guard MacroCalculationsPreferenceStore.isEnabled else {
+                        self?.waiting[recipeID] = nil
+                        return
+                    }
                     let reply = try await write(request.modelRequest) { _ in }
-                    guard let self else { return }
-                    self.waiting.remove(recipeID)
-                    self.attempts[recipeID, default: 0] += 1
+                    guard let self, self.waiting[recipeID] == page else { return }
+                    self.waiting[recipeID] = nil
+                    self.attempts[recipeID, default: (page, 0)].count += 1
                     if let macros = request.macros(from: reply), self.add(macros, to: page, recipeID: recipeID) {
                         self.attempts[recipeID] = nil
                     }
                 },
                 didDrop: { [weak self] in
-                    self?.waiting.remove(recipeID)
+                    if self?.waiting[recipeID] == page { self?.waiting[recipeID] = nil }
                 }
             )
         )

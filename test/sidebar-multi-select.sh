@@ -260,6 +260,6 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     $sources Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeLibraryFileNaming.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
     Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
-    ViewModels/RecipeBuilderViewModel.swift ViewModels/RecipeSessionController.swift Utilities/HorizontalArrowKeyMonitor.swift \
+    Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift ViewModels/RecipeSessionController.swift Utilities/HorizontalArrowKeyMonitor.swift \
     "$out/extracted.swift" "$out/main.swift" -o "$out/test"
 "$out/test"

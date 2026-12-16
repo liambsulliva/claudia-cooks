@@ -514,5 +514,5 @@ Check.finish("Markup round trip")
 SWIFT
 { echo '@testable import ClaudiaCore'; cat "$core_root/claudia-cooks/ViewModels/RecipeBuilderViewModel.swift"; } > "$out/RecipeBuilderViewModel.swift"
 swiftc $core_flags -I "$core" -L "$core" -lClaudiaCore -Xlinker -rpath -Xlinker "$core" \
-    "$core_root"/test/lib/*.swift "$out/RecipeBuilderViewModel.swift" "$out/main.swift" -o "$out/test"
+    "$core_root"/test/lib/*.swift "$core_root/claudia-cooks/Services/MacroCalculationsPreferenceStore.swift" "$out/RecipeBuilderViewModel.swift" "$out/main.swift" -o "$out/test"
 (cd "$core_root/claudia-cooks" && "$out/test" "$@")

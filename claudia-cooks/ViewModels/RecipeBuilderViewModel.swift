@@ -151,6 +151,17 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private var editRestorePendingDiff: RecipeEditPendingDiff?
     @ObservationIgnored private var hasEditRestorePendingDiff = false
     @ObservationIgnored private var noChangesNoticeTask: Task<Void, Never>?
+    @ObservationIgnored private let typedNutritionKey: String?
+    @ObservationIgnored private var hasTypedNutrition = false {
+        didSet {
+            guard let typedNutritionKey, oldValue != hasTypedNutrition else { return }
+            if hasTypedNutrition {
+                UserDefaults.standard.set(true, forKey: typedNutritionKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: typedNutritionKey)
+            }
+        }
+    }
     private var adjustment: RecipeAdjustment?
     //* false while another recipe is on screen, when only the model work already asked for goes on
     @ObservationIgnored private var isOpen = true
@@ -175,6 +186,7 @@ final class RecipeBuilderViewModel {
 
     init(
         framework: RecipeFramework,
+        recipeID: UUID? = nil,
         initialSelections: RecipeSelections = RecipeSelections(),
         initialMarkdown: String? = nil,
         hadPersistedGeneratedRecipe: Bool = false,
@@ -184,6 +196,7 @@ final class RecipeBuilderViewModel {
         let service = generationService ?? RecipeGenerationService()
         let setup = mlxSetup ?? MLXSetupViewModel(generationService: service)
 
+        typedNutritionKey = recipeID.map { "typedNutrition." + $0.uuidString }
         self.framework = framework
         self.selections = initialSelections
         self.promptDraft = Self.promptDraft(from: initialSelections)
@@ -195,6 +208,7 @@ final class RecipeBuilderViewModel {
         }
         self.lastGeneratedSelections = hadPersistedGeneratedRecipe ? initialSelections : nil
 
+        if let typedNutritionKey { hasTypedNutrition = UserDefaults.standard.bool(forKey: typedNutritionKey) }
         setup.onModelReady = { [weak self] in
             self?.modelDidBecomeReady()
         }
@@ -240,7 +254,7 @@ final class RecipeBuilderViewModel {
     }
 
     func modelDidBecomeReady() {
-        guard !generationService.usesExplicitGenerateTrigger, !selections.ingredientMakeup.isEmpty else {
+        guard !isGenerating, !generationService.usesExplicitGenerateTrigger, !selections.ingredientMakeup.isEmpty else {
             return
         }
         scheduleGenerationIfMakeupChanged()
@@ -542,7 +556,11 @@ final class RecipeBuilderViewModel {
         }
 
         registerRecipeEditUndo(restoring: snapshot)
-        commitRecipeEdit(review.acceptedRecipe)
+        let recipe = reviewedRecipe(review.acceptedRecipe, in: review)
+        if let macros = recipe.macros, macros != review.acceptedRecipe.macros {
+            review.updateAcceptedNutrition(macros)
+        }
+        commitRecipeEdit(recipe)
         pendingRecipeEdit = review.hasChanges ? review : nil
     }
 
@@ -566,7 +584,7 @@ final class RecipeBuilderViewModel {
         }
 
         registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
-        commitRecipeEdit(review.proposedRecipe)
+        commitRecipeEdit(reviewedRecipe(review.proposedRecipe, in: review))
         pendingRecipeEdit = nil
     }
 
@@ -627,7 +645,8 @@ final class RecipeBuilderViewModel {
         registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
         if next.system == origin.system, next.servings == origin.recipe.servingCount {
             restoreRecipeEditSnapshot(RecipeEditUndoSnapshot(
-                pendingRecipeEdit: nil, recipeMarkdown: origin.markdown, currentRecipe: origin.currentRecipe
+                pendingRecipeEdit: nil, recipeMarkdown: origin.markdown, currentRecipe: origin.currentRecipe,
+                hasTypedNutrition: hasTypedNutrition
             ))
             onRecipeGenerated?(origin.currentRecipe, origin.markdown)
         } else {
@@ -705,6 +724,7 @@ final class RecipeBuilderViewModel {
         var recipeMarkdown: String
         var currentRecipe: GeneratedRecipe?
         var adjustment: RecipeAdjustment?
+        var hasTypedNutrition = false
     }
 
     //* the text a unit switch or servings change left on the paper, with the recipe from before any of them
@@ -728,7 +748,8 @@ final class RecipeBuilderViewModel {
             pendingRecipeEdit: pendingRecipeEdit,
             recipeMarkdown: recipeMarkdown,
             currentRecipe: currentRecipe,
-            adjustment: adjustment
+            adjustment: adjustment,
+            hasTypedNutrition: hasTypedNutrition
         )
     }
 
@@ -737,6 +758,7 @@ final class RecipeBuilderViewModel {
         recipeMarkdown = snapshot.recipeMarkdown
         currentRecipe = snapshot.currentRecipe
         adjustment = snapshot.adjustment
+        hasTypedNutrition = snapshot.hasTypedNutrition
         generationRestorePoint = nil
         recipeEditReviewUndoRevision += 1
         onRecipeMarkdownChanged?(recipeMarkdown)
@@ -852,6 +874,7 @@ final class RecipeBuilderViewModel {
 
     func scheduleGeneration(force: Bool = false) {
         guard acceptsPrompt(selections.customPrompt) else { return }
+        makeupDebounceTask?.cancel()
         debounceTask?.cancel()
         activeEditPrompt = nil
         generationRequestID += 1
@@ -954,7 +977,7 @@ final class RecipeBuilderViewModel {
                     framework: framework,
                     selections: selections
                 ) { [weak self] partialRecipe in
-                    Task { @MainActor in
+                    Task { @MainActor [weak self] in
                         self?.renderStreamingPreview(
                             partialRecipe: partialRecipe,
                             requestID: requestID,
@@ -973,6 +996,7 @@ final class RecipeBuilderViewModel {
                 framework: framework
             )
             generationRestorePoint = nil
+            hasTypedNutrition = false
             recipeIntroRevision += 1
             let committedRecipe = settle(recipe, as: renderedMarkdown)
             lastGeneratedSelections = selections
@@ -988,8 +1012,7 @@ final class RecipeBuilderViewModel {
                 return
             }
 
-            isGenerating = false
-            editQueue.removeAll()
+            stopGeneration()
             errorMessage = Self.userFacingGenerationError(error)
         }
     }
@@ -1029,7 +1052,7 @@ final class RecipeBuilderViewModel {
                     framework: framework,
                     editPrompt: editPrompt
                 ) { [weak self] partialPatch in
-                    Task { @MainActor in
+                    Task { @MainActor [weak self] in
                         self?.renderStreamingEditPreview(
                             partialPatch: partialPatch,
                             baseReview: baseReview,
@@ -1086,6 +1109,9 @@ final class RecipeBuilderViewModel {
 
         let snapshot = captureRecipeEditSnapshot()
         updateRecipeMarkdown(markdown, keepsUndoSteps: true)
+        if currentRecipe?.macros?.nutrition != snapshot.currentRecipe?.macros?.nutrition {
+            hasTypedNutrition = currentRecipe?.macros?.hasNutrition == true
+        }
         registerRecipeEditUndo(restoring: snapshot, named: "Typing")
     }
 
@@ -1178,6 +1204,25 @@ final class RecipeBuilderViewModel {
         return currentRecipe ?? settled
     }
 
+    private func reviewedRecipe(_ edited: GeneratedRecipe, in review: RecipeEditPendingDiff) -> GeneratedRecipe {
+        guard let currentRecipe else { return edited }
+        if edited.macros?.nutrition != currentRecipe.macros?.nutrition {
+            hasTypedNutrition = false
+            return edited
+        }
+        guard MacroCalculationsPreferenceStore.isEnabled, !hasTypedNutrition, !review.hasAcceptedNutrition,
+              edited.ingredients != currentRecipe.ingredients || edited.servingCount != currentRecipe.servingCount else {
+            return edited
+        }
+
+        var recipe = edited
+        var macros = RecipeMacroCalculator.calculate(for: recipe, servings: recipe.servingCount)
+            ?? RecipeMacros(servings: recipe.servingCount)
+        macros.others = edited.macros?.others ?? []
+        recipe.macros = macros
+        return recipe
+    }
+
     private func commitRecipeEdit(_ recipe: GeneratedRecipe) {
         var recipe = recipe
         // the headings follow an edit that translated the recipe
@@ -1200,7 +1245,7 @@ final class RecipeBuilderViewModel {
 
     private func firstTextHandler(for requestID: Int) -> @Sendable () -> Void {
         { [weak self] in
-            Task { @MainActor in
+            Task { @MainActor [weak self] in
                 self?.firstTextDidArrive(for: requestID)
             }
         }

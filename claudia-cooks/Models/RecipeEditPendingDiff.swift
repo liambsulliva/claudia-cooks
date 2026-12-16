@@ -48,6 +48,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         }
     }
 
+    private(set) var hasAcceptedNutrition = false
     private var source: GeneratedRecipe
     private(set) var title: Text
     private(set) var summary: Text
@@ -194,7 +195,12 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
             if changesServings {
                 for line in ingredients where line.isScaled { _ = Self.resolve(line.id, in: &ingredients, accepting: accepting) }
             }
-            if accepting { macros.base = macros.proposed } else { macros.proposed = macros.base }
+            if accepting {
+                if macros.base?.nutrition != macros.proposed?.nutrition { hasAcceptedNutrition = true }
+                macros.base = macros.proposed
+            } else {
+                macros.proposed = macros.base
+            }
             return true
         }
         if let line = ingredients.first(where: { $0.id == changeID && $0.isChanged }), line.isScaled, changesServings {
@@ -207,6 +213,16 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
             || Self.resolve(changeID, in: &steps, accepting: accepting)
             || Self.resolve(changeID, in: &tips, accepting: accepting)
             || Self.resolve(changeID, in: &extras, accepting: accepting)
+    }
+
+    mutating func updateAcceptedNutrition(_ updated: RecipeMacros) {
+        let proposed = macros.proposed
+        if proposed?.nutrition == macros.base?.nutrition {
+            let servings = changesServings ? proposed?.servings : updated.servings
+            macros.proposed = updated
+            macros.proposed?.servings = servings
+        }
+        macros.base = updated
     }
 
     private var changesServings: Bool { macros.base?.servings != macros.proposed?.servings }
