@@ -378,6 +378,12 @@ for text in ["- 4 eggs", "- 2 cups milk", "<5 min at >90 °C", "Chill", "Fiber: 
 }
 Check.equal(scaled.currentRecipe?.extras, ["Storage: Keep it chilled."], "a typed section after scaling")
 
+// a review shows the nutrition lines it leaves alone, and accepting it keeps them
+var review = RecipeEditPendingDiff(recipe: parse(long)!)
+review.merge(RecipeEditToolCallApplier.apply([RecipeEditToolCall(name: "set_macros", arguments: RecipeEditToolArguments(to: "400 kcal"))], to: parse(long)!).changes)
+Check.that(RecipeMarkdownDiffRenderer.body(pendingDiff: review, framework: .bowls, isReviewEnabled: true).contains("Fiber: 5 g"), "a review hides the fiber")
+Check.equal(review.proposedRecipe.macros, RecipeMacros(servings: 2, calories: 400, others: ["Fiber: 5 g"]), "an accepted nutrition change")
+
 // a page that stopped reading as a recipe is never overwritten by the recipe it used to be
 let emptied = builder(render(base), entries: base.ingredientEntries)
 let rest = "<h1>Lemon Chicken</h1>\n\nNotes only, 2 eggs."

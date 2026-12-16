@@ -31,13 +31,15 @@ struct RecipeMacros: Codable, Equatable, Sendable {
         calories: Int? = nil,
         proteinGrams: Int? = nil,
         carbsGrams: Int? = nil,
-        fatGrams: Int? = nil
+        fatGrams: Int? = nil,
+        others: [String] = []
     ) {
         self.servings = servings
         self.calories = calories
         self.proteinGrams = proteinGrams
         self.carbsGrams = carbsGrams
         self.fatGrams = fatGrams
+        self.others = others
     }
 
     init(from decoder: Decoder) throws {
