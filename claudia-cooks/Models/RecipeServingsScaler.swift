@@ -28,7 +28,7 @@ enum RecipeServingsScaler {
         apply(edits(in: line[...], by: factor), to: line[...])
     }
 
-    private static func scale(_ ingredient: GeneratedIngredient, by factor: Double) -> GeneratedIngredient {
+    static func scale(_ ingredient: GeneratedIngredient, by factor: Double) -> GeneratedIngredient {
         var scaled = ingredient
         // the variant is worded apart from the name, so a counted name with one keeps its form
         let changesNoun = (ingredient.variant ?? "").isEmpty
@@ -229,7 +229,7 @@ enum RecipeServingsScaler {
         if name.hasSuffix("s"), name != "tbs" {
             return isPlural ? word : String(word.dropLast(name == "inches" ? 2 : 1))
         }
-        let isShort = Unit.allCases.contains { $0 != .cup && $0.names[0] == name } || ["c", "t", "tbs", "fl. oz"].contains(name)
+        let isShort = Unit.allCases.contains { $0 != .cup && $0.names.first == name } || ["c", "t", "tbs", "fl. oz"].contains(name)
         return isPlural && !isShort ? word + "s" : word
     }
 
@@ -293,7 +293,7 @@ enum RecipeServingsScaler {
         case .teaspoon, .inch: mixedNumber(value, parts: [0.25, 0.5, 0.75])
         case .tablespoon, .fluidOunce: mixedNumber(value, parts: value < 1 ? [0.25, 0.5, 0.75] : [0.5])
         case .ounce: mixedNumber(value, parts: value < 4 ? [0.25, 0.5, 0.75] : [0.5])
-        case .pound, .cup, .pint, .quart, .gallon: mixedNumber(value, parts: cupParts)
+        case .pound, .metricPound, .cup, .pint, .quart, .gallon: mixedNumber(value, parts: cupParts)
         }
     }
 

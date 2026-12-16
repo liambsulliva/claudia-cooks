@@ -7,9 +7,11 @@ import Foundation
 
 nonisolated enum RecipeUnit: CaseIterable, Sendable {
     case gram, kilogram, milliliter, centiliter, deciliter, liter, centimeter, millimeter
+    //* the Pfund, pond, pund and livre of 500 g
+    case metricPound
     case ounce, pound, teaspoon, tablespoon, fluidOunce, cup, pint, quart, gallon, inch
 
-    //* the short name, then the full one, then other spellings
+    //* the short name, then the full one, then other spellings, or none for a unit that English has no word for
     var names: [String] {
         switch self {
         case .gram: ["g", "gram", "gr", "gm", "gramme"]
@@ -20,6 +22,7 @@ nonisolated enum RecipeUnit: CaseIterable, Sendable {
         case .liter: ["l", "liter", "litre"]
         case .centimeter: ["cm", "centimeter", "centimetre"]
         case .millimeter: ["mm", "millimeter", "millimetre"]
+        case .metricPound: []
         case .ounce: ["oz", "ounce"]
         case .pound: ["lb", "pound"]
         case .teaspoon: ["tsp", "teaspoon"]
@@ -57,14 +60,14 @@ nonisolated enum RecipeUnit: CaseIterable, Sendable {
 
     var isMetric: Bool {
         switch self {
-        case .gram, .kilogram, .milliliter, .centiliter, .deciliter, .liter, .centimeter, .millimeter: true
+        case .gram, .kilogram, .milliliter, .centiliter, .deciliter, .liter, .centimeter, .millimeter, .metricPound: true
         default: false
         }
     }
 
     var isWeight: Bool {
         switch self {
-        case .gram, .kilogram, .ounce, .pound: true
+        case .gram, .kilogram, .metricPound, .ounce, .pound: true
         default: false
         }
     }
@@ -81,6 +84,7 @@ nonisolated enum RecipeUnit: CaseIterable, Sendable {
         switch self {
         case .gram, .milliliter, .centimeter: 1
         case .kilogram, .liter: 1000
+        case .metricPound: 500
         case .ounce: 28.3495
         case .pound: 453.592
         case .centiliter: 10
