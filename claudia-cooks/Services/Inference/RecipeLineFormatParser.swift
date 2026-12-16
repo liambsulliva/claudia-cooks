@@ -34,15 +34,57 @@ enum RecipeLineFormatParser {
         var lines = ModelText.cleaned(text, keepsOpenThinking: isComplete).components(separatedBy: "\n")
         if !isComplete, let last = lines.last, RecipeLineReader.isUndecided(last) { lines.removeLast() }
         var rest: [String] = []
+        var report = Report()
+        var earlier: GeneratedRecipe?
+        func finished() -> GeneratedRecipe? {
+            report.entries += reader.wholeReport.entries
+            report.unplaced += reader.wholeReport.unplaced
+            let read = reader.recipe(isComplete: isComplete || reader.isRepeated)
+            guard let earlier, let read else { return earlier ?? read }
+            let (recipe, replaced) = rewritten(earlier, by: read, isComplete: isComplete || reader.isRepeated)
+            replaced.forEach { report.note(.duplicate, $0) }
+            return recipe
+        }
         for (index, line) in lines.enumerated() {
+            if !isComplete, index == lines.count - 1, reader.isAwaitingCells(in: line) { break }
             reader.read(line)
+            if reader.isRepeated {
+                earlier = finished()
+                reader = reader.next()
+                reader.read(line)
+            }
             guard reader.isFinished else { continue }
             rest = lines[index...].filter { !$0.allSatisfy(\.isWhitespace) }
             break
         }
-        var report = reader.wholeReport
+        let recipe = finished()
         report.unplaced += rest
-        return (reader.recipe(isComplete: isComplete), report)
+        return (recipe, report)
+    }
+
+    //* a recipe the reply wrote again, where each part of the later copy counts once the next part shows that it ended
+    private static func rewritten(
+        _ earlier: GeneratedRecipe, by later: GeneratedRecipe, isComplete: Bool
+    ) -> (recipe: GeneratedRecipe, replaced: [String]) {
+        var recipe = earlier
+        var replaced: [String] = []
+        func takes(_ new: [String], over old: [String], isFollowed: Bool) -> Bool {
+            let isTaken = !new.isEmpty && (isFollowed || isComplete && new.count >= old.count)
+            replaced += isTaken ? old.filter { !new.contains($0) } : new.filter { !old.contains($0) }
+            return isTaken
+        }
+        let hasEnd = later.macros != nil || !later.extras.isEmpty
+        let hasTail = !later.tips.isEmpty || hasEnd
+        let summaries = [later.summary].filter { !$0.isEmpty }
+        if takes(summaries, over: [earlier.summary], isFollowed: !later.ingredients.isEmpty || !later.steps.isEmpty) { recipe.summary = later.summary }
+        if takes(later.ingredients, over: earlier.ingredients, isFollowed: !later.steps.isEmpty || hasTail) {
+            recipe.applyStructuredIngredientEntries(later.ingredientEntries)
+        }
+        if takes(later.steps, over: earlier.steps, isFollowed: hasTail) { recipe.steps = later.steps }
+        if takes(later.tips, over: earlier.tips, isFollowed: hasEnd) { recipe.tips = later.tips }
+        recipe.extras += later.extras.filter { !recipe.extras.contains($0) }
+        recipe.macros = later.macros ?? earlier.macros
+        return (recipe, replaced)
     }
 
     //* formats a GeneratedRecipe into compact numbered Arm D text for fresh-edit fallback
@@ -137,7 +179,7 @@ enum RecipeLineFormatParser {
             if IngredientLineParser.isAmount(cells[1]) {
                 // the first column numbers the rows
                 cells.removeFirst()
-            } else if IngredientLineParser.isAmount("1 " + cells[1]) {
+            } else if IngredientLineParser.isAmount("1 " + cells[1]) || RecipeAmount.qualifiers.contains(cells[1].lowercased()) {
                 // the unit has a column to itself
                 cells.replaceSubrange(0...1, with: ["\(cells[0]) \(cells[1])"])
             }

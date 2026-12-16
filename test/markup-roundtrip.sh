@@ -414,6 +414,63 @@ for index in 0..<400 {
     Check.that(lost.isEmpty, "reply \(index) lost \(lost)\n\(lines.joined(separator: "\n"))")
 }
 
+// a recipe written again counts once, and edits after it change the copy they follow
+let written = "T: Pork Chops\nS: A quick dinner.\nI:\n1. 4 | pork chops\n2. 2 tbsp | butter\n3. 1 tsp | salt\nP:\n1. Salt the chops.\n2. Fry them.\nK:\n1. Rest them."
+let pork = RecipeLineFormatParser.parse(written, isComplete: true).recipe!
+for (what, copy) in [("the same copy", written), ("a bold title", written.replacingOccurrences(of: "T: Pork Chops", with: "T: **Pork chops**")),
+                     ("a fence", "```\n\(written)\n```"), ("a copy that stops early", String(written.prefix(90)))] {
+    let (recipe, report) = RecipeLineFormatParser.parse(written + "\n\n" + copy, isComplete: true)
+    Check.equal(sheet(recipe), sheet(pork), "a recipe written twice, with \(what)")
+    Check.equal(report.unplaced, [], "unplaced lines after \(what)")
+}
+let shorter = written.replacingOccurrences(of: "\n2. 2 tbsp | butter\n3. 1", with: "\n2. 1") + "\nN: 2 servings, 300 kcal, 30 P, 2 C, 20 F"
+let (second, secondReport) = RecipeLineFormatParser.parse(written + "\n\n" + shorter, isComplete: true)
+Check.equal(second?.ingredients, ["4 pork chops", "1 tsp salt"], "the ingredients of the last copy")
+Check.that(secondReport.entries.contains { $0.rule == .duplicate && $0.line == "2 tbsp butter" }, "the butter left out of the last copy is not reported")
+for end in written.indices {
+    let streamed = RecipeLineFormatParser.parse(written + "\n\n" + written[..<end]).recipe
+    Check.equal(sheet(streamed), sheet(pork), "a second copy, cut after \(written[..<end].suffix(12))")
+}
+
+func after(_ lines: String, _ rewrite: String = written) -> GeneratedRecipe {
+    RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: rewrite + "\n\n" + lines, to: pork), to: pork).recipe
+}
+Check.equal(after("add K1: Freeze leftovers.").tips, ["Rest them.", "Freeze leftovers."], "a tip added after a rewrite")
+Check.equal(after("1. replace I2: 3 tbsp | butter\n2. remove I3").ingredients, ["4 pork chops", "3 tbsp butter"], "numbered edits after a rewrite")
+Check.equal(after("remove K1").tips, [], "the only tip removed after a rewrite")
+Check.equal(after("remove P2").steps, ["Salt the chops."], "the last step removed after a rewrite")
+Check.equal(after("replace P1: Dry the chops.", String(written.dropLast(17))).tips, ["Rest them."], "a tip the rewrite left out")
+Check.equal(after("set T: Best Chops\nN: 2 servings, 300 kcal, 30 P, 2 C, 20 F").macros?.calories, 300, "nutrition after the edits")
+let wordy = written.replacingOccurrences(of: "2. Fry them.", with: "2. Add ingredients 2 to 3 and fry.")
+Check.equal(after("", wordy).steps, ["Salt the chops.", "Add ingredients 2 to 3 and fry."], "a step that opens like an edit")
+Check.equal(after("", wordy.replacingOccurrences(of: "1. Salt", with: "Salt").replacingOccurrences(of: "2. Add", with: "Add")).steps,
+            ["Salt the chops.", "Add ingredients 2 to 3 and fry."], "a step that opens like an edit, with no number")
+
+func row(_ text: String) -> [String] {
+    RecipeLineFormatParser.parseIngredientColumns(text).map { [$0.quantity ?? "", $0.name, $0.variant ?? ""] } ?? []
+}
+for (text, cells) in [
+    ("4 pork chops | bone-in or thick-cut", ["4", "pork chops", "bone-in or thick-cut"]), ("1 lb chicken thighs | skinless | diced", ["1 lb", "chicken thighs", "skinless, diced"]),
+    ("2 quails | halved", ["2", "quails", "halved"]), ("2 salmon fillets | 1 inch thick", ["2", "salmon fillets", "1 inch thick"]),
+    ("1 thumb | ginger | peeled", ["1 thumb", "ginger", "peeled"]), ("1 thumb | fresh ginger", ["1 thumb", "fresh ginger", ""]),
+    ("2 tbsp olive | oil", ["2 tbsp olive", "oil", ""]), ("2 large | eggs", ["2 large", "eggs", ""]), ("2 | large | eggs", ["2 large", "eggs", ""]),
+    ("1 cup | dried cranberries | chopped", ["1 cup", "dried cranberries", "chopped"]), ("1 pc | red bell pepper | sliced", ["1 pc", "red bell pepper", "sliced"]),
+    ("3 pcs | shallots", ["3 pcs", "shallots", ""]), ("2 pcs. shallots", ["2 pcs.", "shallots", ""])
+] { Check.equal(row(text), cells, text) }
+
+// half of an amount never shows as a food
+for text in ["1.5 cups | rice", "1 1/2 cups | rice", "1½ cups | rice", "2 large | eggs", "3 | cloves | garlic", "1-2 | limes", "1 (14 oz) can | beans", "2 x 400 g cans | beans",
+             "1 (14 oz) can beans", "2 large eggs", "Salt and pepper | to taste", "4 pork chops | bone-in"] {
+    let whole = row(text)
+    for end in text.indices {
+        let part = RecipeLineFormatParser.parse("T: Bowl\nI:\n1. 1 lb | beef\n2. " + text[..<end])
+        Check.equal(part.report.unplaced, [], "unplaced lines in \(text[..<end])")
+        guard let entry = part.recipe?.ingredientEntries.dropFirst().first else { continue }
+        Check.that((entry.quantity ?? "") == whole[0] && whole[1].hasPrefix(entry.name), "\(text[..<end]) shows \(entry) on the way to \(whole)")
+    }
+}
+Check.equal(RecipeLineFormatParser.parse("T: Bowl\nI:\n1. 1 lb | beef\n2.  |\nP:\n1. Cook.", isComplete: true).report.unplaced, [], "an empty row")
+
 Check.finish("Markup round trip")
 SWIFT
 { echo '@testable import ClaudiaCore'; cat "$core_root/claudia-cooks/ViewModels/RecipeBuilderViewModel.swift"; } > "$out/RecipeBuilderViewModel.swift"

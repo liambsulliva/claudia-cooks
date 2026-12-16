@@ -62,6 +62,20 @@ enum RecipeEditLineReader {
     private static let range = ModelPattern(#"^\s*(?:-|–|to|through)\s*(?:[ipk])?\s*(\d{1,2})(.*)$"#)
     private static let arrow = ModelPattern(#"^.+\s(?:->|→|=>)\s(.+)$"#)
 
+    private static let marked = ModelPattern(
+        #"^(\p{L}+)\s+(?:(?:the|after|before)\s+)?(?:([tsipknx])|(\p{L}{3,}))\s*#?\[?(\d{0,2})\]?\s*(?:[:：︰]|->|→|$)"#
+    )
+
+    //* whether a line can only be an edit, with a verb, a part and a mark, so a step such as "Add ingredients 1 to 3" is none
+    static func isMarked(_ raw: String) -> Bool {
+        let line = ModelText.withoutEmphasis(RecipeLineReader.unmarked(raw))
+        guard let groups = marked.groups(in: line), let verb = groups[1].flatMap(Verb.init(word:)),
+              (groups[2] ?? groups[3]).flatMap(Target.init(word:)) != nil else {
+            return false
+        }
+        return line.last.map { ":：︰>→".contains($0) } != true && (verb != .remove || groups[4]?.isEmpty == false) && !calls(in: line).isEmpty
+    }
+
     static func calls(in raw: String) -> [RecipeEditToolCall] {
         var line = RecipeLineReader.unmarked(raw)
         if line.hasPrefix("*") || line.hasPrefix("_") || line.hasPrefix("`") { line = ModelText.withoutEmphasis(line) }
