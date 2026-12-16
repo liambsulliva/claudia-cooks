@@ -2,7 +2,8 @@
 # runs every test of the recipe text on a Mac, from the model's reply to the page and back, and lists the ones that fail
 # usage: scripts/run-text-suite.sh [name...], where a name such as chip or text-editing runs only the tests that contain it
 set -u
-cd "$(dirname "$0")/../test"
+root=$(cd "$(dirname "$0")/../test" && pwd)
+cd "$root"
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 ran=0
@@ -23,7 +24,7 @@ for script in chip-*.sh edit-*.sh generation-parsing.sh markup-*.sh paper-*.sh r
     wanted "$script" "$@" || continue
     start=$(date +%s)
     ran=$((ran + 1))
-    if sh "./$script" >"$log" 2>&1; then
+    if sh "$root/$script" >"$log" 2>&1; then
         echo "pass  $script  $(($(date +%s) - start)) s"
     else
         echo "FAIL  $script"
