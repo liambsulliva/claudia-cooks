@@ -14,6 +14,9 @@ const number = (text) => {
   const [, whole, over, under] = text.match(/^(\d+(?:\.\d+)?(?!\s*\/|\d))?\s*(?:(\d+)\/(\d+))?/);
   return Number(whole ?? 0) + (over ? over / under : 0);
 };
+// scaling can change the spoon, as in 2 tbsp to 1/4 cup
+const spoons = { tsp: 1, tbsp: 3, cup: 48, cups: 48 };
+const size = (amount) => number(amount) * (spoons[amount.match(/[a-z]+/i)?.[0]] ?? 1);
 const repeated = (items) => items.find((item, index) => items.indexOf(item) !== index);
 
 // the line that hands a change of servings or units to the app
@@ -39,7 +42,7 @@ const faults = ({ before, after }, check) => {
     const wrong = ingredients(after).filter(([amount, food]) => {
       const index = left.findIndex((cells) => cells[1] === food);
       if (index < 0) return true;
-      const ratio = number(amount) / number(left.splice(index, 1)[0][0]) / check.scale;
+      const ratio = size(amount) / size(left.splice(index, 1)[0][0]) / check.scale;
       return ratio < 0.8 || ratio > 1.25;
     });
     if (wrong.length || left.length) found.push(`scaled wrong: ${wrong.map((cells) => cells[1]).join(", ") || "lost a line"}`);

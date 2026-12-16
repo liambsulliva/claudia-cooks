@@ -2,6 +2,7 @@
 # runs the app's own backend against a TurboFieldfare server that is already up, with no window
 # sample.sh fixtures                saves a reply for each prompt in test/fixtures/model-output/prompts.json that has none
 # sample.sh edits before [base ...] times the follow-up edits in edit-sets.json, into build/edits-before.json
+# sample.sh replay before            reads the replies of that run again with today's parsers, into build/edits-before-replayed.json
 # FRESH=1 sends each of those edits without the conversation before it
 # BACKEND is another version of TurboFieldfareBackend.swift to time, from the top of the checkout
 # MODEL_URL is the server's address, http://127.0.0.1:8080 when unset

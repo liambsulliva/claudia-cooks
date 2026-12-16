@@ -277,7 +277,27 @@ func timeEdits(label: String, bases: [String]) async throws {
     }
 }
 
-if mode == "edits" {
+//* reads the replies of an earlier run again with the parsers as they are now, each on the recipe it was written for
+func replayEdits(label: String) throws {
+    let timed = try JSONDecoder().decode([TimedEdit].self, from: Data(contentsOf: root.appendingPathComponent("build/edits-\(label).json")))
+    let replayed = timed.map { edit in
+        var before = RecipeResponseParser.recipe(from: edit.before)!
+        // the run printed no serving count for a recipe without calories, so it comes from the saved recipe of the same prompt
+        if before.macros?.servings == nil, let servings = RecipeResponseParser.recipe(from: saved(edit.base)!)?.macros?.servings {
+            before.macros = RecipeMacros(servings: servings)
+        }
+        let patch = RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: edit.reply, to: before), to: before)
+        var edit = edit
+        edit.before = RecipeLineFormatParser.formatRecipe(before)
+        edit.after = patch.changes.isEmpty ? nil : RecipeLineFormatParser.formatRecipe(patch.recipe)
+        return edit
+    }
+    try encoder.encode(replayed).write(to: root.appendingPathComponent("build/edits-\(label)-replayed.json"))
+}
+
+if mode == "replay" {
+    try replayEdits(label: CommandLine.arguments[3])
+} else if mode == "edits" {
     try await timeEdits(label: CommandLine.arguments[3], bases: Array(CommandLine.arguments.dropFirst(4)))
 } else {
     try await sampleFixtures()
