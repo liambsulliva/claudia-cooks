@@ -330,7 +330,7 @@ struct FrameworkDetailView: View {
 
     //* ⌘1 to ⌘9 open the first nine recipes the sidebar lists, and work while it is closed
     private var recipeNumberShortcuts: some View {
-        ForEach(1...9, id: \.self) { number in
+        ForEach(FileSystemSection.shortcutNumbers, id: \.self) { number in
             Button("") {
                 selectRecipe(atSidebarPosition: number - 1)
             }
