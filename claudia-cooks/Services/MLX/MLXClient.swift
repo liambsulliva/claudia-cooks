@@ -519,10 +519,12 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         set_title, set_summary,
         add_ingredient, replace_ingredient, remove_ingredient,
         add_step, replace_step, remove_step,
-        add_tip, replace_tip, remove_tip.
+        add_tip, replace_tip, remove_tip,
+        add_section, replace_section, remove_section.
 
         Use 1-based indexes. For replacements and removals, include the original text in "from".
         For additions and replacements, include the new text in "to".
+        Optional sections have no index or "from". Name each one by its "heading".
         Return only the smallest set of tool calls needed to satisfy the user's edit request.\(ingredientTranslationSuffix)\(measurementSystemPromptSuffix)
         \(preferredGenerationLanguage.jsonReminder)
         """
@@ -540,6 +542,14 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         let toProperty = [
             "type": "string",
             "description": "The new text to add or replace with."
+        ] as [String: any Sendable]
+        let headingProperty = [
+            "type": "string",
+            "description": "The section's heading, such as Storage."
+        ] as [String: any Sendable]
+        let sectionTextProperty = [
+            "type": "string",
+            "description": "The section's text without its heading, as plain text on one line."
         ] as [String: any Sendable]
 
         return [
@@ -608,6 +618,24 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                 description: "Remove a recipe tip.",
                 properties: ["index": indexProperty, "from": fromProperty],
                 required: []
+            ),
+            recipeEditToolSchema(
+                name: "add_section",
+                description: "Add an optional section, such as Storage or Equipment.",
+                properties: ["heading": headingProperty, "to": sectionTextProperty],
+                required: ["heading", "to"]
+            ),
+            recipeEditToolSchema(
+                name: "replace_section",
+                description: "Replace the text of an optional section, found by its heading.",
+                properties: ["heading": headingProperty, "to": sectionTextProperty],
+                required: ["heading", "to"]
+            ),
+            recipeEditToolSchema(
+                name: "remove_section",
+                description: "Remove an optional section.",
+                properties: ["heading": headingProperty],
+                required: ["heading"]
             )
         ]
     }
