@@ -53,6 +53,10 @@ struct IngredientPairings {
         guard !catalogueKeys.contains(key) else {
             return key
         }
+        // another name for an item, as green onions are for scallions
+        if let item = IngredientCatalogIndex.current.itemNames(for: name).first.map(IngredientNameKey.key), catalogueKeys.contains(item) {
+            return item
+        }
 
         var best: (words: [String], end: Int)?
         for item in catalogueWords where item.count < words.count {

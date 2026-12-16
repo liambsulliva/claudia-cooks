@@ -1,20 +1,10 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../claudia-cooks"
-{
-    cat Models/IngredientCategory.swift Models/IngredientCatalog.swift Models/IngredientVariantCatalog.swift
-    cat Models/IngredientNameKey.swift Models/ClassicIngredientPairings.swift Models/IngredientSuggestions.swift
-    cat <<'SWIFT'
-
-final class IngredientCatalogStore {
-    static let shared = IngredientCatalogStore()
-    func optionGroups(for category: IngredientCategory) -> [IngredientOptionGroup] {
-        IngredientCatalog.defaultOptionGroups(for: category)
-    }
-    func variants(for baseOption: String) -> [String]? {
-        IngredientVariantCatalog.defaultVariantsByBase[baseOption]
-    }
-}
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+cat > "$out/main.swift" <<'SWIFT'
+import Foundation
 
 let categories = IngredientCategory.allCases
 let items = categories.flatMap { IngredientCatalog.options(for: $0) }
@@ -176,5 +166,17 @@ for _ in 0..<4000 {
 }
 
 print("Pairs \(seenPairs.count) over \(paired.count) of \(items.count) items, \(cases) selections, \(suggested) suggestions")
+
+// another name for an ingredient counts as that ingredient, so green onions never count as onions
+let scallionLibrary = IngredientPairings(recipes: [["scallions", "tofu"], ["scallions", "tofu"], ["onion", "beef"]], catalogue: items)
+for (name, wanted) in [("green onions", "scallion"), ("prawns", "shrimp"), ("aubergine", "eggplant"), ("rice noodles", "noodle"), ("dragon fruit", "dragon fruit")] {
+    precondition(scallionLibrary.key(for: name) == wanted, "\(name) gives \(scallionLibrary.key(for: name))")
+}
+precondition(scallionLibrary.sharedRecipes(scallionLibrary.key(for: "green onions"), "tofu") == 2)
 SWIFT
-} | swift -
+swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
+    $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
+    Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift \
+    Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
+    "$out/main.swift" -o "$out/test"
+"$out/test"

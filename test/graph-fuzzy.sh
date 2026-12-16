@@ -236,9 +236,17 @@ for (name, wanted) in [
 ] as [(String, String?)] {
     expect(folded.node(matching: name, catalogue: IngredientCategory.allCases.flatMap(IngredientCatalog.options))?.name, wanted, "the node for \(name)")
 }
-expect(folded.recipeIDs(matching: "chicken breast"), [parts.id, wings.id], "recipes with chicken")
-expect(folded.recipeIDs(matching: "green onions"), [wings.id], "recipes with green onions")
-expect(folded.recipeIDs(matching: "dragon fruit"), [], "recipes with an ingredient nobody saved")
+// the modal finds the recipes under the catalogue's name for a food typed another way
+let shelves = IngredientCategory.allCases.map { (category: $0, options: IngredientCatalog.options(for: $0)) }
+let inspection = IngredientInspection(
+    catalogue: shelves,
+    library: IngredientPairings(recipes: Array(folded.nodeIDsByRecipe.values), catalogue: shelves.flatMap(\.options))
+)
+for (name, wanted) in [
+    ("chicken breast", [parts.id, wings.id]), ("green onions", [wings.id]), ("onion", []), ("dragon fruit", []), ("gochujang", [wings.id]),
+] as [(String, Set<UUID>)] {
+    expect(inspection.recipeIDs(containing: inspection.identity(of: name), namesByRecipe: folded.nodeIDsByRecipe), wanted, "recipes with \(name)")
+}
 expect(build([recipe("none.md", stored: ["rice milk"])]).node(matching: "rice"), nil, "rice finds rice milk")
 
 // a large library builds on the main thread

@@ -227,6 +227,7 @@ struct IngredientCatalogIndex {
     private final class Memo {
         var keys: [String: String] = [:]
         var categories: [String: IngredientCategory?] = [:]
+        var itemNames: [String: [String]] = [:]
     }
 
     private static var latest: (options: [[String]], index: IngredientCatalogIndex)?
@@ -286,11 +287,17 @@ struct IngredientCatalogIndex {
 
     //* the catalogue items a name is a kind or a cut of, longest first, so "boneless chicken thighs" gives Chicken and "rice milk" nothing
     func itemNames(for name: String) -> [String] {
+        if let known = memo.itemNames[name] {
+            return known
+        }
+
         let words = key(for: name).split(separator: " ").map(String.init)
-        return items
+        let names = items
             .filter { $0.words == words || IngredientSense.isKind(words, of: $0.words, includingParts: false) }
             .sorted { $0.words.count > $1.words.count }
             .map(\.name)
+        memo.itemNames[name] = names
+        return names
     }
 
     func category(for name: String) -> IngredientCategory? {

@@ -100,14 +100,6 @@ struct IngredientGraphData: Equatable {
         }
     }
 
-    //* the saved recipes behind an ingredient's node, so "green onions" finds the ones under Scallions
-    func recipeIDs(matching name: String, catalogue: [String] = []) -> Set<UUID> {
-        guard let node = node(matching: name, catalogue: catalogue) else {
-            return []
-        }
-        return Set(nodeIDsByRecipe.filter { $0.value.contains(node.id) }.keys)
-    }
-
     var summary: String {
         "\(nodes.count) ingredients · \(edges.count) links · \(recipeCount) recipes"
     }
