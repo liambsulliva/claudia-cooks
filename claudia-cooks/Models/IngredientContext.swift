@@ -31,7 +31,7 @@ struct IngredientContextSubject: Equatable, Sendable {
     }
 
     let recipeID: UUID
-    let fingerprint: String
+    var fingerprint: String
     let recipeText: String
     let ingredients: [Ingredient]
     var selection: [Pick]

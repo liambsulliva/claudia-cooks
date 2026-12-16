@@ -20,6 +20,8 @@ struct IngredientContextBackend {
 //* other background writing that shares the queue, runs ahead of the recipe texts and is stopped the same way
 struct IdleModelWork {
     let id: String
+    //* waits until the model has been idle for a while and the recipe texts are written
+    var isBackground = false
     //* throws when the model's reply is no use, which drops the work
     var run: (IngredientContextBackend.Write) async throws -> Void
     //* the user took the model mid-request, and the work runs again afterwards
@@ -207,6 +209,21 @@ final class IngredientContextStore {
         pump()
     }
 
+    //* the texts say nothing about nutrition, so they stay when only that was added to a recipe's page
+    func nutritionWasAdded(to recipeID: UUID, from original: String, page: String) {
+        let old = IngredientContextSubject.fingerprint(of: original), new = IngredientContextSubject.fingerprint(of: page)
+        if entries[recipeID]?.subject.fingerprint == old {
+            entries[recipeID]?.subject.fingerprint = new
+        }
+        if let stored = archive.load(recipeID), stored.fingerprint == old {
+            archive.save(IngredientContextRecord(fingerprint: new, texts: stored.texts), for: recipeID)
+        }
+    }
+
+    private var nextWork: IdleModelWork? {
+        works.first { !$0.isBackground } ?? (nextJob == nil ? works.first : nil)
+    }
+
     private var nextJob: Job? {
         for recipeID in order {
             if let key = entries[recipeID]?.pending.first {
@@ -278,7 +295,7 @@ final class IngredientContextStore {
         while true {
             let now = ContinuousClock.now
             let deadline: ContinuousClock.Instant
-            if !works.isEmpty {
+            if works.contains(where: { !$0.isBackground }) {
                 deadline = quietUntil
             } else if let job = nextJob, prioritisedJobs.contains(job) {
                 deadline = quietUntil
@@ -311,7 +328,7 @@ final class IngredientContextStore {
             return
         }
 
-        if let work = works.first {
+        if let work = nextWork {
             activeWorkID = work.id
             let write: IngredientContextBackend.Write = { [weak self] request, onPartialText in
                 guard let self, id == self.runID else {

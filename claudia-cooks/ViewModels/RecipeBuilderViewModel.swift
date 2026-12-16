@@ -47,7 +47,7 @@ final class RecipeBuilderViewModel {
     //* what the dock's field holds before it is sent, kept here so each recipe has its own
     var promptDraft: String {
         didSet {
-            // a typed request asks for nutrition in other words, so the warmed prompt has to change with it
+            // a typed request can name the recipe's language, so the warmed prompt has to change with it
             if Self.isBlank(promptDraft) != Self.isBlank(oldValue) {
                 prewarmSelectionsIfNeeded()
             }
@@ -1069,6 +1069,16 @@ final class RecipeBuilderViewModel {
         let snapshot = captureRecipeEditSnapshot()
         updateRecipeMarkdown(markdown, keepsUndoSteps: true)
         registerRecipeEditUndo(restoring: snapshot, named: "Typing")
+    }
+
+    //* false while the paper is in use or scaled, since its text then belongs to something else
+    var canTakeNutrition: Bool {
+        !isBusy && adjustmentOnPaper == nil
+    }
+
+    func addNutrition(page: String) {
+        updateRecipeMarkdown(page, preservedIngredientEntries: currentRecipe?.ingredientEntries ?? [], keepsUndoSteps: true)
+        recipeEditReviewUndoRevision += 1
     }
 
     func updateRecipeMarkdown(

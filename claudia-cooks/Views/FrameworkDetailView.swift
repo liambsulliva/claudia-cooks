@@ -25,6 +25,8 @@ struct FrameworkDetailView: View {
     @State private var openVariantMenu: (category: IngredientCategory, option: String)?
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var preferredMeasurementSystem: CookingMeasurementSystem?
+    @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
+    @State private var nutritionFiller: RecipeNutritionFiller?
 
     private var viewModel: RecipeBuilderViewModel {
         session.activeBuilder
@@ -120,6 +122,9 @@ struct FrameworkDetailView: View {
         }
         .task(id: ingredientContextKey) {
             settleIngredientContext()
+        }
+        .task(id: nutritionKey) {
+            await fillMissingNutrition()
         }
         .onChange(of: preferredMeasurementSystem) { _, system in
             if let system {
@@ -382,6 +387,29 @@ struct FrameworkDetailView: View {
         }
 
         contextStore.recipeDidSettle(subject)
+    }
+
+    //* changes when a recipe is opened, saved or finished, and when the macro button is clicked
+    private var nutritionKey: String {
+        "\(ingredientContextKey)|\(macroCalculationsEnabled)|\(session.generatingRecipeIDs.count)"
+    }
+
+    private func fillMissingNutrition() async {
+        // typing saves the page again and again, so the last save is the one to read
+        try? await Task.sleep(for: .seconds(2))
+        guard macroCalculationsEnabled, !Task.isCancelled else {
+            return
+        }
+
+        let filler = nutritionFiller ?? RecipeNutritionFiller(libraryStore: libraryStore, queue: .shared) { [session] page, original, recipeID in
+            guard session.addNutrition(page: page, replacing: original, for: recipeID) else {
+                return false
+            }
+            IngredientContextStore.shared.nutritionWasAdded(to: recipeID, from: original, page: page)
+            return true
+        }
+        nutritionFiller = filler
+        await filler.fill(openRecipeID: editingRecipeID, isBusy: session.isBusy)
     }
 
     private func selectRecipe(_ recipe: SavedRecipe) {

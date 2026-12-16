@@ -275,6 +275,24 @@ final class RecipeSessionController {
         )
     }
 
+    //* puts nutrition on a saved page, unless the recipe is in use or its text has moved on since
+    func addNutrition(page: String, replacing original: String, for recipeID: UUID) -> Bool {
+        guard let recipe = libraryStore.recipe(for: recipeID), libraryStore.recipeMarkdown(for: recipe) == original else {
+            return false
+        }
+        let builder = builders[recipeID]
+        if let builder {
+            guard builder.canTakeNutrition, RecipeMarkdownFrontmatter.hasSameBody(builder.recipeMarkdown, original) else {
+                return false
+            }
+        }
+        guard libraryStore.addNutrition(page: page, for: recipeID) else {
+            return false
+        }
+        builder?.addNutrition(page: page)
+        return true
+    }
+
     func libraryDidChange(from previousRecipes: [SavedRecipe]) {
         drop(Set(previousRecipes.map(\.id)).filter { builders[$0] != nil && libraryStore.recipe(for: $0) == nil })
 

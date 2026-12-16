@@ -364,6 +364,25 @@ final class RecipeLibraryStore {
         }
     }
 
+    //* saves a page that only gained nutrition, which leaves the date of the recipe's last change alone
+    func addNutrition(page: String, for recipeID: UUID) -> Bool {
+        flushPendingMarkdownSave()
+        do {
+            try ensureLibraryDirectory()
+            let body = RecipeMarkdownFrontmatter.renderableBody(page)
+            try keepExternalEdit(of: recipeID, besides: body)
+            guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
+                return false
+            }
+            let fileName = try writeRecipeDocument(recipes[index], body: body)
+            recipes[index].fileName = fileName
+            markdownCache[recipeID] = body
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func clearRecipeDocument(for recipeID: UUID) {
         dropPendingMarkdownSave(for: recipeID)
         guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
