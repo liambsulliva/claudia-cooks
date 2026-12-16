@@ -3,6 +3,7 @@
 # sample.sh fixtures                saves a reply for each prompt in test/fixtures/model-output/prompts.json that has none
 # sample.sh edits before [base ...] times the follow-up edits in edit-sets.json, into build/edits-before.json
 # FRESH=1 sends each of those edits without the conversation before it
+# BACKEND is another version of TurboFieldfareBackend.swift to time, from the top of the checkout
 # MODEL_URL is the server's address, http://127.0.0.1:8080 when unset
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -17,6 +18,6 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Utilities/RecipeFigure.swift Utilities/RecipeWordDiff.swift Services/CookingMeasurementPreferenceStore.swift \
     Services/MacroCalculationsPreferenceStore.swift Services/RecipeGenerationLanguagePreferenceStore.swift \
     Services/RecipePreferenceCache.swift Services/Inference/*.swift Services/RecipeMarkdownRenderer.swift \
-    Services/TurboFieldfare/TurboFieldfareBackend.swift "$out/main.swift" -o "$out/sample"
+    "$root/${BACKEND:-claudia-cooks/Services/TurboFieldfare/TurboFieldfareBackend.swift}" "$out/main.swift" -o "$out/sample"
 # an empty home keeps the user's own recipes, settings and learned preferences out of the prompts
 CFFIXED_USER_HOME="$out/home" HOME="$out/home" "$out/sample" "$root" "$@"

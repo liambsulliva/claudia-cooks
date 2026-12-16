@@ -24,8 +24,6 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         var editTurnCount: Int
         //* what the conversation already holds, so the next edit still fits the context
         var tokenCount: Int
-        //* edit lines moved the numbers of the lines the conversation shows
-        var hasMovedLines = false
     }
 
     private struct PrefixCacheKey: Equatable {
@@ -350,7 +348,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             let userTurn = continuationEditUserPrompt(
                 editPrompt: sanitizedEdit,
                 turnIndex: state.editTurnCount,
-                movedRecipe: state.editTurnCount == 0 || state.hasMovedLines ? formattedRecipe : nil,
+                recipe: formattedRecipe,
                 language: language,
                 measurementSystem: measurementSystem,
                 includeMacros: includeMacros
@@ -435,8 +433,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             messages: requestMessages + [ChatMessage(role: "assistant", content: completion.content)],
             recipeHash: Self.recipeHash(for: patch.recipe),
             editTurnCount: nextTurnCount,
-            tokenCount: completion.metrics.promptTokens + completion.metrics.completionTokens,
-            hasMovedLines: !RecipeEditReply.isRewrite(reply) && calls.contains { $0.name.hasPrefix("add_") || $0.name.hasPrefix("remove_") }
+            tokenCount: completion.metrics.promptTokens + completion.metrics.completionTokens
         )
 
         return patch
@@ -653,46 +650,50 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
     //! worked examples, since the model copies the labels of a bare list of commands into its reply
     private func editLinesGrammar(includeMacros: Bool) -> String {
-        let nutrition = includeMacros ? "\nN: 1 servings, 240 kcal, 5 P, 30 C, 12 F" : ""
-        let scaledNutrition = includeMacros ? "\nset N: 4 servings, 240 kcal, 5 P, 30 C, 12 F" : ""
-        let macroRule = includeMacros ? " Set N, per serving, only when the ingredients or servings change." : ""
+        let nutrition = includeMacros ? "\nN: 1 servings, 420 kcal, 29 P, 8 C, 30 F" : ""
+        let swappedNutrition = includeMacros ? "\nset N: 1 servings, 340 kcal, 21 P, 9 C, 25 F" : ""
         return """
-        Reply with edit lines only, one for each line that changes. Never repeat a line that stays the same. The commands are set (T, S, N, X), replace, add and remove. Every label means the line as the recipe shows it, even after an add or a remove, and gets one command at most. An add goes right after its label. When a food goes, fix every title, summary, step and tip that names it.\(macroRule)
+        Reply with edit lines only, one for each line that changes, and leave out every line that stays the same. A label such as I2 or P3 means that line of the recipe as shown, even after an add or a remove, and it gets one edit line at most. An add goes right after the line it names. When a food goes or is swapped, also change every line that names it, from the title to the tips. Never rewrite amounts for another number of servings or for other units: set servings and set units do that.
 
         Example recipe:
-        T: Tomato Toast
-        S: Crisp buttered toast with ripe tomato.
-        I1: 2 slices | bread
-        I2: 1 tbsp | butter | softened
-        I3: 1 | tomato | sliced
-        P1: Toast the bread until golden.
-        P2: Spread with butter.
-        P3: Top with tomato and serve.
-        K1: Butter the toast while it is hot.\(nutrition)
+        T: Ham and Pea Omelette
+        S: A soft omelette filled with ham and sweet peas.
+        I1: 3 | eggs | beaten
+        I2: 2 oz | ham | diced
+        I3: 1/4 cup | peas
+        I4: 1 tbsp | butter
+        P1: Brown the ham in butter over medium heat.
+        P2: Pour in the eggs and stir until nearly set.
+        P3: Scatter over the ham and peas, then fold and serve.
+        K1: Dice the ham small so the omelette folds.\(nutrition)
 
-        Edit request: no butter, use olive oil
-        set S: Crisp toast with olive oil and ripe tomato.
-        replace I2: 1 tbsp | olive oil
-        replace P2: Drizzle with olive oil.
-        replace K1: Add the oil while the toast is hot.
+        Edit request: mushrooms instead of ham
+        set T: Mushroom and Pea Omelette
+        set S: A soft omelette filled with mushrooms and sweet peas.
+        replace I2: 2 oz | mushrooms | sliced
+        replace P1: Brown the mushrooms in butter over medium heat.
+        replace P3: Scatter over the mushrooms and peas, then fold and serve.
+        replace K1: Slice the mushrooms thin so the omelette folds.\(swappedNutrition)
 
-        Edit request: add basil
-        add I3: 4 leaves | basil | torn
-        replace P3: Top with tomato and basil and serve.
-
-        Edit request: leave out the tomato
-        set T: Butter Toast
-        set S: Crisp buttered toast.
+        Edit request: I'm out of peas
+        set T: Ham Omelette
+        set S: A soft omelette filled with ham.
         remove I3
-        replace P3: Serve.
+        replace P3: Scatter over the ham, then fold and serve.
 
-        Edit request: make it for 4
-        replace I1: 8 slices | bread
-        replace I2: 4 tbsp | butter | softened
-        replace I3: 4 | tomato | sliced\(scaledNutrition)
+        Edit request: put chives in, and tell me to warm the plate first
+        add I3: 1 tbsp | chives | chopped
+        add P0: Warm a plate in a low oven.
+        replace P3: Scatter over the ham, peas and chives, then fold and serve.
 
-        Edit request: call it Breakfast Toast and say how to store it
-        set T: Breakfast Toast
+        Edit request: there are 3 of us
+        set servings: 3
+
+        Edit request: I only have a metric scale
+        set units: metric
+
+        Edit request: a bit more butter, and how do I store it?
+        replace I4: 1 1/2 tbsp | butter
         set X: Storage: Best eaten right away.
         """
     }
@@ -700,26 +701,26 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     private func continuationEditUserPrompt(
         editPrompt: String,
         turnIndex: Int,
-        movedRecipe: String?,
+        recipe: String,
         language: RecipeGenerationLanguage,
         measurementSystem: CookingMeasurementSystem?,
         includeMacros: Bool
     ) -> String {
-        var sections = movedRecipe.map { ["Current recipe:\n\($0)"] } ?? []
+        var sections: [String] = []
         if turnIndex == 0 {
             sections.append(editLinesGrammar(includeMacros: includeMacros))
+            if let measurementSystem {
+                sections.append(Self.editUnits(measurementSystem))
+            }
             sections.append(language.editLineReminder)
         }
-        if let measurementSystem {
-            sections.append("Use \(Self.editUnits(measurementSystem)), unless the request asks for others.")
-        }
-        //! the request comes last, with the rule the model forgets first
-        sections.append("Edit request: \(editPrompt)\nEdit lines only:")
-        return sections.joined(separator: "\n")
+        //! the labels move when an edit adds or removes a line, so each turn shows the recipe as it is now
+        sections.append("Current recipe:\n\(recipe)\n\nEdit request: \(editPrompt)\nEdit lines only:")
+        return sections.joined(separator: "\n\n")
     }
 
     private static func editUnits(_ system: CookingMeasurementSystem) -> String {
-        system == .metric ? "metric units" : "US customary units"
+        "Write a new amount in \(system == .metric ? "metric" : "US customary") units."
     }
 
     private func freshEditSystemPrompt(
@@ -729,7 +730,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     ) -> String {
         var lines = [language.promptOpening, "Minimal recipe patch editor."]
         if let measurementSystem {
-            lines.append("Use \(Self.editUnits(measurementSystem)), unless the request asks for others.")
+            lines.append(Self.editUnits(measurementSystem))
         }
         lines.append(editLinesGrammar(includeMacros: includeMacros))
         lines.append(language.editLineReminder)

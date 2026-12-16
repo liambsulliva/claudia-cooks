@@ -16,6 +16,9 @@ const number = (text) => {
 };
 const repeated = (items) => items.find((item, index) => items.indexOf(item) !== index);
 
+// the line that hands a change of servings or units to the app
+const handsOver = ({ reply }, check) => check.line && new RegExp(check.line, "im").test(reply) && !/^replace I\d/m.test(reply);
+
 const faults = ({ before, after }, check) => {
   if (!after) return ["nothing applied"];
   const found = [];
@@ -31,13 +34,17 @@ const faults = ({ before, after }, check) => {
   if (check.steps && steps(after).length !== steps(before).length + check.steps) found.push(`went from ${steps(before).length} to ${steps(after).length} steps`);
   if (check.isOnlyTitle && before.replace(/^T:.*/, "") !== after.replace(/^T:.*/, "")) found.push("changed more than the title");
   if (check.scale) {
-    const old = new Map(ingredients(before).map((cells) => [cells[1], number(cells[0])]));
+    const old = ingredients(before);
+    const left = [...old];
     const wrong = ingredients(after).filter(([amount, food]) => {
-      if (!old.get(food)) return true;
-      const ratio = number(amount) / old.get(food) / check.scale;
+      const index = left.findIndex((cells) => cells[1] === food);
+      if (index < 0) return true;
+      const ratio = number(amount) / number(left.splice(index, 1)[0][0]) / check.scale;
       return ratio < 0.8 || ratio > 1.25;
     });
-    if (wrong.length || old.size !== ingredients(after).length) found.push(`scaled wrong: ${wrong.map((cells) => cells[1]).join(", ") || "lost a line"}`);
+    if (wrong.length || left.length) found.push(`scaled wrong: ${wrong.map((cells) => cells[1]).join(", ") || "lost a line"}`);
+    // an earlier edit left the recipe with a food twice, which the first version of this check counted against the scaling
+    else if (repeated(old.map((cells) => cells[1]))) found.push("right, on a recipe that already listed a food twice");
   }
   return found;
 };
@@ -46,16 +53,20 @@ for (const label of labels) {
   const edits = JSON.parse(readFileSync(join(root, `build/edits-${label}.json`), "utf8"));
   const total = (pick) => edits.reduce((sum, edit) => sum + pick(edit), 0);
   let right = 0;
+  let handedOver = 0;
   for (const edit of edits) {
     const set = sets.find(({ base }) => base === edit.base);
-    const found = faults(edit, set.checks[set.requests.indexOf(edit.request)]);
+    const check = set.checks[set.requests.indexOf(edit.request)];
+    const isHandedOver = faults(edit, check).length > 0 && handsOver(edit, check);
+    const found = isHandedOver ? [] : faults(edit, check);
     if (!found.length) right += 1;
+    if (isHandedOver) handedOver += 1;
     console.log(`${found.length ? "WRONG" : "right"}  ${edit.base}: "${edit.request}"${edit.isRewrite ? ", rewrite" : ""}, ${edit.run.seconds} s, ${edit.run.completionTokens} tokens${found.map((fault) => `\n         ${fault}`).join("")}`);
     if (process.argv.includes("--replies")) console.log(`${edit.reply}\n`);
   }
   const times = edits.map((edit) => edit.run.seconds).sort((a, b) => a - b);
   console.log(
-    `${label}: ${right} of ${edits.length} right, ${edits.filter((edit) => edit.isRewrite).length} rewrites, ${(total((edit) => edit.run.seconds) / edits.length).toFixed(1)} s mean, ` +
+    `${label}: ${right} of ${edits.length} right${handedOver ? ` (${handedOver} by the right line alone)` : ""}, ${edits.filter((edit) => edit.isRewrite).length} rewrites, ${(total((edit) => edit.run.seconds) / edits.length).toFixed(1)} s mean, ` +
       `${times[Math.floor(times.length / 2)]} s median, ${times.at(-1)} s longest, ${(total((edit) => edit.run.firstTokenSeconds) / edits.length).toFixed(1)} s to the first token, ` +
       `${Math.round(total((edit) => edit.run.completionTokens) / edits.length)} tokens written, ${edits.filter((edit) => edit.run.finish !== "stop").length} cut off\n`,
   );

@@ -1,18 +1,18 @@
 [
   { "base": "soup-chicken-noodle", "requests": ["make it vegetarian", "double it, it should serve 8", "use rice instead of noodles"],
-    "checks": [{ "lacks": "chicken" }, { "scale": 2, "has": "N: 8" }, { "has": "\\brice\\b", "lacks": "noodle" }] },
+    "checks": [{ "lacks": "chicken" }, { "scale": 2, "has": "N: 8", "line": "^set servings: 8" }, { "has": "\\brice\\b", "lacks": "noodle" }] },
   { "base": "bowl-poke", "requests": ["I don't have radish or cucumber", "add avocado", "swap the salmon for tofu"],
     "checks": [{ "lacks": "radish|cucumber" }, { "has": "\\| avocado[^]*P:[^]*avocado" }, { "has": "\\| [^|\\n]*tofu[^]*P:[^]*tofu", "lacks": "salmon" }] },
   { "base": "bake-gratin", "requests": ["split the last step in two and add a tip about leftovers", "make it dairy free", "less garlic"],
     "checks": [{ "has": "K:[^]*(leftover|reheat|store)", "steps": 1 }, { "lacks": "parmesan|swiss" }, { "has": "garlic", "lacks": "3 cloves? \\| garlic" }] },
   { "base": "handheld-tacos", "requests": ["better", "make it for 8 people", "rename it to Friday Tacos"],
-    "checks": [{}, { "scale": 2, "has": "N: 8" }, { "has": "^T: Friday Tacos", "isOnlyTitle": true }] },
+    "checks": [{}, { "scale": 2, "has": "N: 8", "line": "^set servings: 8" }, { "has": "^T: Friday Tacos", "isOnlyTitle": true }] },
   { "base": "spanish-paella", "requests": ["sin gluten y con limón", "quita la sal", "para 2 personas"],
-    "checks": [{ "has": "lim[oó]n" }, { "lacks": "\\| sal\\b" }, { "scale": 0.5, "has": "N: 2" }] },
+    "checks": [{ "has": "lim[oó]n" }, { "lacks": "\\| sal\\b" }, { "scale": 0.5, "has": "N: 2", "line": "^set servings: 2" }] },
   { "base": "braise-short-ribs", "requests": ["use a pressure cooker", "add carrots and potatoes", "less salt"],
     "checks": [{ "has": "P:[^]*pressure", "lacks": "325|in oven" }, { "has": "carrot[^]*P:[^]*potato" }, { "has": "pepper" }] },
   { "base": "saute-stir-fry", "requests": ["change the title to Weeknight Tofu", "add a teaspoon of chili oil at the end", "scale it to 2 servings"],
-    "checks": [{ "has": "^T: Weeknight Tofu", "isOnlyTitle": true }, { "has": "\\| chili oil[^]*P:[^]*chili oil" }, { "scale": 0.5, "has": "N: 2" }] },
+    "checks": [{ "has": "^T: Weeknight Tofu", "isOnlyTitle": true }, { "has": "\\| chili oil[^]*P:[^]*chili oil" }, { "scale": 0.5, "has": "N: 2", "line": "^set servings: 2" }] },
   { "base": "bowl-grain-metric", "requests": ["swap the feta for goat cheese", "use US units", "no oven, stovetop only"],
-    "checks": [{ "has": "goat cheese[^]*P:[^]*goat cheese", "lacks": "feta" }, { "lacks": "\\d (g|kg|ml) \\|" }, { "lacks": "in the oven|roast(?!ed)" }] }
+    "checks": [{ "has": "goat cheese[^]*P:[^]*goat cheese", "lacks": "feta" }, { "lacks": "\\d (g|kg|ml) \\|", "line": "^set units: us" }, { "lacks": "in the oven|roast(?!ed)" }] }
 ]

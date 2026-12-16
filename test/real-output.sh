@@ -316,6 +316,32 @@ if let edit = prompts.edits.first(where: { $0.name == "edit-steps" }) {
     Check.that(patch.recipe.tips.contains { $0.hasPrefix("Leftovers can be reheated") }, "edit-steps: the new tip is missing from \(patch.recipe.tips)")
 }
 
+// the recipe an edit prompt shows reads back as the same recipe, with every row under its own label
+for edit in prompts.edits {
+    let base = edited(edit)
+    let shown = RecipeEditReply.labelled(base).components(separatedBy: "\n")
+    for (letter, count) in [("I", base.ingredientEntries.count), ("P", base.steps.count), ("K", base.tips.count)] {
+        let rows = shown.filter { $0.range(of: "^\(letter)\\d+: ", options: .regularExpression) != nil }
+        Check.equal(rows.map { $0.components(separatedBy: ":")[0] }, (0..<count).map { "\(letter)\($0 + 1)" }, "\(edit.name): the labels of \(letter)")
+    }
+}
+
+// a reply cut off anywhere keeps each list as it was or takes every change the whole reply makes to it
+for edit in prompts.edits {
+    let base = edited(edit)
+    let text = reply(edit.name)
+    let whole = RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: text, to: base), to: base).recipe
+    guard readings(text).count + (written(text).isEmpty ? 0 : 1) == 1 else { continue }
+    for length in 1..<text.count {
+        let kept = RecipeEditReply.finishedPart(of: String(text.prefix(length)))
+        let recipe = RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: kept, to: base), to: base).recipe
+        let parts: [(String, (GeneratedRecipe) -> [String])] = [("ingredients", \.ingredients), ("steps", \.steps), ("tips", \.tips), ("title", { [$0.title] })]
+        for (part, lines) in parts {
+            Check.that([lines(base), lines(whole)].contains(lines(recipe)), "\(edit.name), cut off after \(length) characters: half of the \(part) changed")
+        }
+    }
+}
+
 Check.finish("Real model output")
 SWIFT
 run_with_core "$out/main.swift" "$core_root/test/fixtures/model-output"
