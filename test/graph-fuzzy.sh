@@ -123,6 +123,18 @@ for (line, wanted) in [
     ("a pinch of salt", ["salt"]), ("Salt and pepper to taste", ["Salt", "pepper"]), ("5 cloves", ["cloves"]),
     ("Kosher salt & freshly ground black pepper", ["Kosher salt", "freshly ground black pepper"]), ("basil", ["basil"]),
     ("bone-in chicken thighs", ["bone-in chicken thighs"]), ("", []),
+    // a segment that only says how the food is cut or kept is no name
+    ("1.5 lb bone-in, skin-on chicken thighs", ["skin-on chicken thighs"]), ("4 bone-in or thick-cut pork chops", ["thick-cut pork chops"]),
+    ("2 peeled and cut into 1-inch pieces carrots", ["carrots"]), ("1 lb peeled and cut into 1-inch pieces taro", ["taro"]),
+    ("2 lbs lamb shoulder, cut into 2-inch chunks", ["lamb shoulder"]), ("1 head cut into florets broccoli", ["broccoli"]),
+    ("2 lbs sliced 1/8 in yukon gold potatoes", ["yukon gold potatoes"]), ("2 large 1 in cubes sweet potato", ["sweet potato"]),
+    ("2 medium 1/2 in slices zucchini", ["zucchini"]), ("1 optional, for garnish parsley", ["parsley"]),
+    ("bone-in", []), ("peeled and", []), ("3 large, peeled", []), ("1 cup half and half", ["half and half"]), ("2 cups greens", ["greens"]),
+    // a bare cut gives way to the food it came from
+    ("3 lbs breast, cubed chicken", ["cubed chicken"]), ("1 lb shoulder, cubed lamb", ["cubed lamb"]),
+    ("100 g leaves and stems, chopped chard", ["chopped chard"]), ("2 breasts, tossed in hot sauce", ["breasts"]),
+    ("2 tsp cloves, ground", ["cloves"]), ("chicken, breast", ["chicken"]),
+    ("4 flour or corn tortillas", ["flour tortillas"]), ("2 lbs fusilli or penne pasta", ["fusilli pasta"]), ("2 cups rice or egg noodles", ["rice"]),
 ] as [(String, [String])] {
     expect(RecipeMarkdownIngredientsParser.ingredientNames(inLine: line), wanted, "names in \(line)")
 }
@@ -156,12 +168,12 @@ try write(salad, ["- 1 cup buttermilk", "- 3 cups watermelon", "- 2 tbsp unsalte
 let graph = build([pasta, salad, stew])
 expect(
     names(graph),
-    ["Tomatoes", "Garlic", "rice noodles", "buttermilk", "watermelon", "unsalted butter", "dragon fruit"], "node names"
+    ["Tomatoes", "Garlic", "Noodles", "buttermilk", "watermelon", "Butter", "dragon fruit"], "node names"
 )
 let tomatoes = graph.nodes.first { $0.name == "Tomatoes" }!
 expect(tomatoes.id, "tomatoes", "merged id")
 expect(tomatoes.occurrenceCount, 2, "two tomato lines in one recipe count once")
-expect(graph.nodeIDsByRecipe[pasta.id], ["tomatoes", "garlic", "rice noodles"], "pasta's nodes")
+expect(graph.nodeIDsByRecipe[pasta.id], ["tomatoes", "garlic", "noodles"], "pasta's nodes")
 expect(graph.edges.first { Set([$0.sourceID, $0.targetID]) == ["tomatoes", "garlic"] }?.recipeCount, 2, "merged link")
 expect(graph.edges.contains { $0.sourceID == $0.targetID }, false, "a node links to itself")
 expect(graph.node(matching: "cherry tomatoes")?.id, "tomatoes", "a merged spelling finds its node")
@@ -179,20 +191,55 @@ let builds = IngredientGraphBuilder.buildCount
 expect(build([pasta, salad, stew]), graph, "an unchanged library")
 expect(IngredientGraphBuilder.buildCount, builds, "builds for an unchanged library")
 try write(salad, ["- 1 cucumber"])
-expect(names(build([pasta, salad, stew])).contains("cucumber"), true, "an edited page")
+expect(names(build([pasta, salad, stew])).contains("Cucumber"), true, "an edited page")
 expect(names(build([pasta, salad, stew])).contains("buttermilk"), false, "a dropped line")
 
 // a page without ingredients, a missing page and another recipe's page leave the stored entries in place
 try write(salad, [])
-expect(names(build([salad])), ["tofu"], "an empty section")
+expect(names(build([salad])), ["Tofu"], "an empty section")
 try FileManager.default.removeItem(at: library.appendingPathComponent("salad.md"))
-expect(names(build([salad])), ["tofu"], "a missing page")
-expect(names(build([recipe("pasta.md", stored: ["kale"])])), ["kale"], "another recipe's page")
+expect(names(build([salad])), ["Tofu"], "a missing page")
+expect(names(build([recipe("pasta.md", stored: ["kale"])])), ["Kale"], "another recipe's page")
 expect(build([recipe("pasta.md", stored: ["kale"], blank: true)]), .empty, "a blank recipe")
 
 // a page with no metadata is an older file and still counts
 try "# Old\n\n## Ingredients\n- 2 leeks\n".write(to: library.appendingPathComponent("old.md"), atomically: true, encoding: .utf8)
-expect(names(build([recipe("old.md")])), ["leeks"], "an older file")
+expect(names(build([recipe("old.md")])), ["Leeks"], "an older file")
+
+// a kind or a cut of a catalogue item is that item's node, even when the library spells it one way
+func nodeNames(_ lines: [String]) -> Set<String> { names(build([recipe("none.md", stored: lines)])) }
+for (line, wanted) in [
+    ("chicken breast", "Chicken"), ("boneless, skinless chicken thighs", "Chicken"), ("breast", "Chicken"), ("2 thighs", "Chicken"),
+    ("drumsticks", "Chicken"), ("boneless skinless breasts", "Chicken"), ("duck breasts", "Duck"), ("beef short ribs", "Beef"),
+    ("minced garlic", "Garlic"), ("thick sourdough bread", "Bread"), ("white rice", "Rice"), ("shredded cabbage", "Cabbage"),
+    ("broccoli florets", "Broccoli"), ("dried noodles", "Noodles"), ("dry white wine", "White Wine"), ("green onions", "Scallions"),
+    ("chicken stock", "Chicken Broth"),
+    // these are other foods, or ones the catalogue doesn't list
+    ("rice milk", "rice milk"), ("rice flour", "rice flour"), ("chicken sausage", "chicken sausage"), ("garlic powder", "garlic powder"),
+    ("sliced almonds", "sliced almonds"), ("sliced celery stalks", "sliced celery stalks"), ("salt", "salt"), ("half and half", "half and half"),
+] {
+    expect(nodeNames([line]), [wanted], "the node of \(line)")
+}
+expect(nodeNames(["bone-in", "peeled and", "diced", "kale"]), ["Kale"], "prep words became a node")
+let parts = recipe("none.md", stored: ["chicken breast", "chicken thighs", "minced garlic", "garlic cloves", "lime"])
+let wings = recipe("none.md", stored: ["chicken wings", "green onions", "gochujang paste"])
+let folded = build([parts, wings])
+expect(names(folded), ["Chicken", "Garlic", "Lime", "Scallions", "gochujang paste"], "folded nodes")
+expect(folded.nodes.first { $0.name == "Chicken" }?.occurrenceCount, 2, "two cuts in one recipe count once")
+expect(folded.nodes.first { $0.name == "Garlic" }?.occurrenceCount, 1, "two spellings in one recipe count once")
+expect(folded.edges.contains { $0.sourceID == $0.targetID }, false, "a folded node links to itself")
+expect(folded.edges.count, 6, "folded links")
+expect(build([recipe("none.md", stored: ["sliced almonds"]), recipe("none.md", stored: ["almonds"])]).nodes.map(\.name), ["almonds"], "an unlisted food")
+for (name, wanted) in [
+    ("Chicken · Breast", "Chicken"), ("boneless chicken thighs", "Chicken"), ("thighs", "Chicken"), ("green onions", "Scallions"),
+    ("spring onion", "Scallions"), ("Gochujang", "gochujang paste"), ("chicken broth", nil), ("rice", nil), ("onion", nil), ("paste", "gochujang paste"),
+] as [(String, String?)] {
+    expect(folded.node(matching: name, catalogue: IngredientCategory.allCases.flatMap(IngredientCatalog.options))?.name, wanted, "the node for \(name)")
+}
+expect(folded.recipeIDs(matching: "chicken breast"), [parts.id, wings.id], "recipes with chicken")
+expect(folded.recipeIDs(matching: "green onions"), [wings.id], "recipes with green onions")
+expect(folded.recipeIDs(matching: "dragon fruit"), [], "recipes with an ingredient nobody saved")
+expect(build([recipe("none.md", stored: ["rice milk"])]).node(matching: "rice"), nil, "rice finds rice milk")
 
 // a large library builds on the main thread
 let large = (0..<300).map { recipe("large-\($0).md") }

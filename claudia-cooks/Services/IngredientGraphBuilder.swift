@@ -85,26 +85,27 @@ struct IngredientGraphData: Equatable {
             return merged
         }
 
-        let baseWords = Set(IngredientNameKey.words(base))
-        let pairings = IngredientPairings(recipes: [], catalogue: catalogue)
-        let targetKey = pairings.key(for: base)
-        let catalogueKeys = Set(catalogue.map(IngredientNameKey.key).filter { !$0.isEmpty })
-
-        // a typed name such as "chicken thighs" prefers a node with all its words before falling back to its catalogue item
-        if let specific = nodes.first(where: { node in
-            baseWords.isSubset(of: Set(IngredientNameKey.words(node.name)))
-                && pairings.key(for: node.name) == targetKey
-        }) {
-            return specific
+        // a kind or a cut of a catalogue item has that item's node or none, so "rice" never finds rice vinegar
+        if let item = index.itemNames(for: base).first {
+            let itemKey = IngredientNameKey.key(item)
+            return nodes.first { IngredientNameKey.key($0.name) == itemKey }
         }
 
-        if catalogueKeys.contains(targetKey) {
-            return nodes.first { pairings.key(for: $0.name) == targetKey }
-        }
-
+        let baseWords = IngredientNameKey.words(base)
+        let catalogueKeys = Set(catalogue.map(IngredientNameKey.key))
         return nodes.first { node in
-            baseWords.isSubset(of: Set(IngredientNameKey.words(node.name)))
+            let words = IngredientNameKey.words(node.name)
+            return Set(baseWords).isSubset(of: words) && !catalogueKeys.contains(IngredientNameKey.key(node.name))
+                && !IngredientSense.isDerived(baseWords, with: words)
         }
+    }
+
+    //* the saved recipes behind an ingredient's node, so "green onions" finds the ones under Scallions
+    func recipeIDs(matching name: String, catalogue: [String] = []) -> Set<UUID> {
+        guard let node = node(matching: name, catalogue: catalogue) else {
+            return []
+        }
+        return Set(nodeIDsByRecipe.filter { $0.value.contains(node.id) }.keys)
     }
 
     var summary: String {
@@ -227,7 +228,7 @@ enum IngredientGraphBuilder {
         }
 
         pendingEntries.removeAll { entry in
-            RecipeMarkdownIngredientsParser.isLikelyStepContent(entry.name)
+            RecipeMarkdownIngredientsParser.isLikelyStepContent(entry.name) || IngredientCatalogIndex.isOnlyPreparation(entry.name)
         }
 
         guard !pendingEntries.isEmpty else {
@@ -319,14 +320,9 @@ enum IngredientGraphBuilder {
         )
     }
 
-    //* keeps the only spelling of an ingredient, and names merged ones after their catalogue item or else the shortest
+    //* names the node after its catalogue item, or else after the shortest spelling in the library
     private static func displayName(for group: [IngredientGraphEntry]) -> String {
-        let spellings = Dictionary(grouping: group) { IngredientLineParser.normalizedName(for: $0.name) }
-        guard spellings.count > 1 else {
-            return group[0].name
-        }
-
-        return IngredientCatalogIndex.current.catalogueName(forKey: group[0].key)
+        IngredientCatalogIndex.current.catalogueName(forKey: group[0].key)
             ?? group.map(\.name).min { ($0.count, $0) < ($1.count, $1) }
             ?? group[0].name
     }
@@ -344,11 +340,14 @@ enum IngredientGraphBuilder {
         recipeID: UUID,
         pickedCategory: IngredientCategory? = nil
     ) -> IngredientGraphEntry {
-        IngredientGraphEntry(
+        let index = IngredientCatalogIndex.current
+        // "chicken breast" and "chicken thighs" are both the catalogue's Chicken
+        let food = index.itemNames(for: name).first ?? name
+        return IngredientGraphEntry(
             recipeID: recipeID,
-            name: name,
-            key: IngredientCatalogIndex.current.key(for: name),
-            catalogCategory: RecipeMarkdownIngredientsParser.catalogCategory(for: name) ?? pickedCategory
+            name: food,
+            key: index.key(for: food),
+            catalogCategory: RecipeMarkdownIngredientsParser.catalogCategory(for: food) ?? pickedCategory
         )
     }
 

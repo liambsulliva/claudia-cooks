@@ -124,7 +124,7 @@ enum IngredientSense {
 
     //* what can follow a food and leave it the same food, as in chicken thighs and broccoli florets
     static let cuts = wordSet("""
-        breast thigh wing leg drumstick chop steak fillet filet loin tenderloin shoulder belly brisket chuck rib side stew meat mince tender cutlet roast
+        breast thigh wing leg drumstick chop steak fillet filet loin tenderloin sirloin shoulder belly brisket chuck short spare rib side stew meat mince tender cutlet roast
         shank tail ball crumble slice shred shaving wedge floret crown leaf sprig stalk clove bulb cube strip ring half piece chunk round spear root
         """)
     private static let citrus = wordSet("lemon lime orange grapefruit yuzu")

@@ -77,7 +77,7 @@ enum RecipeMarkdownIngredientsParser {
             let salt = phrase[joint].split(separator: " ").dropLast().joined(separator: " ")
             return [salt, String(phrase[joint.upperBound...])]
         }
-        guard !phrase.isEmpty else { return [] }
+        guard !IngredientCatalogIndex.isOnlyPreparation(phrase) else { return [] }
         let written = line.trimmingCharacters(in: .whitespaces)
         let notes = rest.range(of: phrase).map { rest[..<$0.lowerBound] + " " + rest[$0.upperBound...] } ?? ""
         return [IngredientSense.resolved(
@@ -435,14 +435,41 @@ struct IngredientCatalogIndex {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
 
-        return segments.first { segment in
-            let words = withoutPreparation(spelledWords(segment))
-            return words.contains { !preparations.contains($0) && !colours.contains($0) }
-        } ?? segments.first ?? name
+        let foods = segments.filter { !isOnlyPreparation($0) }
+        guard let first = foods.first(where: { !colours.isSuperset(of: foodWords(spelledWords($0))) }) ?? foods.first else {
+            return segments.first ?? name
+        }
+        return foods.first { isWhole($0, ofPart: first) } ?? first
     }
+
+    //* whether a name says how a food is cut or kept and names no food, such as "bone-in" and "peeled and"
+    static func isOnlyPreparation(_ name: String) -> Bool {
+        let words = spelledWords(name)
+        return words != ["half", "and", "half"] && foodWords(words).allSatisfy { noteWords.contains($0) || loneNotes.contains($0) }
+    }
+
+    //* whether a segment names the food that a bare cut came from, as chicken does in "breast, cubed chicken"
+    private static func isWhole(_ segment: String, ofPart part: String) -> Bool {
+        let parts = foodWords(spelledWords(part)).filter { $0 != "and" }
+        let isMeat = meatParts.isSuperset(of: parts)
+        guard isMeat || plantParts.isSuperset(of: parts), let match = current.match(in: spelledWords(segment)), match.endsName else {
+            return false
+        }
+        return isMeat ? match.category == .protein : [.produce, .aromatics, .spices].contains(match.category)
+    }
+
+    private static let meatParts = wordSet("breast thigh wing leg drumstick shoulder belly loin tenderloin chop fillet rib shank brisket")
+    private static let plantParts = wordSet("leaf stem stalk sprig floret clove bulb head crown")
+    private static let loneNotes = wordSet("""
+        ground dried juiced zested scrubbed cleaned soaked separated removed reserved skinned boned butterflied warm hot
+        part only needed serving garnish taste desired preferred
+        """)
 
     private static let choice = ModelPattern(#"^(.*?)\b(\S+)\s+or\s+(\S+)\s+(\S.*)$"#)
     private static let describers = wordSet("red yellow green white black orange brown purple light dark sweet hot mild smoked regular plain")
+
+    // a shape or a grain before one of these is a kind of it, as in "flour or corn tortillas"
+    private static let sharedHeads = wordSet("tortilla pasta noodle")
 
     //* "chicken broth" for "chicken or vegetable broth", where both foods share the last word, and "butter or olive oil" as it is
     private static func withSharedHead(_ name: String) -> String {
@@ -453,11 +480,18 @@ struct IngredientCatalogIndex {
         let head = rest.components(separatedBy: CharacterSet(charactersIn: ",;(")).first ?? rest
         let joined = spelledWords("\(first) \(head)").joined(separator: " ")
         let isKnown = current.itemsByKey[joined] != nil || synonyms[joined] != nil
+            || sharedHeads.contains(spelledWords(head).joined(separator: " ")) && current.itemNames(for: first).isEmpty
         guard isKnown || describers.contains(first.lowercased()) else { return name }
         return "\(before)\(first) \(rest)"
     }
 
     private static func withoutPreparation(_ words: [String]) -> [String] {
+        let kept = foodWords(words)
+        return kept.isEmpty ? words : kept
+    }
+
+    //* the words left after the preparation, none for a name that is only preparation
+    private static func foodWords(_ words: [String]) -> [String] {
         var text = " \(words.joined(separator: " ")) "
         for phrase in preparationPhrases {
             text = text.replacingOccurrences(of: " \(phrase) ", with: " ")
@@ -472,7 +506,7 @@ struct IngredientCatalogIndex {
         .map(\.element)
         while kept.first == "and" { kept.removeFirst() }
         while kept.last == "and" { kept.removeLast() }
-        return kept.isEmpty ? words : kept
+        return kept
     }
 
     private static let noteOpeners = wordSet("for cut about preferably such plus at with if")
@@ -494,7 +528,14 @@ struct IngredientCatalogIndex {
 
     private static let minimumFuzzyLength = 7
 
-    private static let notePattern = #"[,;:()\[\]]|\s[-–]\s|\s(?:for|plus|or|(?<!\bbone\s)in|with|from|such as|cut into)\s|\s(?:to taste|as needed|divided|optional|at room temperature)(?=\s|$)"#
+    private static let notePattern: String = {
+        let manner = #"(?:\s+(?:thin|thick|small|large|long|wide|even|bite[\s-]sized?))*"#
+        let size = #"[\d½¼¾⅓⅔⅛][\d\s½¼¾⅓⅔⅛./–-]*(?:inch(?:es)?|in|cm|mm)\b-?"#
+        let shape = #"(?:\s+(?:(?:piece|cube|chunk|slice|strip|wedge|round|coin|ribbon|matchstick|stick|floret)s?|half|halves|dice))?"#
+        let cut = #"(?:^|\s)(?:cut\s+in(?:to)?\b"# + manner + #"(?:\s+"# + size + ")?|" + size + ")" + manner + shape + #"(?=[\s,;)]|$)"#
+        let use = #"(?:^|\s)(?:for\s+(?:garnish(?:ing)?|serving|topping|frying|drizzling|brushing|dusting|greasing)|to taste|as needed|divided|optional|at room temperature)(?=\s|$)"#
+        return [cut, use, #"[,;:()\[\]]|\s[-–]\s|\s(?:for|plus|or|(?<!\bbone\s)in|with|from|such as|cut into)\s"#].joined(separator: "|")
+    }()
 
     private static let spellings = [
         "chili": "chile", "chilli": "chile", "chily": "chile", "chilly": "chile",
@@ -571,6 +612,7 @@ struct IngredientCatalogIndex {
 
     private static let synonyms: [String: String] = {
         let names = [
+            "Chicken": ["breast", "thigh", "drumstick", "wing"],
             "Scallion": ["green onion", "spring onion", "salad onion"],
             "Chickpea": ["garbanzo bean", "garbanzo", "chick pea"],
             "Eggplant": ["aubergine"],

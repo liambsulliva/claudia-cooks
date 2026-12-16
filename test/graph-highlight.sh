@@ -28,8 +28,8 @@ func lit(_ hovered: SavedRecipe? = nil, tag: IngredientCategory? = nil, pin: Ing
 func ids(_ names: [String]) -> Set<String> { Set(names.map { IngredientLineParser.normalizedName(for: $0) }) }
 func ids(_ category: IngredientCategory) -> Set<String> { Set(graph.nodes.filter { $0.category == category }.map(\.id)) }
 
-precondition(lit(chicken) == ids(["chicken breast", "jasmine rice", "broccoli", "garlic cloves"]))
-precondition(lit(salmon) == ids(["salmon fillets", "jasmine rice", "lemon", "garlic cloves"]))
+precondition(lit(chicken) == ids(["Chicken", "Rice", "Broccoli", "Garlic"]))
+precondition(lit(salmon) == ids(["Salmon", "Rice", "Lemon", "Garlic"]))
 precondition(lit(fallback) == ids(["Tofu"]))
 precondition(lit(chicken)!.isSubset(of: Set(graph.nodes.map(\.id))))
 
@@ -55,12 +55,12 @@ let focusGraph = MainActor.assumeIsolated {
         recipe(["chicken breast", "garlic cloves"])
     ])
 }
-precondition(focusGraph.node(matching: "Garlic", catalogue: catalogue)?.id == "garlic cloves")
-precondition(focusGraph.node(matching: "Garlic Clove", catalogue: catalogue)?.id == "garlic cloves")
-precondition(focusGraph.node(matching: "Chicken", catalogue: catalogue)?.id == "boneless chicken thighs")
-precondition(focusGraph.node(matching: "Chicken · Breast", catalogue: catalogue)?.id == "boneless chicken thighs")
-precondition(focusGraph.node(matching: "chicken thighs", catalogue: catalogue)?.id == "boneless chicken thighs")
-precondition(focusGraph.node(matching: "chicken breast", catalogue: catalogue)?.id == "chicken breast")
+precondition(focusGraph.node(matching: "Garlic", catalogue: catalogue)?.id == "garlic")
+precondition(focusGraph.node(matching: "Garlic Clove", catalogue: catalogue)?.id == "garlic")
+precondition(focusGraph.node(matching: "Chicken", catalogue: catalogue)?.id == "chicken")
+precondition(focusGraph.node(matching: "Chicken · Breast", catalogue: catalogue)?.id == "chicken")
+precondition(focusGraph.node(matching: "chicken thighs", catalogue: catalogue)?.id == "chicken")
+precondition(focusGraph.node(matching: "chicken breast", catalogue: catalogue)?.id == "chicken")
 precondition(focusGraph.node(matching: "Gochujang", catalogue: catalogue)?.id == "gochujang paste")
 precondition(focusGraph.node(matching: "Rice", catalogue: catalogue) == nil, "rice must not match rice vinegar")
 precondition(focusGraph.node(matching: "Dragon Fruit", catalogue: catalogue) == nil)
