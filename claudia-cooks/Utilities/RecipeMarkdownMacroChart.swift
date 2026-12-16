@@ -24,7 +24,7 @@ enum RecipeMarkdownMacroChart {
         while isBlank(lines[end - 1]) { end -= 1 }
 
         let facts = Facts(items: lines[start..<end].compactMap { item($0) })
-        guard facts.hasNumbers else { return markdown }
+        guard facts.hasNumbers || facts.hasOnlyServings else { return markdown }
 
         let chart = html(facts, nutrition: lines[start..<end].joined(separator: "\n"))
         let isLast = lines[end...].allSatisfy { isBlank($0) }
@@ -71,6 +71,7 @@ enum RecipeMarkdownMacroChart {
         var others: [String] = []
 
         var hasNumbers: Bool { calories != nil || macros.contains { $0.grams != nil } }
+        var hasOnlyServings: Bool { servings != nil && !hasNumbers && others.isEmpty }
 
         init(items: [String]) {
             var protein: Int?, carbs: Int?, fat: Int?
@@ -146,8 +147,12 @@ enum RecipeMarkdownMacroChart {
         let others = facts.others.map { "<div class=\"macro-note\">\(MarkdownToHTML.escapeHTML($0))</div>" }.joined()
         let source = MarkdownToHTML.escapeHTML(nutrition).replacingOccurrences(of: "\n", with: "&#10;")
 
-        return "<figure class=\"macro-chart\" data-nutrition=\"\(source)\" contenteditable=\"false\" aria-label=\"Nutrition\">"
-            + "<div class=\"macro-ring\"><svg viewBox=\"0 0 42 42\" aria-hidden=\"true\">"
+        let figure = "<figure class=\"macro-chart\" data-nutrition=\"\(source)\" contenteditable=\"false\" aria-label=\"Nutrition\">"
+        if facts.hasOnlyServings, let count = facts.servings {
+            return figure + "<div class=\"macro-note\"><span class=\"macro-value\" data-macro=\"servings\">Serves \(count)</span></div></figure>"
+        }
+
+        return figure + "<div class=\"macro-ring\"><svg viewBox=\"0 0 42 42\" aria-hidden=\"true\">"
             + "<circle class=\"macro-track\" cx=\"21\" cy=\"21\" r=\"17\"/>\(slices)</svg>\(calories)</div>"
             + "\(rows)<div class=\"macro-note\">Per serving\(servings)</div>\(others)</figure>"
     }

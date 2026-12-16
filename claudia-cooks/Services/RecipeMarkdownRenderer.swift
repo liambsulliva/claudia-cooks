@@ -124,7 +124,7 @@ enum RecipeMarkdownRenderer {
 
     private static func paragraph(_ text: String) -> String {
         let text = listNumber.replacing(in: escaped(text), with: #"$1\\$2"#)
-        guard RecipeLayers.body(of: text) != nil, let colon = text.firstIndex(where: { ":：".contains($0) }) else { return text }
+        guard RecipeLayers.body(of: text) != nil, let colon = text.firstIndex(where: { ":：".contains($0) }), text[colon] == ":" else { return text }
         return text[..<colon] + #"\"# + text[colon...]
     }
 

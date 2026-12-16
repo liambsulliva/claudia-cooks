@@ -18,6 +18,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let content: String
     }
 
+    //* the chat the edits of one recipe share
     private struct ContinuationState: Sendable {
         var messages: [ChatMessage]
         var recipeHash: String
@@ -289,14 +290,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         onPartialResponse?(recipe)
 
-        //! store raw assistant text byte-for-byte without sanitization for KV reuse
-        continuationState = ContinuationState(
-            messages: requestMessages + [ChatMessage(role: "assistant", content: completion.content)],
-            recipeHash: Self.recipeHash(for: recipe),
-            editTurnCount: 0,
-            tokenCount: completion.metrics.promptTokens + completion.metrics.completionTokens
-        )
-
+        continuationState = nil
         return recipe
     }
 
@@ -329,9 +323,9 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let sanitizedEdit = Self.sanitizeUntrustedInput(editPrompt)
         let currentHash = Self.recipeHash(for: recipe)
 
-        let formattedRecipe = Self.sanitizeUntrustedInput(RecipeEditReply.labelled(recipe))
+        let shownRecipe = Self.sanitizeUntrustedInput(RecipeEditPrompt.shown(recipe))
         // an edit can be a whole recipe when it changes everything, and one typed by hand can be longer than the model writes
-        let maxEditTokens = max(Self.maxRecipeTokens, formattedRecipe.utf8.count / 2)
+        let maxEditTokens = max(Self.maxRecipeTokens, shownRecipe.utf8.count / 2)
 
         let canContinue = continuationState.map { state in
             // the prompt of an edit is a recipe at most, with its instructions
@@ -343,37 +337,15 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         //* read before the request, since the state may belong to another recipe once it returns
         let continuedTurnCount = continuationState?.editTurnCount ?? 0
 
-        let requestMessages: [ChatMessage]
-        if canContinue, let state = continuationState {
-            let userTurn = continuationEditUserPrompt(
-                editPrompt: sanitizedEdit,
-                turnIndex: state.editTurnCount,
-                recipe: formattedRecipe,
-                language: language,
-                measurementSystem: measurementSystem,
-                includeMacros: includeMacros
-            )
-            requestMessages = state.messages + [ChatMessage(role: "user", content: userTurn)]
-        } else {
-            let systemPrompt = freshEditSystemPrompt(
-                language: language,
-                measurementSystem: measurementSystem,
-                includeMacros: includeMacros
-            )
-            let userTurn = """
-            Framework: \(Self.sanitizeUntrustedInput(framework.title))
-
-            Current recipe:
-            \(formattedRecipe)
-
-            Edit request: \(sanitizedEdit)
-            Edit lines only:
-            """
-            requestMessages = [
-                ChatMessage(role: "system", content: systemPrompt),
-                ChatMessage(role: "user", content: userTurn)
-            ]
+        //! store raw assistant text byte-for-byte without sanitization for KV reuse
+        let earlierMessages = (canContinue ? continuationState?.messages : nil) ?? [
+            ChatMessage(role: "system", content: RecipeEditPrompt.rules(language: language, measurementSystem: measurementSystem))
+        ] + RecipeEditPrompt.examples(includeMacros: includeMacros).flatMap {
+            [ChatMessage(role: "user", content: $0.request), ChatMessage(role: "assistant", content: $0.reply)]
         }
+        let requestMessages = earlierMessages + [
+            ChatMessage(role: "user", content: RecipeEditPrompt.request(sanitizedEdit, recipe: shownRecipe))
+        ]
 
         var lastParsedPrefixCount = 0
         var lastEmittedChanges: [RecipeEditAppliedChange] = []
@@ -646,95 +618,6 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             }
         }
         .joined(separator: ", ")
-    }
-
-    //! worked examples, since the model copies the labels of a bare list of commands into its reply
-    private func editLinesGrammar(includeMacros: Bool) -> String {
-        let nutrition = includeMacros ? "\nN: 1 servings, 420 kcal, 29 P, 8 C, 30 F" : ""
-        let swappedNutrition = includeMacros ? "\nset N: 1 servings, 340 kcal, 21 P, 9 C, 25 F" : ""
-        return """
-        Reply with edit lines only, one for each line that changes, and leave out every line that stays the same. A label such as I2 or P3 means that line of the recipe as shown, even after an add or a remove, and it gets one edit line at most. An add goes right after the line it names. When a food goes or is swapped, also change every line that names it, from the title to the tips. Never rewrite amounts for another number of servings or for other units: set servings and set units do that.
-
-        Example recipe:
-        T: Ham and Pea Omelette
-        S: A soft omelette filled with ham and sweet peas.
-        I1: 3 | eggs | beaten
-        I2: 2 oz | ham | diced
-        I3: 1/4 cup | peas
-        I4: 1 tbsp | butter
-        P1: Brown the ham in butter over medium heat.
-        P2: Pour in the eggs and stir until nearly set.
-        P3: Scatter over the ham and peas, then fold and serve.
-        K1: Dice the ham small so the omelette folds.\(nutrition)
-
-        Edit request: mushrooms instead of ham
-        set T: Mushroom and Pea Omelette
-        set S: A soft omelette filled with mushrooms and sweet peas.
-        replace I2: 2 oz | mushrooms | sliced
-        replace P1: Brown the mushrooms in butter over medium heat.
-        replace P3: Scatter over the mushrooms and peas, then fold and serve.
-        replace K1: Slice the mushrooms thin so the omelette folds.\(swappedNutrition)
-
-        Edit request: I'm out of peas
-        set T: Ham Omelette
-        set S: A soft omelette filled with ham.
-        remove I3
-        replace P3: Scatter over the ham, then fold and serve.
-
-        Edit request: put chives in, and tell me to warm the plate first
-        add I3: 1 tbsp | chives | chopped
-        add P0: Warm a plate in a low oven.
-        replace P3: Scatter over the ham, peas and chives, then fold and serve.
-
-        Edit request: there are 3 of us
-        set servings: 3
-
-        Edit request: I only have a metric scale
-        set units: metric
-
-        Edit request: a bit more butter, and how do I store it?
-        replace I4: 1 1/2 tbsp | butter
-        set X: Storage: Best eaten right away.
-        """
-    }
-
-    private func continuationEditUserPrompt(
-        editPrompt: String,
-        turnIndex: Int,
-        recipe: String,
-        language: RecipeGenerationLanguage,
-        measurementSystem: CookingMeasurementSystem?,
-        includeMacros: Bool
-    ) -> String {
-        var sections: [String] = []
-        if turnIndex == 0 {
-            sections.append(editLinesGrammar(includeMacros: includeMacros))
-            if let measurementSystem {
-                sections.append(Self.editUnits(measurementSystem))
-            }
-            sections.append(language.editLineReminder)
-        }
-        //! the labels move when an edit adds or removes a line, so each turn shows the recipe as it is now
-        sections.append("Current recipe:\n\(recipe)\n\nEdit request: \(editPrompt)\nEdit lines only:")
-        return sections.joined(separator: "\n\n")
-    }
-
-    private static func editUnits(_ system: CookingMeasurementSystem) -> String {
-        "Write a new amount in \(system == .metric ? "metric" : "US customary") units."
-    }
-
-    private func freshEditSystemPrompt(
-        language: RecipeGenerationLanguage,
-        measurementSystem: CookingMeasurementSystem?,
-        includeMacros: Bool
-    ) -> String {
-        var lines = [language.promptOpening, "Minimal recipe patch editor."]
-        if let measurementSystem {
-            lines.append(Self.editUnits(measurementSystem))
-        }
-        lines.append(editLinesGrammar(includeMacros: includeMacros))
-        lines.append(language.editLineReminder)
-        return lines.joined(separator: "\n")
     }
 
     // MARK: - HTTP SSE client

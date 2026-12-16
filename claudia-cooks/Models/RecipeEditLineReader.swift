@@ -136,7 +136,9 @@ enum RecipeEditLineReader {
         // with no verb only "P2: …" is an edit, since a sentence can open with a word and a number
         guard verb != nil || hasSeparator && index > 0 else { return [] }
         let payload = separator.replacing(in: rest, with: "").trimmingCharacters(in: .whitespaces)
-        return [call(verb ?? .replace, target, index: index, payload: payload)].compactMap { $0 }
+        var edit = call(verb ?? .replace, target, index: index, payload: payload)
+        edit?.arguments.canAdd = verb == nil
+        return [edit].compactMap { $0 }
     }
 
     // MARK: - Sections

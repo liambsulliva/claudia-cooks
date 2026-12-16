@@ -228,7 +228,7 @@ enum RecipeUnitConverter {
 
     //* one or two numbers, an optional degree mark, then the scale, as in 350°F, 180 degrees C or 350-375 F
     private static let temperaturePattern = try? NSRegularExpression(
-        pattern: #"(?<![\w.,])(?!(?<=\d/)\d{1,2}(?!\d))(\d{1,3})(?:\s*(?:-|–|to)\s*(\d{1,3}))?(\s*(?:°|º|degrees|deg\.?)?\s*)"#
+        pattern: #"(?<![.,])(?<!\#(BareTemperature.letter))(?!(?<=\d/)\d{1,2}(?!\d))(\d{1,3})(?:\s*(?:[-–—~〜～到至]|to)\s*(\d{1,3}))?(\s*(?:°|º|degrees|deg\.?)?\s*)"#
             + #"(Fahrenheit|Celsius|fahrenheit|celsius|F|C|℉|℃)(?![A-Za-z])"#
     )
 

@@ -129,7 +129,7 @@ let hard = [
     "Tips: rest it", "Servings: 4", "Nutrition", "No steps generated yet.", "No ingredients generated yet.", "---", "***", "===", "| a | b |", "|---|---|", "```",
     "heat < 5 min, then > 3", "heat <5 min and >3 more", "<b>bold</b> & <br> <hot>", "a </h1> b", "<h1>Title</h1>", "<p class=\"framework-label\">BOWLS</p>",
     "<figure data-recipe=\"x\">", "<!-- note -->", "&amp; &lt;b&gt; &#39; &quot; &nbsp; &frac12;", "Mac & Cheese", "A&W; R&D", "\"quoted\" 'single' “curly”", "100% $1 \\0 ^", "framework-label", "BOWLS", "SALAD", "Layers",
-    "Layers: one > two", "T: marker", "N: 4", "a  double  space", "tab\tinside", "line one\nline two", "line one\n\n- line two\r\n3. line three", "sep\u{2028}arated\u{85}here",
+    "Layers: one > two", "Layers：Rice", "Layers： one > two: three", "T: marker", "N: 4", "a  double  space", "tab\tinside", "line one\nline two", "line one\n\n- line two\r\n3. line three", "sep\u{2028}arated\u{85}here",
     "鶏肉と野菜の炒め物。強火で３分、塩少々。", "닭고기를 5분간 굽는다.", "将鸡肉煎至金黄，约5分钟。", "Für 4 Personen: Öl erhitzen, dann ¼ l Brühe.", "Faire revenir l’oignon « doucement » 5 min.",
     "¡Listo! Añade ½ taza de piña.", "اخلط الدقيق مع الماء", "ערבבו את הקמח", "मसाला डालें", "Trộn đều nước mắm", "👩‍🍳 cook 🍋‍🟩 it 🇯🇵", "e\u{301}clair, jalapen\u{303}o", "½ ⅓ 1½ 2⁄3 −5 °C ×2", "zero\u{200D}width",
     String(repeating: "Stir slowly, scrape the pan & keep the heat low (not *too* low). ", count: 60) + "Done."
@@ -447,6 +447,15 @@ Check.equal(after("", wordy.replacingOccurrences(of: "1. Salt", with: "Salt").re
             ["Salt the chops.", "Add ingredients 2 to 3 and fry."], "a step that opens like an edit, with no number")
 
 // a rewrite turns any set of sections into its own, and leaves the others alone when it stops early
+// a reply can write the Layers line with a full-width colon, where a summary on the paper stays text
+Check.that(!RecipeMarkdownRenderer.render(recipe: { var recipe = base; recipe.summary = "Layers：Rice"; return recipe }(), framework: .bowls).contains("\\："), "an escaped full-width colon")
+for line in ["X: Layers：Egg > Milk", "X：Layers：Egg > Milk", "\nLayers：Egg > Milk", "\nLayers: Egg > Milk"] {
+    let reply = RecipeResponseParser.recipe(from: "T: Toast\nS: Quick.\nI:\n1. 2 | eggs\n2. 1 cup | milk\nP:\n1. Whisk.\n2. Fry.\n" + line)
+    Check.equal(reply?.layersLine, "Egg > Milk", "a reply with \(line)")
+    Check.equal(reply?.summary, "Quick.", "the summary beside \(line)")
+    Check.equal(RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: "set " + line.trimmingCharacters(in: .newlines), to: base), to: base).recipe.layersLine, "Egg > Milk", "an edit with \(line)")
+}
+
 let kept = ["Storage: Chill overnight", "Serving ideas: Rice", "Olive Style: Add olives", "Seed Style: Add seeds", "Storage: Freeze", "Layers: Pork > Butter > Salt",
             "Layers: Pork > Salt", "Equipment: A pan", "保存: 冷蔵庫で2日", "Keep it <warm> at 5:30"]
 func sorted(_ recipe: GeneratedRecipe) -> [String] { recipe.extras.sorted() }

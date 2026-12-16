@@ -10,6 +10,9 @@ enum BareTemperature {
     //* no oven goes past this in Celsius, so a higher number is Fahrenheit
     static let highestCelsius = 260
 
+    //* a letter that can't stand right beside a temperature, since Chinese, Japanese and Korean leave no space there
+    static let letter = #"[[\p{L}\p{N}_]--[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]]"#
+
     struct Found {
         var range: NSRange
         var numbers: [NSRange]
@@ -61,8 +64,8 @@ enum BareTemperature {
     )
     private static let sentenceEnd = ModelPattern(#"[!?;\n\x{FFFC}]|\.(?=\s+\p{Lu})"#, options: [])
     private static let marked = ModelPattern(
-        #"(?<![\w#.])\d{1,3}(?:\s*(?:°|º|˚|&deg;|degrees?\b|deg\b)\s*([CF])(?:elsius|ahrenheit)?\b|\s*([℃℉])|\s*(Celsius|Fahrenheit)\b)"#
-            + #"|(?<![\w#.])\d{3}\s?((?-i:[CF]))\b"#
+        #"(?<![#.])(?<!\#(letter))\d{1,3}(?:\s*(?:°|º|˚|&deg;|degrees?\b|deg\b)\s*([CF])(?:elsius|ahrenheit)?(?!\#(letter))|\s*([℃℉])|\s*(Celsius|Fahrenheit)(?!\#(letter)))"#
+            + #"|(?<![#.])(?<!\#(letter))\d{3}\s?((?-i:[CF]))(?!\#(letter))"#
     )
     private static let oven = ModelPattern(
         #"\b(?:bak(?:e|ed|ing)(?!\s+(?:powder|soda))|roast(?:ed|ing)?|(?:pre)?heat(?:ed|ing)?|oven|broil\w*|air[-\s]?fr\w+|(?:deep[-\s])?fry\w*|"#
