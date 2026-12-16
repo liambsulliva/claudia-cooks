@@ -64,7 +64,7 @@ struct RecipeLineReader {
     private static let chatter = ModelPattern(
         #"^(?:sure\b|certainly\b|of course\b|absolutely\b|great[,!]|okay\b|ok[,!.]|got it\b|here(?:'|’)?s\b|here (?:is|are)\b|below is\b|enjoy\b|bon app|let me know\b|i hope\b|i(?:'|’)ve\b|hope (?:you|this)\b|would you like\b|feel free\b|happy cooking|if you(?:'|’)d like|¡?buen provecho|¡?claro\b|aqu[ií] (?:est[áa]|tienes)|voici\b|bonne d[ée]gustation|guten appetit|hier ist\b|buon appetito|ecco\b|bom apetite|aqui est[áa]|eet smakelijk|召し上がれ|どうぞ|맛있게|请享用|祝您|以下是)"#
     )
-    private static let extraLabel = ModelPattern(#"^(\p{Lu}[\p{L}'’ -]{2,28})[:：]\s+(\S.*)$"#, options: [])
+    private static let extraLabel = ModelPattern(#"^(\p{Lu}[\p{L}'’ -]{2,28})(?::\s+|：\s*)(\S.*)$"#, options: [])
     private static let extraNames = ModelPattern(
         #"^(?:storage|storing|leftovers|equipment|tools|variations?|substitutions?|swaps|serving suggestions?|to serve|make[- ]ahead|pairings?|wine|allergens|garnish(?:es)?|reheating|freezing|layers)\b"#
     )

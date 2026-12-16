@@ -181,8 +181,8 @@ enum RecipeMarkdownRecipeParser {
 
             guard let section else {
                 let whole = cleanText(line)
-                // a summary that only starts like the Layers line has its colon escaped
-                if !line.contains(#"\:"#), let body = RecipeLayers.body(of: whole), !body.isEmpty {
+                // the app writes its Layers line with a plain colon, and escapes the colon of a summary that starts like it
+                if !line.contains(#"\:"#), whole.first(where: { ":：".contains($0) }) == ":", let body = RecipeLayers.body(of: whole), !body.isEmpty {
                     addExtra(RecipeLayers.line(body: body))
                 } else if !whole.isEmpty {
                     summary.append(whole)
