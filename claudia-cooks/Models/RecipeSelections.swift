@@ -230,16 +230,18 @@ struct RecipeSelections: Equatable {
         storeOptions(options, for: category)
     }
 
+    //* a typed name as its chip stores it, without commas and cut to length
+    static func customItemName(_ raw: String) -> String {
+        String(raw.replacingOccurrences(of: ",", with: " ").trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxCustomItemLength))
+    }
+
     @discardableResult
     mutating func addCustomItem(_ raw: String, in category: IngredientCategory, keeping kept: [String] = []) -> Bool {
-        let cleaned = raw
-            .replacingOccurrences(of: ",", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleaned.isEmpty else {
+        let capped = Self.customItemName(raw)
+        guard !capped.isEmpty else {
             return false
         }
 
-        let capped = String(cleaned.prefix(Self.maxCustomItemLength))
         guard !hasCustomItem(capped, in: category) else {
             return false
         }

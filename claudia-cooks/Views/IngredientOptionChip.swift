@@ -344,7 +344,7 @@ struct IngredientOptionChip: View {
     }
 }
 
-//* the small checkmark or X at the end of a custom ingredient's chip
+//* the small X at the end of a custom ingredient's chip
 struct ChipIconButton: View {
     static let size: CGFloat = 16
 

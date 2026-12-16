@@ -158,7 +158,12 @@ app.setActivationPolicy(.accessory)
 let chips = RecipeBuilderViewModel(framework: .bowls, generationService: RecipeGenerationService())
 let hosting = NSHostingView(rootView: Section(model: chips))
 hosting.appearance = NSAppearance(named: .aqua)
-let window = NSWindow(
+//* a borderless window takes no typing by itself
+final class TestWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+    override var isKeyWindow: Bool { true }
+}
+let window = TestWindow(
     contentRect: CGRect(x: -3000, y: 0, width: 420, height: 420), styleMask: [.borderless], backing: .buffered, defer: false
 )
 window.contentView = hosting
@@ -199,11 +204,29 @@ func snapshot(_ name: String) async {
 
 await until("the chips appear") { button("Chicken") != nil }
 precondition(chips.addCustomIngredient("Goat", in: .protein))
-await until("a new custom chip offers both buttons") { button("Keep Goat") != nil && button("Remove Goat") != nil }
-precondition(button("Keep Goat")!.help?.isEmpty == false && button("Remove Goat")!.help?.isEmpty == false)
+// a custom item saved with a recipe has an X and no checkmark
+await until("a saved custom chip has only its X") { button("Remove Goat") != nil && button("Keep Goat") == nil }
+precondition(button("Remove Goat")!.help?.isEmpty == false)
 await snapshot("1-custom")
-button("Keep Goat")!.press()
-await until("the kept chip has only its X") {
+button("Remove Goat")!.press()
+await until("the X takes it out") { button("Remove Goat") == nil && chips.selections.isEmpty }
+
+// a name typed in the Custom field starts as a kept chip
+func type(_ name: String) async {
+    await until("the Custom button") { button("Custom") != nil }
+    button("Custom")!.press()
+    func fields(_ view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) }
+    await until("the Custom field opens") { !fields(hosting).filter(\.isEditable).isEmpty }
+    let field = fields(hosting).first(where: \.isEditable)!
+    window.makeFirstResponder(field)
+    await until("the Custom field takes focus") { field.currentEditor() != nil }
+    let editor = field.currentEditor() as! NSTextView
+    editor.insertText(name, replacementRange: NSRange(location: 0, length: 0))
+    editor.insertNewline(nil)
+    await until("the Custom field closes") { fields(hosting).filter(\.isEditable).isEmpty }
+}
+await type("Goat")
+await until("the typed chip has only its X") {
     button("Keep Goat") == nil && button("Remove Goat") == nil && button("Remove Goat for good") != nil && button("Goat") != nil
 }
 precondition(catalog.keptItems(for: .protein) == ["Goat"] && chips.selections.hasCustomItem("Goat", in: .protein))
@@ -225,6 +248,14 @@ await snapshot("4-kept-at-the-limit")
 button("Remove Goat for good")!.press()
 await until("the chip goes") { button("Goat") == nil }
 precondition(relaunched().keptItems(for: .protein).isEmpty && chips.selections.selectionCount(for: .protein) == 2)
+
+// a long name with a comma is cut the same way in the list and on the chip
+chips.loadRecipeState(selections: RecipeSelections(), hadPersistedGeneratedRecipe: false)
+await type("Smoked rabbit, slow braised overnight with prunes")
+let long = chips.selections.customItems(for: .protein)
+precondition(long.count == 1 && catalog.keptItems(for: .protein).count == 1)
+precondition(RecipeSelections.customItemKey(long[0]) == RecipeSelections.customItemKey(catalog.keptItems(for: .protein)[0]), "\(long)")
+catalog.removeKept(long[0], in: .protein)
 
 // a built-in name typed as a custom item has no checkmark
 chips.loadRecipeState(selections: RecipeSelections(), hadPersistedGeneratedRecipe: false)

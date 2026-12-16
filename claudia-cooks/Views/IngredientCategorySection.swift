@@ -215,6 +215,8 @@ struct IngredientCategorySection: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
         return HStack(spacing: 4) {
+            IngredientIconView(ingredient: item)
+
             Text(item)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
@@ -224,29 +226,15 @@ struct IngredientCategorySection: View {
 
             Spacer(minLength: 2)
 
-            HStack(spacing: 2) {
-                if ingredientCatalog.canKeep(item, in: category) {
-                    ChipIconButton(
-                        systemImage: "checkmark",
-                        label: "Keep \(item)",
-                        helpText: "Keep \(item) in \(category.title) for every recipe."
-                    ) {
-                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                            ingredientCatalog.keep(item, in: category)
-                        }
-                    }
-                }
-
-                ChipIconButton(
-                    systemImage: "xmark",
-                    label: "Remove \(item)",
-                    helpText: "Remove \(item) from this recipe."
-                ) {
-                    onRemoveCustomItem(item)
-                }
+            ChipIconButton(
+                systemImage: "xmark",
+                label: "Remove \(item)",
+                helpText: "Remove \(item) from this recipe."
+            ) {
+                onRemoveCustomItem(item)
             }
         }
-        .padding(.leading, 9)
+        .padding(.leading, 8)
         .padding(.trailing, 5)
         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
         .background(category.accentColor.opacity(0.18), in: shape)
@@ -307,8 +295,8 @@ struct IngredientCategorySection: View {
 
     private func commitOrDismissCustomInput() {
         let trimmed = customDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            _ = onAddCustomItem(trimmed)
+        if !trimmed.isEmpty, onAddCustomItem(trimmed) {
+            ingredientCatalog.keep(RecipeSelections.customItemName(trimmed), in: category)
         }
         cancelCustomInput()
     }
