@@ -145,6 +145,8 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private var generationRequestID = 0
     @ObservationIgnored private var lastStreamRenderInstant: ContinuousClock.Instant?
     @ObservationIgnored private var lastGeneratedSelections: RecipeSelections?
+    //* the chips and the recipe from before the open edit prompts, which the chips shown now are worked out from
+    @ObservationIgnored private var editChips: EditChips?
     //* the last settled recipe, held from the moment a generation starts replacing it
     @ObservationIgnored private var generationRestorePoint: RecipeEditUndoSnapshot?
     //* the pre-edit pending diff, restored if a streaming edit is cancelled or fails
@@ -418,6 +420,7 @@ final class RecipeBuilderViewModel {
         if let stoppedEditPrompt {
             returnEditPromptToDraft(stoppedEditPrompt)
         }
+        followEditWithChips()
         return stoppedEditPrompt
     }
 
@@ -449,6 +452,7 @@ final class RecipeBuilderViewModel {
         errorMessage = nil
         editQueue.removeAll()
         activeEditPrompt = nil
+        editChips = nil
         dropRecipeHistory()
 
         promptError = nil
@@ -550,7 +554,7 @@ final class RecipeBuilderViewModel {
             return
         }
 
-        let snapshot = captureRecipeEditSnapshot()
+        let snapshot = captureReviewSnapshot()
         guard review.accept(changeID) else {
             return
         }
@@ -562,6 +566,7 @@ final class RecipeBuilderViewModel {
         }
         commitRecipeEdit(recipe)
         pendingRecipeEdit = review.hasChanges ? review : nil
+        followEditWithChips()
     }
 
     func denyPendingRecipeEditChange(_ changeID: UUID) {
@@ -569,13 +574,14 @@ final class RecipeBuilderViewModel {
             return
         }
 
-        let snapshot = captureRecipeEditSnapshot()
+        let snapshot = captureReviewSnapshot()
         guard review.reject(changeID) else {
             return
         }
 
         registerRecipeEditUndo(restoring: snapshot)
         pendingRecipeEdit = review.hasChanges ? review : nil
+        followEditWithChips()
     }
 
     func acceptAllPendingRecipeEditChanges() {
@@ -583,9 +589,10 @@ final class RecipeBuilderViewModel {
             return
         }
 
-        registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
+        registerRecipeEditUndo(restoring: captureReviewSnapshot())
         commitRecipeEdit(reviewedRecipe(review.proposedRecipe, in: review))
         pendingRecipeEdit = nil
+        followEditWithChips()
     }
 
     func rejectAllPendingRecipeEditChanges() {
@@ -593,8 +600,9 @@ final class RecipeBuilderViewModel {
             return
         }
 
-        registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
+        registerRecipeEditUndo(restoring: captureReviewSnapshot())
         pendingRecipeEdit = nil
+        followEditWithChips()
     }
 
     //* converts the paper, or puts back the text from before the last switch while its result is still shown
@@ -725,6 +733,14 @@ final class RecipeBuilderViewModel {
         var currentRecipe: GeneratedRecipe?
         var adjustment: RecipeAdjustment?
         var hasTypedNutrition = false
+        //* set for a review step, which moves the chips along with the recipe
+        var chips: ReviewChips?
+    }
+
+    private struct ReviewChips {
+        var selections: RecipeSelections
+        var generated: RecipeSelections?
+        var editChips: EditChips?
     }
 
     //* the text a unit switch or servings change left on the paper, with the recipe from before any of them
@@ -753,7 +769,18 @@ final class RecipeBuilderViewModel {
         )
     }
 
+    private func captureReviewSnapshot() -> RecipeEditUndoSnapshot {
+        var snapshot = captureRecipeEditSnapshot()
+        snapshot.chips = ReviewChips(selections: selections, generated: lastGeneratedSelections, editChips: editChips)
+        return snapshot
+    }
+
     private func restoreRecipeEditSnapshot(_ snapshot: RecipeEditUndoSnapshot) {
+        if let chips = snapshot.chips {
+            show(chips.selections)
+            lastGeneratedSelections = chips.generated
+            editChips = chips.editChips
+        }
         pendingRecipeEdit = snapshot.pendingRecipeEdit
         recipeMarkdown = snapshot.recipeMarkdown
         currentRecipe = snapshot.currentRecipe
@@ -766,8 +793,14 @@ final class RecipeBuilderViewModel {
 
     private func registerRecipeEditUndo(restoring snapshot: RecipeEditUndoSnapshot, named name: String = "Review Recipe Change") {
         recipeEditUndoManager.registerUndo(withTarget: self) { viewModel in
-            let currentSnapshot = viewModel.captureRecipeEditSnapshot()
+            let currentSnapshot = snapshot.chips == nil
+                ? viewModel.captureRecipeEditSnapshot()
+                : viewModel.captureReviewSnapshot()
+            let savedSelections = viewModel.acceptedSelections
             viewModel.restoreRecipeEditSnapshot(snapshot)
+            if viewModel.acceptedSelections != savedSelections {
+                viewModel.onSelectionsChanged?(viewModel.acceptedSelections)
+            }
             // an accepted change is already in the saved file, so the restored recipe replaces it there
             if snapshot.recipeMarkdown != currentSnapshot.recipeMarkdown {
                 if let recipe = snapshot.currentRecipe {
@@ -781,8 +814,74 @@ final class RecipeBuilderViewModel {
         recipeEditUndoManager.setActionName(name)
     }
 
+    // MARK: - Chips that follow an edit
+
+    private struct EditChips {
+        var selections: RecipeSelections
+        var generated: RecipeSelections?
+        let ingredients: [GeneratedIngredient]
+        let language: RecipeGenerationLanguage?
+    }
+
+    //* the chips without any change still in review, which is what gets saved
+    var acceptedSelections: RecipeSelections {
+        guard let editChips, let currentRecipe else { return selections }
+        return follow(editChips.selections, in: editChips, to: currentRecipe)
+    }
+
+    private func follow(_ start: RecipeSelections, in edit: EditChips, to recipe: GeneratedRecipe) -> RecipeSelections {
+        // a translated recipe names the same foods in other words
+        guard recipe.ingredientEntries != edit.ingredients, recipe.writtenLanguage() == edit.language else { return start }
+        return IngredientChipChange.apply(
+            to: start, from: edit.ingredients, to: recipe.ingredientEntries, categories: framework.applicableCategories
+        )
+    }
+
+    private func holdEditChips(for recipe: GeneratedRecipe) {
+        editChips = EditChips(
+            selections: selections,
+            generated: lastGeneratedSelections,
+            ingredients: recipe.ingredientEntries,
+            language: recipe.writtenLanguage()
+        )
+    }
+
+    //* whether the running prompt asks for another language, which streams in with the ingredients before the steps
+    private var isTranslating: Bool {
+        guard let language = editChips?.language, let activeEditPrompt else { return false }
+        return language.requested(in: activeEditPrompt).map { $0 != language } ?? false
+    }
+
+    //* adds and drops chips as the recipe on the paper gains and loses their foods, and lets go once the review is over
+    private func followEditWithChips() {
+        guard let edit = editChips, let recipe = pendingRecipeEdit?.proposedRecipe ?? currentRecipe else { return }
+        show(follow(edit.selections, in: edit, to: recipe))
+        // the recipe already has these changes, so they don't ask for Regenerate
+        if let generated = edit.generated {
+            lastGeneratedSelections = follow(generated, in: edit, to: recipe)
+        } else if lastGeneratedSelections != nil {
+            lastGeneratedSelections = selections
+        }
+
+        guard !isEditSessionActive else { return }
+        editChips = nil
+        if selections.ingredientMakeup != edit.selections.ingredientMakeup {
+            onSelectionsChanged?(selections)
+        }
+    }
+
+    private func show(_ chips: RecipeSelections) {
+        guard chips.ingredientMakeup != selections.ingredientMakeup else { return }
+        selections.selectedOptions = chips.selectedOptions
+        selections.otherText = chips.otherText
+    }
+
     private func persistSelectionsAndRefreshPreview() {
-        onSelectionsChanged?(selections)
+        // a chip clicked during a review is kept, whatever happens to the changes
+        if editChips != nil, let recipe = pendingRecipeEdit?.proposedRecipe ?? currentRecipe {
+            holdEditChips(for: recipe)
+        }
+        onSelectionsChanged?(acceptedSelections)
 
         // ingredient changes wait for Regenerate while edit prompts run or their changes are in review
         guard !isEditSessionActive else {
@@ -815,6 +914,7 @@ final class RecipeBuilderViewModel {
         editRestorePendingDiff = nil
         hasEditRestorePendingDiff = false
         lastGeneratedSelections = nil
+        editChips = nil
         currentRecipe = nil
         pendingRecipeEdit = nil
         setRecipeMarkdown("")
@@ -877,6 +977,7 @@ final class RecipeBuilderViewModel {
         makeupDebounceTask?.cancel()
         debounceTask?.cancel()
         activeEditPrompt = nil
+        editChips = nil
         generationRequestID += 1
         let requestID = generationRequestID
         let framework = framework
@@ -912,6 +1013,7 @@ final class RecipeBuilderViewModel {
         debounceTask?.cancel()
         generationRestorePoint = nil
         dropRecipeHistory()
+        if editChips == nil, let currentRecipe { holdEditChips(for: currentRecipe) }
         activeEditPrompt = editPrompt
         isGenerating = true
         hasFirstText = false
@@ -1030,6 +1132,7 @@ final class RecipeBuilderViewModel {
             syncPreviewMessage()
             returnEditPromptToDraft(editPrompt)
             runNextQueuedEdit()
+            followEditWithChips()
             return
         }
 
@@ -1078,6 +1181,7 @@ final class RecipeBuilderViewModel {
                 pendingRecipeEdit = review.hasChanges ? review : nil
             }
             runNextQueuedEdit()
+            followEditWithChips()
         } catch {
             guard requestID == generationRequestID else {
                 return
@@ -1097,6 +1201,7 @@ final class RecipeBuilderViewModel {
             errorMessage = Self.userFacingGenerationError(error)
             returnEditPromptToDraft(editPrompt)
             runNextQueuedEdit()
+            followEditWithChips()
         }
     }
 
@@ -1299,7 +1404,9 @@ final class RecipeBuilderViewModel {
         var streamingReview = baseReview
         streamingReview.merge(partialPatch.changes)
         if streamingReview.hasChanges {
+            let shown = (pendingRecipeEdit ?? baseReview).proposedRecipe.ingredientEntries
             pendingRecipeEdit = streamingReview
+            if streamingReview.proposedRecipe.ingredientEntries != shown, !isTranslating { followEditWithChips() }
         }
     }
 

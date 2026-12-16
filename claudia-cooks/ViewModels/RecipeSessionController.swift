@@ -94,8 +94,8 @@ final class RecipeSessionController {
     private func closeActiveRecipe() {
         libraryStore.flushPendingMarkdownSave()
         if let saved = libraryStore.recipe(for: activeRecipeID),
-           RecipeSelections(stored: saved.selections) != activeBuilder.selections {
-            libraryStore.updateSelections(activeBuilder.selections, for: activeRecipeID)
+           RecipeSelections(stored: saved.selections) != activeBuilder.acceptedSelections {
+            libraryStore.updateSelections(activeBuilder.acceptedSelections, for: activeRecipeID)
         }
         activeBuilder.didClose()
     }
@@ -167,7 +167,7 @@ final class RecipeSessionController {
                 title: recipe.title,
                 framework: builder.framework,
                 recipeMarkdown: markdown,
-                selections: builder.selections,
+                selections: builder.acceptedSelections,
                 ingredientEntries: GeneratedIngredient.sanitized(recipe.ingredientEntries)
             )
         }
