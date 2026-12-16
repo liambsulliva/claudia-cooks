@@ -15,7 +15,7 @@ import WebKit
 
 _ = NSApplication.shared
 let foods = ["rice", "salmon", "onion", "carrots", "tomatoes", "lime", "house blend"]
-let images = Set(foods.map(IngredientIcon.name)).map { asset in
+let images = Set((foods + ["avocado"]).map(IngredientIcon.name)).map { asset in
     let file = "Assets.xcassets/FoodIcons/\(asset).imageset/\(asset).svg"
     let image = NSImage(contentsOfFile: file)!
     precondition(image.setName(asset))
