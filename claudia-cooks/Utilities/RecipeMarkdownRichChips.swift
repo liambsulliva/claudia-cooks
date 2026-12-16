@@ -395,6 +395,9 @@ enum RecipeMarkdownRichChips {
             line-height: 1.28;
             vertical-align: baseline;
         }
+        :is(b, strong, [style*="font-weight"]) .rich-chip { font-weight: inherit; }
+        /* an inline block doesn't take the line through the text around it */
+        :is(s, strike) .rich-chip { text-decoration: line-through; }
         .rich-chip:hover { background: color-mix(in srgb, var(--chip-color) 16%, transparent); }
         .rich-chip::before {
             content: "";

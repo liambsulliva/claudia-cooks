@@ -10,8 +10,17 @@ enum MarkdownToHTML {
         var html = ""
         var inList = false
         var listTag = "ul"
+        // lines with no blank line between them are one paragraph
+        var paragraph: [String] = []
+
+        func closeParagraph() {
+            guard !paragraph.isEmpty else { return }
+            html += "<p>\(paragraph.joined(separator: "<br>"))</p>\n"
+            paragraph = []
+        }
 
         func closeList() {
+            closeParagraph()
             guard inList else {
                 return
             }
@@ -53,16 +62,16 @@ enum MarkdownToHTML {
             if let item = numberedItem(from: trimmed) {
                 if !inList || listTag != "ol" {
                     closeList()
-                    html += "<ol>\n"
+                    html += item.number == 1 ? "<ol>\n" : "<ol start=\"\(item.number)\">\n"
                     inList = true
                     listTag = "ol"
                 }
-                html += "<li>\(inlineHTML(item))</li>\n"
+                html += "<li>\(inlineHTML(item.text))</li>\n"
                 continue
             }
 
-            closeList()
-            html += "<p>\(inlineHTML(trimmed))</p>\n"
+            if inList { closeList() }
+            paragraph.append(inlineHTML(trimmed))
         }
 
         closeList()
@@ -176,13 +185,13 @@ enum MarkdownToHTML {
         return nil
     }
 
-    private static func numberedItem(from line: String) -> String? {
+    private static func numberedItem(from line: String) -> (number: Int, text: String)? {
         guard let dotIndex = line.firstIndex(of: ".") else {
             return nil
         }
 
         let prefix = line[..<dotIndex]
-        guard !prefix.isEmpty, prefix.allSatisfy(\.isNumber) else {
+        guard prefix.allSatisfy({ $0.isASCII }), prefix.count < 10, let number = Int(prefix), String(number) == prefix else {
             return nil
         }
 
@@ -191,7 +200,7 @@ enum MarkdownToHTML {
             return nil
         }
 
-        return String(line[line.index(after: remainderStart)...])
+        return (number, String(line[line.index(after: remainderStart)...]))
     }
 
     static func escapeHTML(_ text: String) -> String {

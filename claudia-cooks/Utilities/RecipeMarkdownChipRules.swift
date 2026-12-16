@@ -22,7 +22,11 @@ enum RecipeMarkdownChipRules {
             before = full.substring(with: NSRange(location: start, length: range.location - start))
             after = full.substring(with: NSRange(location: end, length: min(160, full.length - end)))
             if let stop = sentenceEnd.ranges(in: before).last { before = String(before[stop.upperBound...]) }
-            if let stop = sentenceEnd.ranges(in: after).first { after = String(after[..<stop.upperBound]) }
+            if let stop = sentenceEnd.ranges(in: after).first {
+                // a line break ends the text, where a mark is still part of it
+                let isBreak = "\n\u{FFFC}".contains(after[stop.lowerBound])
+                after = String(after[..<(isBreak ? stop.lowerBound : stop.upperBound)])
+            }
         }
     }
 
