@@ -89,6 +89,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             throw MLXClientError.modelNotFound(activeModel)
         }
 
+        // read once, so a click on the dock while this recipe is written is for the next one
+        let includeMacros = MacroCalculationsPreferenceStore.isEnabled
         let container = try await modelCache.container(
             modelName: modelName,
             configuration: configuration,
@@ -195,7 +197,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         recipe.tips = instructionsRecipe.tips
         onPartialResponse?(recipe)
 
-        if MacroCalculationsPreferenceStore.isEnabled {
+        if includeMacros {
             if let calculated = RecipeMacroCalculator.calculate(for: recipe, servings: servings) {
                 recipe.macros = calculated
                 onPartialResponse?(recipe)
@@ -229,7 +231,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             }
         }
         recipe.macros = RecipeMacroCalculator.finalMacros(
-            for: recipe, includeMacros: MacroCalculationsPreferenceStore.isEnabled, servings: recipe.macros?.servings ?? servings
+            for: recipe, includeMacros: includeMacros, servings: recipe.macros?.servings ?? servings
         )
 
         try Task.checkCancellation()
