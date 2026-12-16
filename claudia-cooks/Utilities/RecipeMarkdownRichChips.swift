@@ -106,7 +106,26 @@ enum RecipeMarkdownRichChips {
             case .reject: break
             }
         }
-        return found
+        return withLanguageChips(found, in: text)
+    }
+
+    //* adds the chips in other languages, where 1 ora e 30 min takes the place of the 30 min inside it
+    private static func withLanguageChips(_ english: [(kind: Kind, range: NSRange)], in text: String) -> [(kind: Kind, range: NSRange)] {
+        var found = english
+        for match in RecipeMarkdownLanguageChips.matches(in: text) {
+            let inside = found.filter { NSIntersectionRange($0.range, match.range).length > 0 }
+            guard inside.allSatisfy({ NSUnionRange($0.range, match.range) == match.range && $0.range != match.range }) else { continue }
+            let candidate = RecipeMarkdownChipRules.Candidate(text: text as NSString, range: match.range)
+            let (kind, verdict): (Kind, RecipeMarkdownChipRules.Verdict) = switch match.kind {
+            case .time: (.time, RecipeMarkdownChipRules.time(candidate))
+            case .temp: (.temp, .keep)
+            case .measure: (.measure, RecipeMarkdownChipRules.measure(candidate))
+            }
+            guard verdict == .keep else { continue }
+            found.removeAll { chip in inside.contains { $0.range == chip.range } }
+            found.append((kind, match.range))
+        }
+        return found.sorted { $0.range.location < $1.range.location }
     }
 
     // MARK: - Markup

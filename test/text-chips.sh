@@ -45,7 +45,7 @@ text("Proof at 75 F until doubled", "Proof at temp[75 F] until doubled")
 text("Keep the fridge under 40 F", "Keep the fridge under temp[40 F]")
 text("Cook to 165 F", "Cook to temp[165 F]")
 text("Bake at 350 F / 180 C / 160 C fan", "Bake at temp[350 F] / temp[180 C] / temp[160 C] fan")
-plain(["32 P / 45 C / 22 F", "32P/45C/22F", "30 P, 9 C, 12 F", "30 P | 120 C | 110 F", "22 F of fat", "40 C water", "5 F"])
+plain(["32 P / 45 C / 22 F", "32P/45C/22F", "30 P, 9 C, 12 F", "30 P | 120 C | 110 F", "30P/55C/22F", "22 F of fat", "40 C water", "5 F"])
 text("30g P 9g C 12g F", "measure[30g] P measure[9g] C measure[12g] F")
 
 // MARK: - Numbers that are names
@@ -137,6 +137,40 @@ text("180-200°C로 굽기", "temp[180-200°C]로 굽기")
 plain([
     "200gx", "74°Cx", "2 cupsboard", "10 minx", "200gé", "74°Cя", "200gｘ", "200g_1", "200g5", "x200g", "é200g", "350가 되면", "Bake at 350가"
 ])
+
+// MARK: - Other languages
+
+for (line, marked) in [
+    ("Cocina 10 minutos y sirve", "Cocina time[10 minutos] y sirve"), ("Hornea de 10 a 15 minutos a 180 grados", "Hornea de time[10 a 15 minutos] a temp[180 grados]"),
+    ("Reposa media hora", "Reposa time[media hora]"), ("Hornea 1 hora y media.", "Hornea time[1 hora y media]."), ("Añade 2 cucharadas de aceite", "Añade measure[2 cucharadas] de aceite"),
+    ("2 dientes de ajo", "measure[2 dientes] de ajo"), ("15 Minuten bei 180 Grad backen", "time[15 Minuten] bei temp[180 Grad] backen"),
+    ("Eine halbe Stunde ruhen lassen", "time[Eine halbe Stunde] ruhen lassen"), ("2 EL Öl erhitzen", "measure[2 EL] Öl erhitzen"), ("1 Std. 30 Min. garen", "time[1 Std. 30 Min]. garen"),
+    ("Cuire 1 heure 30 à feu doux", "Cuire time[1 heure 30] à feu doux"), ("Cuire 1 heure, 30 g de beurre", "Cuire time[1 heure], measure[30 g] de beurre"),
+    ("Cuire 10 à 15 minutes à 180 °C", "Cuire time[10 à 15 minutes] à temp[180 °C]"), ("Une heure et demie plus tard", "time[Une heure et demie] plus tard"),
+    ("Ajouter 1,5 l d’eau", "Ajouter measure[1,5 l] d’eau"), ("Ajouter 2 c. à soupe d'huile", "Ajouter measure[2 c. à soupe] d'huile"), ("Cuoci mezz’ora a 180 gradi", "Cuoci time[mezz’ora] a temp[180 gradi]"),
+    ("Cuoci 1 ora e 30 minuti e mescola", "Cuoci time[1 ora e 30 minuti] e mescola"), ("Cuoci 1 ora e 30 min", "Cuoci time[1 ora e 30 min]"), ("Asse por 1 hora e meia", "Asse por time[1 hora e meia]"),
+    ("Laat een half uur rusten", "Laat time[een half uur] rusten"), ("Bak 20 tot 25 minuten op 180 graden", "Bak time[20 tot 25 minuten] op temp[180 graden]"),
+    ("닭고기를 10분간 굽는다", "닭고기를 time[10분간] 굽는다"), ("1시간 30분 동안 끓인다", "time[1시간 30분] 동안 끓인다"), ("오븐을 180도로 예열한다", "오븐을 temp[180도]로 예열한다"), ("간장 2큰술을 넣는다", "간장 measure[2큰술]을 넣는다"),
+    ("3〜5分、焼く", "time[3〜5分]、焼く"), ("160°Cで45分間煮込む", "temp[160°C]でtime[45分間]煮込む"), ("2日以内に食べる", "time[2日]以内に食べる"), ("大さじ2の油を加える", "measure[大さじ2]の油を加える"), ("1時間半煮る", "time[1時間半]煮る"),
+    ("焖煮 3 分钟直到变软", "焖煮 time[3 分钟]直到变软"), ("煮一个半小时", "煮time[一个半小时]"), ("加入200克面粉和2汤匙油", "加入measure[200克]面粉和measure[2汤匙]油"), ("烤箱預熱至180度", "烤箱預熱至temp[180度]"), ("慢燉 20 分鐘。", "慢燉 time[20 分鐘]。"),
+    ("Gotuj 8 minut, aż zmiękną", "Gotuj time[8 minut], aż zmiękną"), ("Odstaw na pół godziny", "Odstaw na time[pół godziny]"), ("Låt vila i 30 minuter", "Låt vila i time[30 minuter]"), ("Baka i en halv timme", "Baka i time[en halv timme]"),
+    ("Lad det simre i 1 time", "Lad det simre i time[1 time]"), ("La det koke i ca. 2 til 2,5 timer.", "La det koke i ca. time[2 til 2,5 timer]."), ("Kog i halvanden time", "Kog i time[halvanden time]"), ("Keitä 10 minuuttia", "Keitä time[10 minuuttia]"),
+    ("Pečte 2 až 2,5 hodiny při 190 stupních", "Pečte time[2 až 2,5 hodiny] při 190 stupních"), ("Odložte na 1 den", "Odložte na time[1 den]"), ("Coace 25 de minute; scoate", "Coace time[25 de minute]; scoate"), ("hinzufügen und 1 Minute mitrösten", "hinzufügen und time[1 Minute] mitrösten"),
+    ("1 ч. л. соли", "measure[1 ч. л.] соли"), ("Шар 2 см. Запекайте", "Шар measure[2 см]. Запекайте"), ("Cocina hasta 74C.", "Cocina hasta temp[74C]."), ("1 el olijfolie", "measure[1 el] olijfolie"),
+    ("Gătiți 30 de secunde", "Gătiți time[30 de secunde]"), ("Lasă o jumătate de oră", "Lasă time[o jumătate de oră]"),
+    ("Yarım saat bekletin", "time[Yarım saat] bekletin"), ("10 dakika dinlendirin", "time[10 dakika] dinlendirin"), ("Варите 90 минут до мягкости", "Варите time[90 минут] до мягкости"), ("(6-8 мин), добавьте", "(time[6-8 мин]), добавьте"), ("Через полчаса", "Через time[полчаса]"),
+    ("Нагрейте до 180 градусов", "Нагрейте до temp[180 градусов]"), ("2 ст. л. масла", "measure[2 ст. л.] масла"), ("Випікайте 20-25 хвилин", "Випікайте time[20-25 хвилин]"), ("Rebus 1 jam 30 menit", "Rebus time[1 jam 30 menit]"), ("Masak setengah jam", "Masak time[setengah jam]"),
+    ("Nấu trong 1 tiếng rưỡi", "Nấu trong time[1 tiếng rưỡi]"), ("xào thêm 1 phút.", "xào thêm time[1 phút]."), ("ต้ม 10 นาทีจนสุก", "ต้ม time[10 นาที]จนสุก"), ("พักครึ่งชั่วโมง", "พักtime[ครึ่งชั่วโมง]"), ("6 से 8 मिनट तक पकाएं", "time[6 से 8 मिनट] तक पकाएं"), ("१० मिनट पकाएं", "time[१० मिनट] पकाएं")
+] { text(line, marked) }
+// English that only looks like another language
+plain([
+    "From time to time", "Flip 1 time", "Stir it on time", "Half time", "Set 1 timer", "Use 1 jam jar", "Fill 2 jam tarts", "Repeat 3 times", "Use half day by day", "To time it well",
+    "Six of them", "Add 2 fed chickens", "Use 12 grade A eggs", "Serve a la carte", "2 of 3 cooks", "Fire it up", "Add an 80/20 mix"
+])
+text("Cook 10 minutes or 1 hour", "Cook time[10 minutes] or time[1 hour]")
+text("Rest 5 min. 30 g butter", "Rest time[5 min]. measure[30 g] butter")
+text("Cook 1 hour 2 days ahead", "Cook time[1 hour] time[2 days] ahead")
+plain(["2分の1", "十分に混ぜる", "3分熟", "충분한 시간", "2달걀", "第2天", "12月3日", "2度塗り", "4人分", "4인분", "3 tomates", "Schritt 1 den Teig kneten", "2 củ cải", "45 Eier"])
 
 // MARK: - Times in words
 

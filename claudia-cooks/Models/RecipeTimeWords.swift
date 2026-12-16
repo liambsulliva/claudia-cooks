@@ -140,6 +140,21 @@ nonisolated enum RecipeTimeWords {
         "y", "e", "und", "och", "og", "i", "ja", "și", "ve", "и", "і", "й", "dan", "và", "และ", "और", "と", "and", "de", "d'", "di", "个", "個"
     ]
 
+    //* the words a time can open with when it has no digits, as in media hora and полчаса
+    static let openingWords: [String] = {
+        var words: [String] = numbers.values.flatMap { $0 }
+        words += shares.values.flatMap { $0 }
+        words += compounds.map(\.word)
+        return words + articles + ["o", "to"]
+    }()
+
+    //* words that English shares, which alone don't make a time local
+    private static let english: Set<String> = [
+        "s", "sec", "second", "seconds", "min", "mins", "minute", "minutes", "h", "hr", "hrs", "hour", "hours", "day", "days", "week", "weeks",
+        "month", "months", "half", "six", "on", "fire", "to", "or", "of", "and", "a", "o", "i", "-"
+    ]
+    private static let abbreviations: Set<String> = ["std", "min", "sec", "sek", "seg", "tim", "godz", "hod", "ч", "мин", "хв", "год", "dk", "sn", "h", "hr", "ชม", "ca"]
+
     // MARK: - Reading
 
     private enum Token {
@@ -175,7 +190,8 @@ nonisolated enum RecipeTimeWords {
 
     //* ASCII digits for the Thai, Hindi and full-width ones, and one straight apostrophe, with every character kept in its place
     static func folded(_ text: String) -> String {
-        String(text.map { character in
+        guard !text.utf8.allSatisfy({ $0 < 0x80 }) else { return text }
+        return String(text.map { character in
             if character == "’" || character == "ʼ" { return "'" }
             guard !character.isASCII, character.unicodeScalars.count == 1,
                   character.unicodeScalars.first?.properties.generalCategory == .decimalNumber, let value = character.wholeNumberValue
@@ -185,15 +201,21 @@ nonisolated enum RecipeTimeWords {
     }
 
     //* the time a text opens with in plain English, as in 1.5 hours for une heure et demie, and how many characters it takes
-    static func leading(_ raw: some StringProtocol) -> (english: String, count: Int)? {
+    static func leading(_ raw: some StringProtocol) -> (english: String, count: Int, isLocal: Bool)? {
         let text = folded(String(raw)).lowercased()
         var tokens: [Token] = []
-        var best: (english: String, count: Int)?
+        var best: (english: String, count: Int, isLocal: Bool)?
         var at = text.startIndex
+        var isLocal = false
+        var lastWord = ""
+        var isBroken = false
 
         while at < text.endIndex {
             let character = text[at]
             if character.isWhitespace || character == "," || character == "." {
+                // a full stop ends the sentence unless it ends a short form
+                if character == ".", !abbreviations.contains(lastWord) { break }
+                if !character.isWhitespace { isBroken = true }
                 at = text.index(after: at)
                 continue
             }
@@ -209,7 +231,14 @@ nonisolated enum RecipeTimeWords {
             }
             if let match = text[at...].prefixMatch(of: digits), let value = value(match.output) {
                 at = match.range.upperBound
+                // the 30 in 1 heure 30 is minutes, but not in 1 heure, 30 or 1 heure 30 g
+                let isLoose = isBroken || value < 10 || startsAmount(text[at...])
+                let isAfterUnit = if case .unit = tokens.last { true } else { false }
                 tokens.append(.number(value))
+                if match.0.contains(",") { isLocal = true }
+                isBroken = false
+                lastWord = ""
+                if isAfterUnit, isLoose { continue }
             } else if let found = word(at: at, in: text) {
                 let start = at
                 at = text.index(at, offsetBy: found.word.count)
@@ -218,12 +247,20 @@ nonisolated enum RecipeTimeWords {
                     if isSpelled || text[start...].dropFirst().prefixMatch(of: notMinutes) != nil { break }
                 }
                 tokens.append(found.token)
+                lastWord = found.word
+                isBroken = false
+                if !english.contains(found.word) { isLocal = true }
             } else {
                 break
             }
-            if let english = english(tokens) { best = (english, text.distance(from: text.startIndex, to: at)) }
+            if let english = english(tokens) { best = (english, text.distance(from: text.startIndex, to: at), isLocal) }
         }
         return best
+    }
+
+    private static func startsAmount(_ rest: Substring) -> Bool {
+        if let next = rest.first, "%°/-–".contains(next) { return true }
+        return RecipeUnit.leading(rest) != nil
     }
 
     //* the whole text as a time in plain English, or nil when anything is left over
@@ -327,6 +364,7 @@ nonisolated enum RecipeTimeWords {
         case .filler, .article, .either, .to: return nil
         default: break
         }
+        if case .filler = tokens.first { return nil }
         guard let upper = withUnits(parts), let unit = upper.first?.unit else { return nil }
         let written = upper.map { "\($0.value) \($0.unit!)s" }.joined(separator: " ")
         guard let lower else { return written }
@@ -356,8 +394,10 @@ enum RecipeHeatWords {
         "asteeseen", "asteessa", "astetta", "stupňů", "stupně", "grade", "derece", "derecede", "градусов", "градуса", "градусах", "градусів", "градуси",
         "derajat", "độ", "องศา", "डिग्री"
     ]
+    //* scales that Chinese, Japanese and Korean write before the number
+    static let leadingScales = ["摄氏", "攝氏", "섭씨", "セ氏", "华氏", "華氏", "화씨", "カ氏"]
     static let celsius = [
-        "celsius", "celcius", "celsjusza", "celsia", "цельсия", "цельсію", "цельсієм", "°с", "° с", "摄氏", "攝氏", "섭씨", "セ氏", "เซลเซียส", "सेल्सियस"
+        "celsius", "celcius", "celsjusza", "celsia", "цельсия", "цельсию", "цельсію", "цельсієм", "°с", "° с", "摄氏", "攝氏", "섭씨", "セ氏", "เซลเซียส", "सेल्सियस"
     ]
     static let fahrenheit = ["fahrenheit", "фаренгейта", "фаренгейту", "°ф", "华氏", "華氏", "화씨", "カ氏", "ฟาเรนไฮต์", "फ़ारेनहाइट", "फारेनहाइट"]
 
@@ -374,7 +414,7 @@ enum RecipeHeatWords {
     static func inEnglish(_ raw: String, pageScale: String? = nil) -> String? {
         let text = RecipeTimeWords.folded(raw).lowercased()
         let names = { (words: [String]) in words.contains { text.contains($0) } }
-        let isFahrenheit = names(fahrenheit)
+        let isFahrenheit = names(fahrenheit) || text.contains(#/(?:^|[^\p{L}])f$/#)
         let isCelsius = names(celsius)
         guard isFahrenheit || isCelsius || text.split(whereSeparator: { !$0.isLetter }).contains(where: { degrees.contains(String($0)) }) else {
             return nil
