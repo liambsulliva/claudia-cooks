@@ -14,8 +14,6 @@ The app does not treat the language model as an open-ended chat endpoint. It wra
 
 4. **Availability gating.** `RecipeGenerationService` checks that the model's files are on the Mac before it runs inference. Until they are, the builder shows a message that links to the model setup sheet.
 
-Inference runs entirely on the Mac; selections and prompts never leave the machine for generation.
-
 ## The recipe paper
 
 The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into markdown, `RecipeMarkdownDocument` draws it as HTML in a web view, and what you type goes back into the markdown file in the app's `RecipeLibrary` folder.
@@ -26,18 +24,18 @@ The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into ma
 - **Chips.** Times, temperatures and amounts become borderless chips, also while you type. Clicking one opens a modal with its conversions, and a time also gets a countdown timer. Once you close the modal, a running timer moves to a tag above the paper, where you can pause or dismiss it.
 - **Servings and units.** The servings picker at the paper's top left rescales the recipe, and the toggle at the top right switches it between metric and US units.
 - **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its estimated calories, protein, carbs and fat per serving. The numbers update when you accept an AI edit to the ingredients or servings, unless you typed them yourself.
-- **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper.
+- **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper. When a change adds or drops an ingredient the picker lists, your picked ingredients change with it, and rejecting the change puts them back.
 
 ## UI architecture (high level)
 
 | Layer | Role |
 |--------|------|
-| **Views** (`FrameworkDetailView`, `IngredientBentoGrid`, `MiseEnPlaceDock`, `StackedPaperPreview`) | Saved recipes in the sidebar, ingredients on the left, the paper on the right and the prompt dock along the bottom. `IngredientGraphView` shows which ingredients your recipes share. |
+| **Views** (`FrameworkDetailView`, `IngredientBentoGrid`, `MiseEnPlaceDock`, `StackedPaperPreview`) | Saved recipes in the sidebar, ingredients on the left, the paper on the right and the prompt dock along the bottom. An ingredient you type under Custom stays in the picker for later recipes until you click its X. `IngredientGraphView` shows which ingredients your recipes share. |
 | **View models** (`RecipeSessionController`, `RecipeBuilderViewModel`, `MLXSetupViewModel`) | One builder per recipe, so a recipe keeps generating while you open another, plus the model download. |
 | **Services** | `RecipeGenerationService` → `TurboFieldfareBackend` or `MLXClient`; `RecipeMarkdownRenderer` for the page text; `RecipeLibraryStore` for saved recipes. |
 | **MLX** | Configuration, model cache, tokenizer and model preferences for custom models. |
 
-The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your first saved recipe, or a picker for the cooking framework (Handhelds, Bowls, Soups, Sautés, Braises, or Bakes) when there are none.
+The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your first saved recipe. With no recipes, at launch or after you delete the last one, you start by picking a cooking framework (Handhelds, Bowls, Soups, Sautés, Braises, or Bakes).
 
 ## Models and dependencies
 
