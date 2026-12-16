@@ -18,6 +18,8 @@ struct InspectedChip: Equatable {
     var line: String
     // C or F from the rest of the recipe, for a temperature written without one
     var scale: String?
+    // the recipe a timer was started from, once that may not be the open one
+    var recipeID: UUID?
 }
 
 //* one per window, the paper opens the chip modal by setting the inspected chip

@@ -7,9 +7,10 @@ import AppKit
 import SwiftUI
 
 extension View {
-    //* gives the views inside a ChipInspector, and shows the modal over them for the chip they inspect
-    func chipModalHost() -> some View {
-        modifier(ChipModalHost())
+    //* gives the views inside a ChipInspector, and shows the modal and the started timers over them
+    //* timerClearHeight is the room for timers in the top right corner, above the paper
+    func chipModalHost(timerClearHeight: CGFloat) -> some View {
+        modifier(ChipModalHost(timerClearHeight: timerClearHeight))
     }
 }
 
@@ -18,20 +19,37 @@ extension ChipTimers {
 }
 
 private struct ChipModalHost: ViewModifier {
+    static let space = "chipModalHost"
+
+    let timerClearHeight: CGFloat
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.ingredientContextRecipeID) private var recipeID
     @State private var inspector = ChipInspector()
+    @State private var launch: TimerLaunch?
 
     func body(content: Content) -> some View {
+        let openKey = inspector.inspected.map { ChipTimers.Key($0, recipeID: recipeID) }
+
         content
             .environment(inspector)
             .overlay {
                 if let chip = inspector.inspected {
-                    ChipModal(chip: chip, recipeID: recipeID, onClose: inspector.close)
+                    ChipModal(chip: chip, recipeID: recipeID, onClose: inspector.close) { launch = $0 }
                         .transition(.opacity)
                 }
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: inspector.inspected != nil)
+            .overlay {
+                HangingTimers(openKey: openKey, launch: launch, clearHeight: timerClearHeight) { key in
+                    inspector.inspect(key.chip)
+                }
+                // behind the open modal, the tags fade with the rest of the window
+                .opacity(openKey == nil ? 1 : 0.4)
+                .allowsHitTesting(openKey == nil)
+                .accessibilityHidden(openKey != nil)
+            }
+            .coordinateSpace(.named(Self.space))
             .onChange(of: recipeID) {
                 inspector.close()
             }
@@ -42,6 +60,7 @@ private struct ChipModal: View {
     let chip: InspectedChip
     let recipeID: UUID?
     let onClose: () -> Void
+    let onMoveClock: (TimerLaunch) -> Void
 
     @FocusState private var isFocused: Bool
 
@@ -59,7 +78,7 @@ private struct ChipModal: View {
             .onTapGesture(perform: onClose)
             .accessibilityHidden(true)
 
-            ChipModalCard(chip: chip, recipeID: recipeID, onClose: onClose)
+            ChipModalCard(chip: chip, recipeID: recipeID, onClose: onClose, onMoveClock: onMoveClock)
                 .padding(24)
         }
         .focusable()
@@ -83,6 +102,7 @@ struct ChipModalCard: View {
     let recipeID: UUID?
     var timers = ChipTimers.shared
     let onClose: () -> Void
+    let onMoveClock: (TimerLaunch) -> Void
 
     var body: some View {
         let details = ChipDetails(chip: chip) { IngredientFactsLibrary.shared.facts(for: $0)?.gramsPerCup }
@@ -104,7 +124,8 @@ struct ChipModalCard: View {
                     key: ChipTimers.Key(chip, recipeID: recipeID),
                     duration: duration,
                     rows: details.rows,
-                    timers: timers
+                    timers: timers,
+                    onMoveClock: onMoveClock
                 )
             } else if !details.rows.isEmpty {
                 ChipRows(rows: details.rows)
@@ -187,6 +208,7 @@ private struct ChipTimerSection: View {
     let duration: ChipDuration
     let rows: [ChipRow]
     let timers: ChipTimers
+    let onMoveClock: (TimerLaunch) -> Void
 
     var body: some View {
         let countdown = timers.countdown(for: key, duration: duration.low)
@@ -210,6 +232,9 @@ private struct ChipTimerSection: View {
                             .minimumScaleFactor(0.7)
                             .accessibilityLabel("Time left")
                             .accessibilityValue(ChipDuration.split(countdown.remaining(at: now).rounded(.up)))
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ChipModalHost.space)) } action: { frame in
+                                onMoveClock(TimerLaunch(key: key, frame: frame))
+                            }
 
                         Spacer(minLength: 8)
 

@@ -16,6 +16,7 @@ struct FrameworkDetailView: View {
     @State private var lastSplitWidth: CGFloat?
     @State private var dockHeight: CGFloat = 108
     @State private var dockWidth: CGFloat = IngredientTagRows.baseWidth + 20
+    @State private var editorSize = CGSize.zero
     @State private var showFrameworkPicker = false
     //* the sidebar's recipes in the order it shows them, nil until the sidebar first reports
     @State private var visibleRecipeIDs: [UUID]?
@@ -86,7 +87,7 @@ struct FrameworkDetailView: View {
             onOpenRecipe: selectRecipe,
             onShowInGraph: screenMode == .graph ? nil : showGraph
         )
-        .chipModalHost()
+        .chipModalHost(timerClearHeight: timerClearHeight)
         .environment(\.ingredientContextRecipeID, editingRecipeID)
         .overlay {
             if showFrameworkPicker {
@@ -125,6 +126,13 @@ struct FrameworkDetailView: View {
                 convertShownRecipe(to: system)
             }
         }
+    }
+
+    private var timerClearHeight: CGFloat {
+        guard screenMode == .editor else { return 0 }
+        return FrameworkBuildScreenLayout.clearHeightAbovePaper(
+            editorSize: editorSize, dockHeight: dockHeight, sheets: session.paperSheets.count
+        )
     }
 
     @ViewBuilder
@@ -182,6 +190,7 @@ struct FrameworkDetailView: View {
                     .zIndex(2)
                 }
             }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { editorSize = $0 }
         }
         .ingredientVariantMenuHost(
             selectionState: { option, category in

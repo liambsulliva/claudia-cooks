@@ -166,6 +166,53 @@ timers.reset(key)
 await pause(0.5)
 precondition(rings == 2, "a reset countdown rang")
 
+// the started timers come back in the order they need someone, and each opens its own recipe's chip
+let staged = ChipTimers(ring: {})
+func timer(_ line: String) -> ChipTimers.Key { ChipTimers.Key(InspectedChip(kind: .time, text: "5 minutes", line: line), recipeID: recipe) }
+staged.start(timer("late"), duration: 60)
+staged.start(timer("soon"), duration: 30)
+staged.start(timer("paused"), duration: 5)
+staged.pause(timer("paused"))
+staged.start(timer("finished"), duration: 0.05)
+await pause(0.4)
+check("the timers in order", staged.started.map(\.line), ["finished", "soon", "late", "paused"])
+staged.reset(timer("finished"))
+check("the timers after a reset", staged.started.map(\.line), ["soon", "late", "paused"])
+check("the key of a timer's own chip", ChipTimers.Key(timer("late").chip, recipeID: UUID()), timer("late"))
+
+// a tag drops out of the modal, swings up to its corner and comes to rest there
+let corner = CGPoint(x: 890, y: 8)
+var tag = HangingMotion(from: CGPoint(x: 400, y: 500), scale: 1.5, to: corner)
+var (lowest, highest, furthest, widest, mostSwing, leastSwing, seconds) = (0.0, 999.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+while !tag.isSettled, seconds < 10 {
+    tag.advance(by: 1.0 / 60)
+    seconds += 1.0 / 60
+    (lowest, highest, furthest) = (max(lowest, tag.position.y), min(highest, tag.position.y), max(furthest, tag.position.x))
+    (mostSwing, leastSwing) = (max(mostSwing, tag.angle), min(leastSwing, tag.angle))
+    widest = max(widest, tag.stretch.width, tag.stretch.height)
+}
+print(String(format: "flight: %.1f s, dips %.0f, passes the corner by %.0f across and %.0f up, swings %.0f to %.0f degrees, stretch %.2f",
+    seconds, lowest - 500, furthest - corner.x, corner.y - highest, leastSwing * 180 / .pi, mostSwing * 180 / .pi, widest))
+precondition(tag.position == corner && tag.angle == 0 && tag.scale == 1 && seconds < 5, "the tag did not settle")
+precondition((30...200).contains(lowest - 500), "the tag did not dip")
+precondition((4...40).contains(furthest - corner.x), "the tag did not spring past its corner")
+precondition(mostSwing > 0.1 && leastSwing < -0.1, "the tag did not swing both ways")
+
+// a frame that hangs doesn't throw the tag off
+tag = HangingMotion(from: CGPoint(x: 400, y: 500), scale: 1.5, to: corner)
+tag.advance(by: 30)
+precondition(abs(tag.position.x) < 1000 && abs(tag.position.y) < 1000)
+
+// tags share a column while it fits above the paper, then pile up until the pointer opens the pile
+let column = TimerStackLayout(count: 2, clearHeight: 120, isOpen: false)
+precondition(!column.isPile && column.anchor(1, width: 1000) == CGPoint(x: 890, y: 52) && column.height == 82)
+let pile = TimerStackLayout(count: 5, clearHeight: 120, isOpen: false)
+precondition(pile.isPile && pile.height == 52 && pile.anchor(4, width: 1000).y == 22 && pile.isVisible(2) && !pile.isVisible(3))
+let opened = TimerStackLayout(count: 5, clearHeight: 120, isOpen: true)
+precondition(!opened.isPile && opened.anchor(4, width: 1000).y == 184 && opened.isVisible(4))
+precondition(!TimerStackLayout(count: 1, clearHeight: 0, isOpen: false).isPile)
+precondition(failures.isEmpty, "\n" + failures.joined(separator: "\n"))
+
 print("Units, density, ingredient names, oven heats, durations, end times and countdowns pass")
 SWIFT
 if rg -q '^import (SwiftUI|AppKit)' Models/ChipDetails.swift; then echo "ChipDetails.swift imports a view framework"; exit 1; fi

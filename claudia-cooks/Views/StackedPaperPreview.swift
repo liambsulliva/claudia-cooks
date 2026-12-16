@@ -48,7 +48,6 @@ struct StackedPaperPreview: View {
 
     // TODO: draw scenes on the paper again
     private static let drawsScenes = false
-    private let maxStackDepth = 7
 
     private var showsActions: Bool {
         servings != nil || measurementSystem != nil
@@ -62,7 +61,7 @@ struct StackedPaperPreview: View {
     private var orderedSheets: [PaperSheet] {
         let selected = sheets.filter { $0.id == selectedSheetID }
         let background = sheets.filter { $0.id != selectedSheetID }
-        return Array(background.suffix(maxStackDepth)) + selected
+        return Array(background.suffix(FrameworkBuildScreenLayout.maxStackDepth)) + selected
     }
 
     var body: some View {

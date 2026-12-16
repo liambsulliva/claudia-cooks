@@ -18,6 +18,8 @@ struct FrameworkBuildScreenLayout {
     static let queueRowHeight: CGFloat = 28
     static let queuePadding: CGFloat = 4
     static let minimumPreviewHeight: CGFloat = 260
+    //* how many sheets show behind the open one
+    static let maxStackDepth = 7
 
     let builder: CGRect
     let preview: CGRect
@@ -70,6 +72,13 @@ struct FrameworkBuildScreenLayout {
         let availableHeight = max(1, size.height - actions - drop - 12)
         let width = min(availableWidth, availableHeight * paperAspectRatio)
         return (width, width / paperAspectRatio, step, overhang, drop, actions)
+    }
+
+    //* the room from the editor's top edge down to the servings and units row over the paper
+    static func clearHeightAbovePaper(editorSize: CGSize, dockHeight: CGFloat, sheets: Int) -> CGFloat {
+        let preview = FrameworkBuildScreenLayout(size: editorSize, dockHeight: dockHeight).preview
+        let sheet = paper(size: preview.size, depth: min(max(sheets - 1, 0), maxStackDepth), hasActions: true)
+        return preview.minY + max(0, (preview.height - sheet.actions - sheet.drop - sheet.height) / 2)
     }
 
     //* where the formatting buttons go, with x from the sheet's leading edge and y from its bottom edge

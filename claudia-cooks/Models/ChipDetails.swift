@@ -769,9 +769,13 @@ final class ChipTimers {
         var line: String
 
         init(_ chip: InspectedChip, recipeID: UUID?) {
-            self.recipeID = recipeID
+            self.recipeID = chip.recipeID ?? recipeID
             text = chip.text
             line = chip.line
+        }
+
+        var chip: InspectedChip {
+            InspectedChip(kind: .time, text: text, line: line, recipeID: recipeID)
         }
     }
 
@@ -786,6 +790,24 @@ final class ChipTimers {
 
     func countdown(for key: Key, duration: TimeInterval) -> ChipCountdown {
         countdowns[key] ?? ChipCountdown(duration: duration)
+    }
+
+    //* every countdown that isn't idle, the finished ones first, then the next to end, then the paused ones
+    var started: [Key] {
+        func rank(_ countdown: ChipCountdown) -> (Int, TimeInterval) {
+            switch countdown.state {
+            case .finished: (0, countdown.duration)
+            case .running(let end): (1, end.timeIntervalSinceReferenceDate)
+            case .paused(let remaining): (2, remaining)
+            case .idle: (3, 0)
+            }
+        }
+        return countdowns.filter { $0.value.state != .idle }
+            .sorted { first, second in
+                let ranks = (rank(first.value), rank(second.value))
+                return ranks.0 == ranks.1 ? first.key.line < second.key.line : ranks.0 < ranks.1
+            }
+            .map(\.key)
     }
 
     func start(_ key: Key, duration: TimeInterval) {
