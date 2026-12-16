@@ -28,6 +28,7 @@ nonisolated enum TurboFieldfareModelStore {
     static let modelIdentifier = "turbofieldfare/gemma-4-26b-a4b-it"
     static let serverModelID = "gemma-4-26b-a4b-it"
     static let isHardwareSupported = true
+    static let recommendedMaxContext = 8192
     static func isInstalled() -> Bool { true }
 }
 

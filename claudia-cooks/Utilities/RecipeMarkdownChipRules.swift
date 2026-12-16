@@ -18,6 +18,8 @@ enum RecipeMarkdownChipRules {
         init(text full: NSString, range: NSRange) {
             text = full.substring(with: range)
             (before, after) = BareTemperature.sentence(around: range, in: full)
+            // a line break ends the text, so an amount before one is at its end
+            after = after.trimmingCharacters(in: CharacterSet(charactersIn: "\n\u{FFFC}"))
         }
     }
 

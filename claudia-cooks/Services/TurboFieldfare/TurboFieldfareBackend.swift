@@ -22,6 +22,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         var messages: [ChatMessage]
         var recipeHash: String
         var editTurnCount: Int
+        //* what the conversation already holds, so the next edit still fits the context
+        var tokenCount: Int
     }
 
     private struct PrefixCacheKey: Equatable {
@@ -60,6 +62,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
     private static let maxContinuationEditTurns = 4
     private static let maxPromptTokenBudget = 768
+    private static let maxRecipeTokens = 900
 
     init(serverController: TurboFieldfareServerController = .shared) {
         self.serverController = serverController
@@ -235,7 +238,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let completion = try await streamChatCompletion(
             baseURL: baseURL,
             messages: requestMessages,
-            maxCompletionTokens: 900,
+            maxCompletionTokens: Self.maxRecipeTokens,
             temperature: 0.65
         ) { accumulated in
             guard let onPartialResponse else {
@@ -290,7 +293,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         continuationState = ContinuationState(
             messages: requestMessages + [ChatMessage(role: "assistant", content: completion.content)],
             recipeHash: Self.recipeHash(for: recipe),
-            editTurnCount: 0
+            editTurnCount: 0,
+            tokenCount: completion.metrics.promptTokens + completion.metrics.completionTokens
         )
 
         return recipe
@@ -325,8 +329,15 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let sanitizedEdit = Self.sanitizeUntrustedInput(editPrompt)
         let currentHash = Self.recipeHash(for: recipe)
 
+        let formattedRecipe = Self.sanitizeUntrustedInput(RecipeEditReply.labelled(recipe))
+        // an edit can be a whole recipe when it changes everything, and one typed by hand can be longer than the model writes
+        let maxEditTokens = max(Self.maxRecipeTokens, formattedRecipe.utf8.count / 2)
+
         let canContinue = continuationState.map { state in
-            state.recipeHash == currentHash && state.editTurnCount < Self.maxContinuationEditTurns
+            // the prompt of an edit is a recipe at most, with its instructions
+            let needed = state.tokenCount + 2 * maxEditTokens
+            return state.recipeHash == currentHash && state.editTurnCount < Self.maxContinuationEditTurns
+                && needed <= TurboFieldfareModelStore.recommendedMaxContext
         } ?? false
 
         //* read before the request, since the state may belong to another recipe once it returns
@@ -337,6 +348,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             let userTurn = continuationEditUserPrompt(
                 editPrompt: sanitizedEdit,
                 turnIndex: state.editTurnCount,
+                recipe: formattedRecipe,
                 language: language,
                 measurementSystem: measurementSystem,
                 includeMacros: includeMacros
@@ -348,7 +360,6 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 measurementSystem: measurementSystem,
                 includeMacros: includeMacros
             )
-            let formattedRecipe = Self.sanitizeUntrustedInput(RecipeLineFormatParser.formatRecipe(recipe))
             let userTurn = """
             Framework: \(Self.sanitizeUntrustedInput(framework.title))
 
@@ -356,6 +367,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             \(formattedRecipe)
 
             Edit request: \(sanitizedEdit)
+            Edit lines only:
             """
             requestMessages = [
                 ChatMessage(role: "system", content: systemPrompt),
@@ -369,7 +381,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let completion = try await streamChatCompletion(
             baseURL: baseURL,
             messages: requestMessages,
-            maxCompletionTokens: 420,
+            maxCompletionTokens: maxEditTokens,
             temperature: 0.2
         ) { accumulated in
             guard let onPartialPatch,
@@ -397,7 +409,10 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         await serverController.markHealthy()
         logMetrics(completion.metrics, phase: canContinue ? "edit_continuation" : "edit_fresh")
 
-        let calls = RecipeResponseParser.edits(from: completion.content, to: recipe)
+        //! a reply that changed nothing leaves a conversation the model would only repeat, so the next edit starts over
+        continuationState = nil
+        let reply = completion.isCutOff ? RecipeEditReply.finishedPart(of: completion.content) : completion.content
+        let calls = RecipeResponseParser.edits(from: reply, to: recipe)
         guard !calls.isEmpty else {
             throw TurboFieldfareError.invalidRecipeEditPayload
         }
@@ -410,11 +425,15 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             throw TurboFieldfareError.invalidRecipeEditPayload
         }
 
+        guard !completion.isCutOff else {
+            return patch
+        }
         let nextTurnCount = canContinue ? continuedTurnCount + 1 : 1
         continuationState = ContinuationState(
             messages: requestMessages + [ChatMessage(role: "assistant", content: completion.content)],
             recipeHash: Self.recipeHash(for: patch.recipe),
-            editTurnCount: nextTurnCount
+            editTurnCount: nextTurnCount,
+            tokenCount: completion.metrics.promptTokens + completion.metrics.completionTokens
         )
 
         return patch
@@ -629,44 +648,79 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         .joined(separator: ", ")
     }
 
+    //! worked examples, since the model copies the labels of a bare list of commands into its reply
     private func editLinesGrammar(includeMacros: Bool) -> String {
-        let macroRule = includeMacros
-            ? "\nN: 4 servings, 520 kcal, 38 P, 42 C, 22 F (include N: only if ingredients or servings change)"
-            : ""
+        let nutrition = includeMacros ? "\nN: 1 servings, 420 kcal, 29 P, 8 C, 30 F" : ""
+        let swappedNutrition = includeMacros ? "\nset N: 1 servings, 340 kcal, 21 P, 9 C, 25 F" : ""
         return """
-        Reply with minimal edit lines only. All line numbers refer to the recipe as currently shown. add N inserts after original line N (0 for top). Ingredients use qty | name | optional variant:
-        set T: ...
-        set S: ...
-        replace I2: qty | name | variant
-        add I0: qty | name | variant
+        Reply with edit lines only, one for each line that changes, and leave out every line that stays the same. A label such as I2 or P3 means that line of the recipe as shown, even after an add or a remove, and it gets one edit line at most. An add goes right after the line it names. When a food goes or is swapped, also change every line that names it, from the title to the tips. Never rewrite amounts for another number of servings or for other units: set servings and set units do that.
+
+        Example recipe:
+        T: Ham and Pea Omelette
+        S: A soft omelette filled with ham and sweet peas.
+        I1: 3 | eggs | beaten
+        I2: 2 oz | ham | diced
+        I3: 1/4 cup | peas
+        I4: 1 tbsp | butter
+        P1: Brown the ham in butter over medium heat.
+        P2: Pour in the eggs and stir until nearly set.
+        P3: Scatter over the ham and peas, then fold and serve.
+        K1: Dice the ham small so the omelette folds.\(nutrition)
+
+        Edit request: mushrooms instead of ham
+        set T: Mushroom and Pea Omelette
+        set S: A soft omelette filled with mushrooms and sweet peas.
+        replace I2: 2 oz | mushrooms | sliced
+        replace P1: Brown the mushrooms in butter over medium heat.
+        replace P3: Scatter over the mushrooms and peas, then fold and serve.
+        replace K1: Slice the mushrooms thin so the omelette folds.\(swappedNutrition)
+
+        Edit request: I'm out of peas
+        set T: Ham Omelette
+        set S: A soft omelette filled with ham.
         remove I3
-        replace P2: ...
-        add P2: ...
-        remove P3
-        replace K1: ...\(macroRule)
+        replace P3: Scatter over the ham, then fold and serve.
+
+        Edit request: put chives in, and tell me to warm the plate first
+        add I3: 1 tbsp | chives | chopped
+        add P0: Warm a plate in a low oven.
+        replace P3: Scatter over the ham, peas and chives, then fold and serve.
+
+        Edit request: there are 3 of us
+        set servings: 3
+
+        Edit request: I only have a metric scale
+        set units: metric
+
+        Edit request: a bit more butter, and how do I store it?
+        replace I4: 1 1/2 tbsp | butter
+        set X: Storage: Best eaten right away.
         """
     }
 
     private func continuationEditUserPrompt(
         editPrompt: String,
         turnIndex: Int,
+        recipe: String,
         language: RecipeGenerationLanguage,
         measurementSystem: CookingMeasurementSystem?,
         includeMacros: Bool
     ) -> String {
-        if turnIndex > 0 {
-            return "Apply this next edit to the updated recipe above: \(editPrompt)\nReply with edit lines only."
+        var sections: [String] = []
+        if turnIndex == 0 {
+            sections.append(editLinesGrammar(includeMacros: includeMacros))
+            if let measurementSystem {
+                sections.append(Self.editUnits(measurementSystem))
+            }
+            sections.append(language.editLineReminder)
         }
+        //! the labels move when an edit adds or removes a line, so each turn shows the recipe as it is now
+        sections.append("Current recipe:\n\(recipe)\n\nEdit request: \(editPrompt)\nEdit lines only:")
+        return sections.joined(separator: "\n\n")
+    }
 
-        var constraints: [String] = []
-        if language != .english {
-            constraints.append("Keep text in \(language.promptLanguageName).")
-        }
-        if let measurementSystem {
-            constraints.append(measurementSystem == .metric ? "Use metric units." : "Use US customary units.")
-        }
-        let constraintSuffix = constraints.isEmpty ? "" : "\n\(constraints.joined(separator: " "))"
-        return "Edit the recipe above: \(editPrompt)\(constraintSuffix)\n\(editLinesGrammar(includeMacros: includeMacros))"
+    private static func editUnits(_ system: CookingMeasurementSystem) -> String {
+        "Write a new amount in \(system == .metric ? "metric" : "US customary") units."
     }
 
     private func freshEditSystemPrompt(
@@ -674,14 +728,12 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         measurementSystem: CookingMeasurementSystem?,
         includeMacros: Bool
     ) -> String {
-        var lines = ["Minimal recipe patch editor."]
-        if language != .english {
-            lines.append("Write recipe text in \(language.promptLanguageName). Keep edit verbs and section letters in English.")
-        }
+        var lines = [language.promptOpening, "Minimal recipe patch editor."]
         if let measurementSystem {
-            lines.append(measurementSystem == .metric ? "Use metric units only." : "Use US customary units only.")
+            lines.append(Self.editUnits(measurementSystem))
         }
         lines.append(editLinesGrammar(includeMacros: includeMacros))
+        lines.append(language.editLineReminder)
         return lines.joined(separator: "\n")
     }
 
@@ -689,6 +741,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
     private struct StreamedCompletion: Sendable {
         let content: String
+        //* the reply reached its token cap before it was done
+        let isCutOff: Bool
         let metrics: InferenceMetrics
     }
 
@@ -713,6 +767,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 let content: String?
             }
             let delta: Delta?
+            let finish_reason: String?
         }
 
         struct Usage: Decodable {
@@ -774,6 +829,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         var promptTokens = 0
         var cachedTokens = 0
         var completionTokens = 0
+        var isCutOff = false
         let decoder = JSONDecoder()
 
         for try await rawLine in bytes.lines {
@@ -800,6 +856,10 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 completionTokens = usage.completion_tokens ?? completionTokens
             }
 
+            if chunk.choices?.first?.finish_reason == "length" {
+                isCutOff = true
+            }
+
             if let delta = chunk.choices?.first?.delta?.content, !delta.isEmpty {
                 if ttftMilliseconds == nil {
                     ttftMilliseconds = Self.milliseconds(since: started)
@@ -822,7 +882,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             wallMilliseconds: wallMilliseconds
         )
 
-        return StreamedCompletion(content: accumulated, metrics: metrics)
+        return StreamedCompletion(content: accumulated, isCutOff: isCutOff, metrics: metrics)
     }
 
     private func logMetrics(_ metrics: InferenceMetrics, phase: String) {
