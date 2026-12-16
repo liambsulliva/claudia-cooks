@@ -645,7 +645,7 @@ private struct InteractiveIngredientGraphCanvas: View {
         guard visible.width > 1,
               visible.height > 1,
               let focusedNodeID,
-              let point = physics.home(of: focusedNodeID) else {
+              let point = physics.position(of: focusedNodeID) else {
             return
         }
 
@@ -688,13 +688,10 @@ private struct InteractiveIngredientGraphCanvas: View {
         refreshHoveredNode(visible: visible)
     }
 
-    //* works out the layout again, and lets the nodes already on screen spring to their new places
     private func placeNodes(in canvasSize: CGSize, preservingExisting: Bool) {
         physics = IngredientGraphPhysics(graph: graph, size: canvasSize, keeping: preservingExisting ? physics : nil)
         if reduceMotion {
             physics.settle()
-        } else if !preservingExisting {
-            physics.gather()
         }
     }
 
@@ -891,9 +888,9 @@ private struct IngredientGraphNodeBubble: View {
                 .foregroundStyle(labelColor)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                // a long name shows whole under the pointer, and stays inside its own cell otherwise
+                // a long name shows whole under the pointer, and stays within the label width otherwise
                 .fixedSize(horizontal: isFocused, vertical: true)
-                .frame(width: IngredientGraphLayout.labelWidth)
+                .frame(width: IngredientGraphPhysics.labelWidth)
                 .offset(y: radius * 2 + 5)
                 .opacity(isDimmed ? 0.3 : 1)
         }

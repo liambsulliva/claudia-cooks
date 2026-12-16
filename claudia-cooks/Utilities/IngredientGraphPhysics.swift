@@ -1,89 +1,122 @@
-//
-//  IngredientGraphPhysics.swift
-//  claudia-cooks
-//
-
 import CoreGraphics
+import Foundation
 
-//* moves the nodes with springs along the edges, contacts and air drag, and an anchor brings each one back to its place in the layout
 struct IngredientGraphPhysics {
+    static let labelWidth: CGFloat = 100
+
+    private struct Random: RandomNumberGenerator {
+        var state: UInt64
+
+        mutating func next() -> UInt64 {
+            state &+= 0x9e3779b97f4a7c15
+            var value = state
+            value = (value ^ (value >> 30)) &* 0xbf58476d1ce4e5b9
+            value = (value ^ (value >> 27)) &* 0x94d049bb133111eb
+            return value ^ (value >> 31)
+        }
+
+        mutating func unit() -> CGFloat {
+            CGFloat(next() >> 11) / 9_007_199_254_740_992
+        }
+    }
+
     private struct Node {
-        let home: CGPoint
-        let radius: CGFloat
+        let charge: CGFloat
+        let reach: CGFloat
         let walls: CGRect
-        // the weight of all its edges, so a busy node takes the average pull and stays stable
-        var edgeWeight: CGFloat = 0
+        var degree: CGFloat = 0
     }
 
     private struct Edge {
         let source: Int
         let target: Int
-        let restLength: CGFloat
+        let length: CGFloat
         let weight: CGFloat
     }
 
-    private static let anchorSpring: CGFloat = 90
-    private static let edgeSpring: CGFloat = 60
-    private static let heldEdgeSpring: CGFloat = 55
-    // past this many links a held node pulls each one less, so it can't drag a large library into a heap
-    private static let heldEdgeLimit: CGFloat = 20
-    private static let airDrag: CGFloat = 8
-    private static let speedLimit: CGFloat = 1_400
-    private static let wallRestitution: CGFloat = 0.08
-    private static let collisionPadding: CGFloat = 12
-    private static let collisionPasses = 16
-    private static let contactSlip: CGFloat = 0.3
-    private static let gatherAmount: CGFloat = 0.16
-    private static let restDistance: CGFloat = 0.1
-    private static let restSpeed: CGFloat = 1
-    // seconds until only the anchors act, so nodes caught on each other still get home
-    private static let untanglingDelay: CGFloat = 2.5
-
-    //* how much the layout shrank the nodes
     let scale: CGFloat
-    private(set) var isSettled = false
-
+    private(set) var isSettled: Bool
     private let ids: [String]
     private let indices: [String: Int]
     private let nodes: [Node]
     private let edges: [Edge]
+    private let center: CGPoint
+    private var random: Random
     private var points: [CGPoint]
     private var velocities: [CGVector]
     private var heldIndex: Int?
-    private var looseTime: CGFloat = 0
-    private var stillTime: CGFloat = 0
+    private var elapsed: CGFloat = 0
+    private var duration: CGFloat
+    private var spreading: Bool
 
-    //* puts every node in its place, or leaves the ones "previous" already has where they are
-    init(graph: IngredientGraphData = .empty, size: CGSize = .zero, keeping previous: IngredientGraphPhysics? = nil) {
-        let layout = graph.layout(in: size)
-        let radii = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, graph.radius(for: $0) * layout.scale) })
-        // a fixed order makes every run add up the same way
-        let ids = radii.keys.sorted()
+    init(
+        graph: IngredientGraphData = .empty, size: CGSize = .zero,
+        keeping previous: IngredientGraphPhysics? = nil,
+        seed: UInt64 = .random(in: .min ... .max)
+    ) {
+        let sorted = graph.nodes.sorted { $0.id < $1.id }
+        let ids = sorted.map(\.id)
         let indices = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($0.element, $0.offset) })
-        var nodes = ids.map { id in
-            let home = layout.positions[id] ?? .zero
-            let radius = radii[id] ?? 0
-            let room = Self.room(radius: radius, in: size)
-            return Node(home: home, radius: radius, walls: room.union(CGRect(origin: home, size: .zero)))
+        let width = max(1, size.width - 24)
+        let height = max(1, size.height - 92)
+        let scale = min(1, width / 120, height / 112, sqrt(width * height / (18_500 * CGFloat(max(1, ids.count)))))
+        let center = CGPoint(x: size.width / 2, y: 78 + height / 2 - 10 * scale)
+        var rng = previous?.random ?? Random(state: seed)
+        var points: [CGPoint] = []
+        var velocities: [CGVector] = []
+        var nodes: [Node] = []
+        let spread = sqrt(CGFloat(ids.count)) * 42 * scale
+        for item in sorted {
+            let prior = previous?.indices[item.id]
+            let charge = prior.flatMap { previous?.nodes[$0].charge } ?? (0.7 + rng.unit() * 0.65)
+            let radius = graph.radius(for: item)
+            let reach = max(52, (hypot(50, radius + 20) + radius + 6) / 2) * scale
+            let inset = (charge - 0.7) * 28 * scale
+            let walls = CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
+                .insetBy(dx: min(width / 2, 51 * scale + inset), dy: min(height / 2, 48 * scale + inset))
+            nodes.append(Node(charge: charge, reach: reach, walls: walls))
+            if let prior, let previous {
+                points.append(previous.points[prior])
+                velocities.append(previous.velocities[prior])
+            } else {
+                let angle = rng.unit() * 2 * .pi
+                let distance = sqrt(rng.unit()) * spread
+                let direction = CGVector(dx: cos(angle), dy: sin(angle))
+                points.append(center + direction * distance)
+                velocities.append(direction * (charge * 140 * scale))
+            }
         }
         edges = graph.edges.compactMap { edge in
-            guard let source = indices[edge.sourceID], let target = indices[edge.targetID] else { return nil }
-            let weight = min(1 + CGFloat(edge.recipeCount - 1) * 0.25, 2)
-            nodes[source].edgeWeight += weight
-            nodes[target].edgeWeight += weight
-            return Edge(
-                source: source, target: target,
-                restLength: (nodes[target].home - nodes[source].home).length, weight: weight
-            )
+            guard let a = indices[edge.sourceID], let b = indices[edge.targetID] else { return nil }
+            let doublings = log2(CGFloat(max(1, edge.recipeCount)))
+            let weight = 1 + doublings
+            let spacing = max(0, 54 - 18 * doublings) * scale
+            nodes[a].degree += weight
+            nodes[b].degree += weight
+            return Edge(source: a, target: b, length: nodes[a].reach + nodes[b].reach + spacing, weight: weight)
         }
-
-        scale = layout.scale
+        self.scale = scale
+        self.center = center
         self.ids = ids
         self.indices = indices
         self.nodes = nodes
-        points = zip(ids, nodes).map { previous?.position(of: $0) ?? $1.home }
-        velocities = ids.map { id in previous?.indices[id].flatMap { previous?.velocities[$0] } ?? .zero }
+        self.points = points
+        self.velocities = velocities
+        random = rng
         heldIndex = previous?.heldIndex.flatMap { previous?.ids[$0] }.flatMap { indices[$0] }
+        spreading = previous?.nodes.isEmpty ?? true
+        duration = spreading ? 3.6 : 1.15
+        isSettled = nodes.isEmpty
+        if spreading {
+            //* let linked nodes pass each other before collisions start
+            for _ in 0..<32 {
+                let forces = accelerations(heat: 0, lengthFactor: 0.4)
+                for i in nodes.indices {
+                    self.points[i] = self.points[i] + (forces[i] * 0.009).limited(to: 35 * scale)
+                }
+            }
+            separate(passes: 24)
+        }
     }
 
     var positions: [String: CGPoint] {
@@ -94,29 +127,10 @@ struct IngredientGraphPhysics {
         indices[nodeID].map { points[$0] }
     }
 
-    func home(of nodeID: String) -> CGPoint? {
-        indices[nodeID].map { nodes[$0].home }
-    }
-
-    //* pulls the nodes a little toward the middle, so the graph springs open
-    mutating func gather() {
-        guard let first = nodes.first else { return }
-        let bounds = nodes.reduce(CGRect(origin: first.home, size: .zero)) { $0.union(CGRect(origin: $1.home, size: .zero)) }
-        points = nodes.map { node in
-            CGPoint(
-                x: node.home.x + (bounds.midX - node.home.x) * Self.gatherAmount,
-                y: node.home.y + (bounds.midY - node.home.y) * Self.gatherAmount
-            )
-        }
-        wake()
-    }
-
     mutating func shift(by offset: CGVector) {
         points = points.map { $0 + offset }
-        wake()
     }
 
-    //* pins a node to a point until it is released
     mutating func hold(_ nodeID: String, at point: CGPoint) {
         guard let index = indices[nodeID] else { return }
         heldIndex = index
@@ -130,230 +144,103 @@ struct IngredientGraphPhysics {
         wake()
     }
 
-    //* puts every node but the held one in its place at once
+    private mutating func wake() {
+        spreading = false
+        isSettled = false
+        elapsed = 0
+        duration = 1.35
+    }
+
     mutating func settle() {
-        for index in nodes.indices where index != heldIndex {
-            points[index] = nodes[index].home
+        if heldIndex != nil {
+            separate(passes: 24)
+            isSettled = true
         }
-        velocities = velocities.map { _ in .zero }
-        isSettled = true
+        while !isSettled { step(deltaTime: 1 / 30) }
     }
 
     mutating func step(deltaTime: CGFloat) {
-        guard !isSettled else { return }
-        looseTime = heldIndex == nil ? looseTime + deltaTime : 0
-        let isUntangling = looseTime > Self.untanglingDelay
-        let previousPoints = points
-
-        let accelerations = accelerations(includingEdges: !isUntangling)
-        let damping = exp(-Self.airDrag * deltaTime)
-        for index in nodes.indices where index != heldIndex {
-            let velocity = (velocities[index] + accelerations[index] * deltaTime) * damping
-            velocities[index] = velocity.limited(to: Self.speedLimit)
-            points[index] = points[index] + velocities[index] * deltaTime
-            keepInsideWalls(index)
+        guard !isSettled, deltaTime > 0 else { return }
+        let dt = min(deltaTime, 1 / 30)
+        elapsed += dt
+        let heat = max(0, 1 - elapsed / duration)
+        let cooling = min(1, heat * 2)
+        let forces = accelerations(heat: heat)
+        let damping = exp(-8 * dt)
+        for i in nodes.indices where i != heldIndex {
+            let velocity = (velocities[i] + forces[i] * (dt * cooling)) * damping
+            velocities[i] = velocity.limited(to: 1100 * scale * cooling)
+            points[i] = points[i] + velocities[i] * dt
         }
-        if !isUntangling {
-            separateNodes()
-        }
-
-        let isStill = nodes.indices.allSatisfy { (points[$0] - previousPoints[$0]).length < Self.restDistance / 4 }
-        stillTime = isStill ? stillTime + deltaTime : 0
-        if heldIndex != nil {
-            isSettled = stillTime > 0.25
-        } else if nodes.indices.allSatisfy({ index in
-            (points[index] - nodes[index].home).length < Self.restDistance && velocities[index].length < Self.restSpeed
-        }) {
-            settle()
-        }
+        separate(passes: heat > 0 ? 3 : 80)
+        isSettled = heat == 0
     }
 
-    private mutating func wake() {
-        isSettled = false
-        looseTime = 0
-        stillTime = 0
-    }
-
-    private func accelerations(includingEdges: Bool) -> [CGVector] {
-        var result = nodes.indices.map { (nodes[$0].home - points[$0]) * Self.anchorSpring }
-        guard includingEdges else { return result }
-
-        let heldWeight = heldIndex.map { nodes[$0].edgeWeight } ?? 0
-        let heldSpring = Self.heldEdgeSpring * min(1, (Self.heldEdgeLimit / max(heldWeight, 1)).squareRoot())
+    private mutating func accelerations(heat: CGFloat, lengthFactor: CGFloat = 1) -> [CGVector] {
+        var force = nodes.indices.map { i in
+            let walls = nodes[i].walls
+            let margin = min(65 * scale, min(walls.width, walls.height) / 4)
+            let interior = walls.insetBy(dx: margin, dy: margin)
+            let inward = Self.inside(points[i], interior) - points[i]
+            return (center - points[i]) * 6 + inward * 85
+        }
+        let strength = 29_000 * scale * scale
+        for i in nodes.indices {
+            if spreading {
+                let noise = CGVector(dx: random.unit() - 0.5, dy: random.unit() - 0.5)
+                force[i] += noise * (2300 * heat * heat * scale)
+            }
+            for j in (i + 1)..<nodes.count {
+                let delta = points[j] - points[i]
+                let push = delta * (strength * nodes[i].charge * nodes[j].charge / max(delta.dot(delta), 1))
+                force[i] -= push
+                force[j] += push
+            }
+        }
         for edge in edges {
-            let delta = points[edge.target] - points[edge.source]
-            let distance = delta.length
-            guard distance > 0.001 else { continue }
-
-            let pull = delta * ((distance - edge.restLength) / distance * edge.weight)
-            // a held node doesn't give way, so its neighbours feel the whole pull
-            result[edge.source] += pull * (edge.target == heldIndex ? heldSpring : Self.edgeSpring / nodes[edge.source].edgeWeight)
-            result[edge.target] -= pull * (edge.source == heldIndex ? heldSpring : Self.edgeSpring / nodes[edge.target].edgeWeight)
+            let a = edge.source, b = edge.target
+            let delta = points[b] - points[a]
+            let pull = delta * ((1 - edge.length * lengthFactor / max(1, delta.length)) * edge.weight)
+            force[a] += pull * (b == heldIndex ? 38 : 32 / sqrt(nodes[a].degree))
+            force[b] -= pull * (a == heldIndex ? 38 : 32 / sqrt(nodes[b].degree))
         }
-        return result
+        return force
     }
 
-    private mutating func keepInsideWalls(_ index: Int) {
-        let walls = nodes[index].walls
-        let point = points[index]
-        let inside = CGPoint(
-            x: min(max(point.x, walls.minX), walls.maxX),
-            y: min(max(point.y, walls.minY), walls.maxY)
-        )
-        points[index] = inside
-        if inside.x != point.x { velocities[index].dx *= -Self.wallRestitution }
-        if inside.y != point.y { velocities[index].dy *= -Self.wallRestitution }
-    }
-
-    //* pushes apart nodes that touch, the smaller one further
-    private mutating func separateNodes() {
-        let pairs = nearbyPairs()
-        // a node far from home weighs more, so it gets past the ones already in place
-        let mobilities = nodes.indices.map { index in
-            index == heldIndex ? 0 : 1 / (nodes[index].radius * (nodes[index].radius + (points[index] - nodes[index].home).length))
-        }
-        for _ in 0..<Self.collisionPasses {
-            var hasContact = false
-            for (left, right) in pairs {
-                let reach = nodes[left].radius + nodes[right].radius + Self.collisionPadding * scale
-                var delta = points[right] - points[left]
-                if delta.length < 0.001 {
-                    delta = CGVector(dx: cos(CGFloat(left + right)), dy: sin(CGFloat(left + right))) * 0.001
+    private mutating func separate(passes: Int) {
+        let reach = (nodes.map(\.reach).max() ?? 0) * 2
+        for i in nodes.indices where i != heldIndex { points[i] = Self.inside(points[i], nodes[i].walls) }
+        for _ in 0..<passes {
+            var moved = false
+            let order = nodes.indices.sorted { points[$0].x < points[$1].x }
+            for (offset, i) in order.enumerated() {
+                for j in order[(offset + 1)...] {
+                    let delta = points[j] - points[i]
+                    if delta.dx > reach { break }
+                    let gap = nodes[i].reach + nodes[j].reach
+                    let squared = delta.dot(delta)
+                    guard squared < gap * gap else { continue }
+                    let distance = sqrt(squared)
+                    guard gap - distance > 0.01 else { continue }
+                    let direction = distance > 0 ? delta * (1 / distance) : CGVector(dx: 1, dy: 0)
+                    let push = direction * (gap - distance)
+                    let fraction: CGFloat = i == heldIndex ? 0 : j == heldIndex ? 1 : 0.5
+                    if i != heldIndex { points[i] = Self.inside(points[i] + push * -fraction, nodes[i].walls) }
+                    if j != heldIndex { points[j] = Self.inside(points[j] + push * (1 - fraction), nodes[j].walls) }
+                    moved = true
                 }
-                let distance = delta.length
-                guard reach - distance > 0.01 else { continue }
-
-                hasContact = true
-                let normal = delta * (1 / distance)
-                let leftShare = mobilities[left] / (mobilities[left] + mobilities[right])
-                let rightShare = 1 - leftShare
-                let approach = min((velocities[right] - velocities[left]).dot(normal), 0)
-
-                // a slight turn lets two nodes that meet head-on slide around each other
-                let push = (normal + CGVector(dx: -normal.dy, dy: normal.dx) * Self.contactSlip) * (reach - distance)
-                points[left] = points[left] + push * -leftShare
-                points[right] = points[right] + push * rightShare
-                velocities[left] += normal * (approach * leftShare)
-                velocities[right] -= normal * (approach * rightShare)
-                if left != heldIndex { keepInsideWalls(left) }
-                if right != heldIndex { keepInsideWalls(right) }
             }
-            guard hasContact else { return }
+            if !moved { break }
         }
     }
 
-    //* returns the pairs close enough to touch, from a sweep across the canvas
-    private func nearbyPairs() -> [(Int, Int)] {
-        let order = nodes.indices.sorted { (points[$0].x, $0) < (points[$1].x, $1) }
-        let reach = (nodes.map(\.radius).max() ?? 0) * 2 + Self.collisionPadding * scale * 3
-        var pairs: [(Int, Int)] = []
-        for (offset, left) in order.enumerated() {
-            for right in order[(offset + 1)...] {
-                guard points[right].x - points[left].x < reach else { break }
-                if abs(points[right].y - points[left].y) < reach { pairs.append((left, right)) }
-            }
-        }
-        return pairs
+    private static func inside(_ point: CGPoint, _ walls: CGRect) -> CGPoint {
+        CGPoint(x: min(max(point.x, walls.minX), walls.maxX), y: min(max(point.y, walls.minY), walls.maxY))
     }
 
     static func clamp(_ point: CGPoint, radius: CGFloat, in size: CGSize) -> CGPoint {
-        let room = room(radius: radius, in: size)
-        return CGPoint(x: min(max(point.x, room.minX), room.maxX), y: min(max(point.y, room.minY), room.maxY))
-    }
-
-    //* where the middle of a node may go, with space for its name at the sides and below
-    private static func room(radius: CGFloat, in size: CGSize) -> CGRect {
-        CGRect(
-            x: radius + 36,
-            y: radius + 10,
-            width: max(size.width - (radius + 36) * 2, 0),
-            height: max(size.height - radius * 2 - 44, 0)
-        )
-    }
-}
-
-//* a honeycomb around the middle of the canvas, with a wedge for each group and each group's first node closest in
-struct IngredientGraphLayout: Equatable {
-    static let empty = IngredientGraphLayout(groups: [], center: nil, size: .zero)
-    // the largest circle with its name under it, and the space around both
-    static let cell = CGSize(width: 108, height: 98)
-    static let labelWidth: CGFloat = 100
-    // the summary and the category tags float over the top of the canvas
-    private static let insets = (top: CGFloat(78), side: CGFloat(12), bottom: CGFloat(14))
-    private static let labelRise: CGFloat = 9
-
-    let positions: [String: CGPoint]
-    //* how much the nodes shrink so a large library still fits the canvas
-    let scale: CGFloat
-
-    //* center is the node in the middle, which its own group keeps
-    init(groups: [[String]], center: String?, size: CGSize) {
-        let count = groups.reduce(0) { $0 + $1.count }
-        let area = CGRect(
-            x: Self.insets.side, y: Self.insets.top,
-            width: max(size.width - Self.insets.side * 2, 1),
-            height: max(size.height - Self.insets.top - Self.insets.bottom, 1)
-        )
-        let cells = Self.cells(count, in: area.size)
-        guard let first = cells.first else {
-            positions = [:]
-            scale = 1
-            return
-        }
-
-        let bounds = cells.reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
-            .insetBy(dx: -Self.cell.width / 2, dy: -Self.cell.height / 2)
-        let scale = min(1, area.width / bounds.width, area.height / bounds.height)
-        self.scale = scale
-        func place(_ cell: CGPoint) -> CGPoint {
-            CGPoint(
-                x: area.midX + (cell.x - bounds.midX) * scale,
-                y: area.midY + (cell.y - bounds.midY - Self.labelRise) * scale
-            )
-        }
-
-        // the cells go clockwise from the top, so a run of them is a wedge
-        var ring = cells.dropFirst().sorted { (Self.turn($0), hypot($0.x, $0.y)) < (Self.turn($1), hypot($1.x, $1.y)) }[...]
-        var places: [String: CGPoint] = [:]
-        if let center { places[center] = place(first) }
-        for group in groups {
-            let nodes = group.filter { $0 != center }
-            let wedge = ring.prefix(nodes.count).sorted { (hypot($0.x, $0.y), Self.turn($0)) < (hypot($1.x, $1.y), Self.turn($1)) }
-            ring = ring.dropFirst(nodes.count)
-            for (node, cell) in zip(nodes, wedge) {
-                places[node] = place(cell)
-            }
-        }
-        positions = places
-    }
-
-    //* the cells nearest the middle in the canvas's own proportions, the middle one first
-    private static func cells(_ count: Int, in size: CGSize) -> [CGPoint] {
-        guard count > 0 else { return [] }
-        let reach = Int(Double(count).squareRoot().rounded(.up)) * 2 + 2
-        func distance(_ point: CGPoint) -> CGFloat {
-            hypot(point.x / size.width, point.y / size.height)
-        }
-        // rounded, since mirrored cells come out a hair apart
-        func rank(_ point: CGPoint) -> (Int, Double) {
-            (Int((distance(point) * 100_000).rounded()), turn(point))
-        }
-
-        return Array((-reach...reach).flatMap { row in
-            (-reach...reach).map { column in
-                CGPoint(
-                    x: (CGFloat(column) + (row.isMultiple(of: 2) ? 0 : 0.5)) * cell.width,
-                    y: CGFloat(row) * cell.height
-                )
-            }
-        }
-        .sorted { rank($0) < rank($1) }
-        .prefix(count))
-    }
-
-    private static func turn(_ point: CGPoint) -> Double {
-        let angle = atan2(Double(point.x), Double(-point.y))
-        return angle < 0 ? angle + 2 * .pi : angle
+        inside(point, CGRect(x: radius + 36, y: radius + 10,
+                             width: max(size.width - (radius + 36) * 2, 0), height: max(size.height - radius * 2 - 44, 0)))
     }
 }
 

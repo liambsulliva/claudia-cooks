@@ -16,7 +16,7 @@ struct IngredientGraphData: Equatable {
     let maxEdgeRecipeCount: Int
     let nodeIDsByRecipe: [UUID: Set<String>]
 
-    fileprivate init(
+    init(
         nodes: [IngredientGraphNode] = [],
         edges: [IngredientGraphEdge] = [],
         recipeCount: Int = 0,
@@ -36,11 +36,6 @@ struct IngredientGraphData: Equatable {
         IngredientCategory.allCases.filter { category in
             nodes.contains { $0.category == category }
         }
-    }
-
-    // ingredients without a category sit together after the known ones
-    private var clusters: [IngredientCategory?] {
-        visibleCategories + (nodes.contains { $0.category == nil } ? [nil] : [])
     }
 
     //* returns nil when nothing should be dimmed, and puts a hover ahead of the pin
@@ -115,22 +110,6 @@ struct IngredientGraphData: Equatable {
 
     func lineWidth(for edge: IngredientGraphEdge) -> CGFloat {
         min(1.2 + CGFloat(edge.recipeCount - 1) * 1.4, 8)
-    }
-
-    func positions(in size: CGSize) -> [String: CGPoint] {
-        layout(in: size).positions
-    }
-
-    //* gives the same picture for the same ingredients, the most used one in the middle and each category in its own wedge
-    func layout(in size: CGSize) -> IngredientGraphLayout {
-        let ranked = nodes.sorted { lhs, rhs in
-            lhs.occurrenceCount != rhs.occurrenceCount ? lhs.occurrenceCount > rhs.occurrenceCount : lhs.id < rhs.id
-        }
-        return IngredientGraphLayout(
-            groups: clusters.map { category in ranked.filter { $0.category == category }.map(\.id) },
-            center: ranked.first?.id,
-            size: size
-        )
     }
 }
 
