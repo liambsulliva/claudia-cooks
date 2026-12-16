@@ -503,7 +503,7 @@ struct FileSystemSection: View {
 
     private func rowFill(for recipe: SavedRecipe, isSelected: Bool, isHighlighted: Bool) -> Color {
         if isSelected {
-            return recipe.framework.surfaceTint.opacity(0.15)
+            return recipe.framework.accentColor.opacity(0.15)
         }
         if isHighlighted {
             return Color.primary.opacity(0.065)
