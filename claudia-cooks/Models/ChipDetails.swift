@@ -410,9 +410,6 @@ enum ChipMeasure {
 // MARK: - Temperatures
 
 enum ChipTemperature {
-    //* no oven goes past this in Celsius, so a higher bare number is Fahrenheit
-    static let highestCelsius = 260
-
     static func namesScale(_ text: String) -> Bool {
         text.lowercased().contains { "fc℉℃".contains($0) }
     }
@@ -424,7 +421,7 @@ enum ChipTemperature {
         }
         if !namesScale(text) {
             let degrees = text.matches(of: #/\d+/#).compactMap { Int($0.output) }
-            guard let low = degrees.min(), let scale = low > highestCelsius ? "F" : pageScale else { return [] }
+            guard let low = degrees.min(), let scale = low > BareTemperature.highestCelsius ? "F" : pageScale else { return [] }
             lowercased += scale.lowercased()
         }
         guard let scale = lowercased.last(where: { "fc℉℃".contains($0) }) else { return [] }

@@ -71,12 +71,20 @@ enum MarkdownToHTML {
             }
 
             if inList { closeList() }
+            if escapedMarker.matches(trimmed) {
+                closeParagraph()
+                html += "<p data-plain>\(inlineHTML(trimmed))</p>\n"
+                continue
+            }
             paragraph.append(inlineHTML(trimmed))
         }
 
         closeList()
         return html
     }
+
+    //* text that only looks like a list, a heading or a rule, which the paper has to escape again when it saves
+    private static let escapedMarker = ModelPattern(#"^(?:\\[-+#=]|\d*\\[.)=])"#)
 
     private static func headingTag(for line: String) -> String? {
         if line.hasPrefix("### ") {
@@ -220,7 +228,7 @@ enum MarkdownToHTML {
             let character = text[index]
             if character == "\\" {
                 let next = text.index(after: index)
-                if next < text.endIndex {
+                if next < text.endIndex, text[next].isASCII, text[next].isPunctuation || text[next].isSymbol {
                     unescaped.append(text[next])
                     index = text.index(after: next)
                     continue
@@ -239,7 +247,7 @@ enum MarkdownToHTML {
 
         for character in text {
             switch character {
-            case "\\", "`", "*", "_", "#", "+", "-", "!", "[", "]", "(", ")":
+            case "\\", "`", "*", "_", "#", "+", "-", "!", "[", "]", "(", ")", "<":
                 escaped.append("\\")
                 escaped.append(character)
             default:
@@ -248,6 +256,61 @@ enum MarkdownToHTML {
         }
 
         // a lone ~ is an ordinary character, and only a pair strikes text out
-        return escaped.replacingOccurrences(of: "~~", with: "\\~\\~")
+        escaped = escaped.replacingOccurrences(of: "~~", with: "\\~\\~")
+        // an & is only special where it would read as an entity, as in &amp;
+        return escaped.contains("&") ? entity.replacing(in: escaped, with: #"\\$0"#) : escaped
+    }
+
+    // MARK: - Plain text
+
+    //* a line break inside an item would start another line of the page
+    static func singleLine(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    private static let entity = ModelPattern(#"&(?:\\?#\d{1,6}|\\?#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,7});"#)
+    //* the tags that read as markup in a line, where any other <word> is text
+    static let tagNames = "a|abbr|article|b|big|blockquote|br|center|code|dd|del|details|div|dl|dt|em|figcaption|figure|font|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|s|section|small|span|strike|strong|sub|summary|sup|table|tbody|td|th|thead|tr|u|ul"
+    private static let htmlToken = #"<!--.*?-->|</?(?:\#(tagNames))(?=[\s/>])[^<>]*>|&(?:#\d{1,6}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,7});"#
+    private static let html = ModelPattern(htmlToken)
+    private static let escapedHTML = ModelPattern(#"\\[!-/:-@\[-`{-~]|"# + htmlToken)
+    private static let entities = [
+        "amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": " ", "deg": "°", "frac12": "½", "frac14": "¼", "frac34": "¾",
+        "ndash": "–", "mdash": "—", "hellip": "…", "times": "×"
+    ]
+
+    //* the text a line of markdown stands for, with no emphasis, tags, entities or escapes left in it
+    static func plainText(_ markdown: String) -> String {
+        replacing(escapedHTML, in: strippingInlineMarkers(markdown))
+    }
+
+    static func plainText(ofHTML text: String) -> String {
+        replacing(html, in: text)
+    }
+
+    //! takes each token once from the start, since &amp;lt; is the text &lt; and \<b> is the text <b>
+    private static func replacing(_ pattern: ModelPattern, in text: String) -> String {
+        guard text.contains(where: { "\\<&".contains($0) }) else { return text }
+        var result = ""
+        var cursor = text.startIndex
+        for range in pattern.ranges(in: text) {
+            result += text[cursor..<range.lowerBound] + plain(String(text[range]))
+            cursor = range.upperBound
+        }
+        return result + text[cursor...]
+    }
+
+    private static func plain(_ token: String) -> String {
+        if token.hasPrefix("\\") { return String(token.dropFirst()) }
+        if token.hasPrefix("<") { return token.lowercased().hasPrefix("<br") ? " " : "" }
+        let name = token.dropFirst().dropLast().lowercased()
+        if name.hasPrefix("#") {
+            let code = name.hasPrefix("#x") ? UInt32(name.dropFirst(2), radix: 16) : UInt32(name.dropFirst())
+            return code.flatMap(Unicode.Scalar.init).map { $0.value < 32 || $0.value == 160 ? " " : String($0) } ?? token
+        }
+        return entities[name] ?? token
     }
 }

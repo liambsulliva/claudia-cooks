@@ -17,15 +17,18 @@ enum RecipeUnitConverter {
                 converted.applyStructuredIngredientEntries(entries)
             }
         }
-        converted.steps = recipe.steps.map { convertTemperatures(in: $0, to: system) }
-        converted.tips = recipe.tips.map { convertTemperatures(in: $0, to: system) }
+        let scale = BareTemperature.scale(in: (recipe.steps + recipe.tips).joined(separator: "\n"))
+        converted.steps = recipe.steps.map { convertTemperatures(in: $0, to: system, scale: scale) }
+        converted.tips = recipe.tips.map { convertTemperatures(in: $0, to: system, scale: scale) }
         return converted
     }
 
     //* the units most of the recipe's amounts and temperatures are in, or nil when neither system leads
     static func system(of recipe: GeneratedRecipe) -> CookingMeasurementSystem? {
         let amounts = recipe.markdownIngredientLines.compactMap { amount(in: $0)?.unit.isMetric }
-        let temperatures = (recipe.steps + recipe.tips).flatMap { temperatures(in: $0).map(\.isCelsius) }
+        let texts = recipe.steps + recipe.tips
+        let scale = BareTemperature.scale(in: texts.joined(separator: "\n"))
+        let temperatures = texts.flatMap { temperatures(in: $0, scale: scale).map(\.isCelsius) }
         let metricCount = (amounts + temperatures).filter { $0 }.count
         let customaryCount = amounts.count + temperatures.count - metricCount
         guard metricCount != customaryCount else { return nil }
@@ -56,9 +59,10 @@ enum RecipeUnitConverter {
         return String(line[..<amount.start]) + text + line[amount.end...]
     }
 
-    static func convertTemperatures(in text: String, to system: CookingMeasurementSystem) -> String {
+    //* scale is the C or F the rest of the recipe uses, for a temperature written without one
+    static func convertTemperatures(in text: String, to system: CookingMeasurementSystem, scale: String? = nil) -> String {
         let wantsCelsius = system == .metric
-        let all = temperatures(in: text)
+        let all = temperatures(in: text, scale: scale)
         let shown = all.filter { $0.isCelsius == wantsCelsius }.compactMap { $0.numbers.first.flatMap { Double(text[$0]) } }
         // a temperature given both ways already shows the one asked for, and the others in the text still convert
         let found = all.filter { temperature in
@@ -81,7 +85,7 @@ enum RecipeUnitConverter {
                 cursor = number.upperBound
             }
             converted += text[cursor..<temperature.unit.lowerBound]
-            converted += unitNames[String(text[temperature.unit])] ?? ""
+            converted += temperature.isBare ? (wantsCelsius ? "°C" : "°F") : unitNames[String(text[temperature.unit])] ?? ""
             cursor = temperature.unit.upperBound
         }
         return converted + text[cursor...]
@@ -213,6 +217,8 @@ enum RecipeUnitConverter {
         var numbers: [Range<String.Index>]
         var unit: Range<String.Index>
         var isCelsius: Bool
+        //* written without a scale, so a converted one gains it
+        var isBare = false
     }
 
     private static let unitNames = [
@@ -222,11 +228,22 @@ enum RecipeUnitConverter {
 
     //* one or two numbers, an optional degree mark, then the scale, as in 350°F, 180 degrees C or 350-375 F
     private static let temperaturePattern = try? NSRegularExpression(
-        pattern: #"(?<![\w.,/])(\d{1,3})(?:\s*(?:-|–|to)\s*(\d{1,3}))?(\s*(?:°|º|degrees|deg\.?)?\s*)"#
+        pattern: #"(?<![\w.,])(?!(?<=\d/)\d{1,2}(?!\d))(\d{1,3})(?:\s*(?:-|–|to)\s*(\d{1,3}))?(\s*(?:°|º|degrees|deg\.?)?\s*)"#
             + #"(Fahrenheit|Celsius|fahrenheit|celsius|F|C|℉|℃)(?![A-Za-z])"#
     )
 
-    private static func temperatures(in text: String) -> [Temperature] {
+    private static func temperatures(in text: String, scale: String? = nil) -> [Temperature] {
+        let marked = markedTemperatures(in: text)
+        let bare = BareTemperature.found(in: text, scale: { scale ?? BareTemperature.scale(in: text) }).compactMap { found -> Temperature? in
+            let numbers = found.numbers.compactMap { Range($0, in: text) }
+            guard let whole = Range(found.range, in: text), let last = numbers.last,
+                  !marked.contains(where: { $0.numbers[0].lowerBound < whole.upperBound && whole.lowerBound < $0.unit.upperBound }) else { return nil }
+            return Temperature(numbers: numbers, unit: last.upperBound..<whole.upperBound, isCelsius: found.isCelsius, isBare: true)
+        }
+        return bare.isEmpty ? marked : (marked + bare).sorted { $0.numbers[0].lowerBound < $1.numbers[0].lowerBound }
+    }
+
+    private static func markedTemperatures(in text: String) -> [Temperature] {
         guard let temperaturePattern else { return [] }
         let matches = temperaturePattern.matches(in: text, range: NSRange(text.startIndex..., in: text))
 

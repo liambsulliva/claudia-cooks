@@ -88,6 +88,19 @@ let recipes = [
     - Calories: 500
     - Protein: 30 g
     """,
+    #"""
+    \#(head)
+
+    2\. cups are enough, \<b> or \&amp; C:\\n
+
+    Layers\: not a scene
+
+    \- no list
+
+    \=== rule
+
+    - \<i>one\</i> & 2
+    """#,
     "\(head)\n\n- one\n\n- two\n\n1. three\n\n5. four\n6. five\n\n***all* of** it 5\\*3",
     head,
     ""
@@ -134,7 +147,7 @@ enum Edit: CustomStringConvertible {
 
 let words = [
     "a", " ", "salt", " and ", "5 minutes", " 2 cups", "1", "0", "°F", "350°F", " for 10 min", "*", "**", "~~", "\\", "<b>", "&", ".", ", ", "- ", "1. ", "3. ",
-    "## ", "# ", "Layers: ", "---", "one\ntwo", "a line\n\n- b", "½ cup", "é", "🍋", "(", "  ", "bake at 350", " C"
+    "## ", "# ", "Layers: ", "---", "===", "2) ", "&amp;", "</i>", "<br>", "one\ntwo", "a line\n\n- b", "½ cup", "é", "🍋", "(", "  ", "bake at 350", " C"
 ]
 let pastes = [
     "<b>bold</b> x", "<p>one</p><p>two 3 cups</p>", "<ul><li>a</li><li>b<ul><li>c</li></ul></li></ul>", "<ol><li><p>one</p></li></ol>", "<h1>News</h1>", "<h2>Part</h2><p>x</p>",
@@ -220,7 +233,8 @@ func run(_ edit: Edit, excused: inout Set<String>) async -> Problem? {
             let isStyle = [.bold, .italic, .strikethrough].contains(format)
             let isPlain = isStyle ? formats.count == 1 || isCaret : tags == ["P"]
             await page.format(format)
-            if isPlain, problem == nil, page.markdown != old {
+            // a typed "- " becomes text once a button has made it a list and back
+            if isPlain, !before.readsAsMarkup, problem == nil, page.markdown != old {
                 problem = Problem(kind: "a command twice is not the text it started from", detail: lineChanges(page.markdown, old))
             }
         }

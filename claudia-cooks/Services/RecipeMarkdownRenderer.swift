@@ -19,7 +19,7 @@ enum RecipeMarkdownRenderer {
             [
                 htmlTitle(recipe.title, framework: framework),
                 paragraph(recipe.summary),
-                recipe.layersLine.map { RecipeLayers.line(body: MarkdownToHTML.escapeMarkdown($0)) } ?? "",
+                recipe.layersLine.map { RecipeLayers.line(body: escaped($0)) } ?? "",
                 section("Ingredients"),
                 bullets(recipe.markdownIngredientLines, emptyMessage: "No ingredients generated yet."),
                 section("Steps"),
@@ -114,7 +114,7 @@ enum RecipeMarkdownRenderer {
     }
 
     private static func htmlTitle(_ text: String, framework: RecipeFramework) -> String {
-        let escaped = MarkdownToHTML.escapeHTML(text)
+        let escaped = MarkdownToHTML.escapeHTML(MarkdownToHTML.singleLine(text))
         return "<h1 class=\"recipe-title\" style=\"color: \(framework.htmlAccentHex)\">\(escaped)</h1>"
     }
 
@@ -123,11 +123,20 @@ enum RecipeMarkdownRenderer {
     }
 
     private static func paragraph(_ text: String) -> String {
-        let escaped = MarkdownToHTML.escapeMarkdown(text)
-        return escaped.trimmingCharacters(in: .whitespaces).hasPrefix("<") ? "\\" + escaped : escaped
+        let text = listNumber.replacing(in: escaped(text), with: #"$1\\$2"#)
+        guard RecipeLayers.body(of: text) != nil, let colon = text.firstIndex(where: { ":：".contains($0) }) else { return text }
+        return text[..<colon] + #"\"# + text[colon...]
+    }
+
+    // a paragraph that starts with a number would open a list, and one of = signs is a rule
+    private static let listNumber = ModelPattern(#"^(\d*)([.)=])"#)
+
+    private static func escaped(_ text: String) -> String {
+        MarkdownToHTML.escapeMarkdown(MarkdownToHTML.singleLine(text))
     }
 
     private static func bullets(_ items: [String], emptyMessage: String? = nil) -> String {
+        let items = items.map(escaped).filter { !$0.isEmpty }
         guard !items.isEmpty else {
             if let emptyMessage {
                 return paragraph(emptyMessage)
@@ -136,18 +145,19 @@ enum RecipeMarkdownRenderer {
         }
 
         return items
-            .map { "- \(MarkdownToHTML.escapeMarkdown($0))" }
+            .map { "- \($0)" }
             .joined(separator: "\n")
     }
 
     private static func numbered(_ items: [String], emptyMessage: String) -> String {
+        let items = items.map(escaped).filter { !$0.isEmpty }
         guard !items.isEmpty else {
             return paragraph(emptyMessage)
         }
 
         return items.enumerated()
             .map { index, item in
-                "\(index + 1). \(MarkdownToHTML.escapeMarkdown(item))"
+                "\(index + 1). \(item)"
             }
             .joined(separator: "\n")
     }

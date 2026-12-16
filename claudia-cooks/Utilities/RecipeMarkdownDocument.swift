@@ -86,15 +86,18 @@ enum RecipeMarkdownDocument {
     }
 
     //* takes the Layers line off the page and puts the scene, which carries the line, above the first section
+    //* a hidden scene stays where the line was, so a save puts it back in its place
     private static func withScene(_ markdown: String, framework: RecipeFramework, mode: RecipeSceneMode) -> String {
         var kept: [String] = []
         var layers: String?
+        var layersPlace: Int?
         var firstSection: Int?
 
         for line in markdown.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if firstSection == nil, let body = RecipeLayers.body(of: trimmed), !isTyped(trimmed) {
-                layers = layers ?? body
+            if layers == nil, trimmed.first != "-", trimmed.first != "#", let body = RecipeLayers.body(of: trimmed), !isTyped(trimmed) {
+                layers = body
+                layersPlace = kept.count
                 continue
             }
             if let body = RecipeFigure.source(trimmed).flatMap({ RecipeLayers.body(of: $0) }) {
@@ -107,7 +110,6 @@ enum RecipeMarkdownDocument {
             kept.append(line)
         }
 
-        // with no section yet the line still stays off the page, at the end
         guard firstSection != nil || layers != nil else { return markdown }
         let mode = firstSection == nil ? .off : mode
         let recipe = mode == .settled ? RecipeMarkdownRecipeParser.parse(markdown, framework: framework) : nil
@@ -119,14 +121,16 @@ enum RecipeMarkdownDocument {
             ingredients: recipe?.ingredientEntries ?? []
         )
         if !scene.isEmpty {
-            kept.insert(contentsOf: firstSection == nil ? ["", scene] : [scene, ""], at: firstSection ?? kept.count)
+            let place = mode == .off ? layersPlace ?? firstSection : firstSection
+            kept.insert(contentsOf: ["", scene, ""], at: place ?? kept.count)
         }
         return kept.joined(separator: "\n")
     }
 
-    //* a Layers line typed on the paper is text, and its label saves with an escape that a written one never has
+    //* whether the line is text that only starts like the Layers line, which the app writes with a plain colon
     private static func isTyped(_ layers: String) -> Bool {
-        layers.prefix { $0 != ":" && $0 != "：" }.contains("\\")
+        let label = layers.prefix { $0 != ":" && $0 != "：" }
+        return label.contains("\\") || layers.dropFirst(label.count).first != ":"
     }
 
     private static func documentHTML(
@@ -502,7 +506,12 @@ enum RecipeMarkdownDocument {
         var BOLD = 1, ITALIC = 2, STRIKE = 4;
             var MARKS = { 1: '**', 2: '*', 4: '~~' };
             var BLOCK = /^(P|DIV|H[1-6]|UL|OL|LI|FIGURE|BLOCKQUOTE|PRE|TABLE|TBODY|THEAD|TR|TD|TH|SECTION|ARTICLE|HR)$/;
+            // the start of a line that reads as a list, a heading or a rule
+            var MARKER = /^([0-9]*)([.)]|(?<![0-9])[-+#])/;
             var HOLDS_BLOCKS = ':scope > :is(ul, ol, h1, h2, h3, figure, .scene, .macro-anchor)';
+
+            // the values that leave a style as it is around them
+            var KEEPS = /^(inherit|unset|revert|revert-layer)$/;
 
             function formatsOf(element, formats) {
                 var tag = element.tagName;
@@ -510,10 +519,10 @@ enum RecipeMarkdownDocument {
                 if (tag === 'B' || tag === 'STRONG') formats |= BOLD;
                 if (tag === 'I' || tag === 'EM') formats |= ITALIC;
                 if (tag === 'S' || tag === 'DEL' || tag === 'STRIKE') formats |= STRIKE;
-                if (style.fontWeight) {
+                if (style.fontWeight && !KEEPS.test(style.fontWeight)) {
                     formats = /bold/.test(style.fontWeight) || parseInt(style.fontWeight, 10) >= 600 ? formats | BOLD : formats & ~BOLD;
                 }
-                if (style.fontStyle) {
+                if (style.fontStyle && !KEEPS.test(style.fontStyle)) {
                     formats = style.fontStyle === 'normal' ? formats & ~ITALIC : formats | ITALIC;
                 }
                 if (/line-through/.test(style.textDecorationLine || style.textDecoration)) formats |= STRIKE;
@@ -557,14 +566,94 @@ enum RecipeMarkdownDocument {
                 return line.map(function(item) { return item.text; }).join('');
             }
 
+            //* the formats on each letter of the markdown as MarkdownToHTML pairs its markers, or null when one has no partner
+            function readFormats(markdown) {
+                var characters = Array.from(markdown);
+                var markers = [];
+                var formats = [];
+                for (var index = 0, end; index < characters.length; index = end) {
+                    var character = characters[index];
+                    end = index + 1;
+                    if (character === '\\' && end < characters.length) {
+                        if (!/[!-\/:-@\[-`{-~]/.test(characters[end])) formats.push(0);
+                        formats.push(0);
+                        end += 1;
+                        continue;
+                    }
+                    while (/[*~]/.test(character) && characters[end] === character) end++;
+                    var length = end - index;
+                    if (character !== '*' && !(character === '~' && length === 2)) {
+                        for (var count = 0; count < length; count++) formats.push(0);
+                        continue;
+                    }
+                    markers.push({
+                        character: character, length: length, count: length, place: formats.length,
+                        canOpen: end < characters.length && characters[end] !== ' ', canClose: index > 0 && characters[index - 1] !== ' '
+                    });
+                }
+                function pairs(opener, closer) {
+                    if (!opener.canOpen || !opener.count || opener.character !== closer.character) return false;
+                    return !(opener.canClose || closer.canOpen) || (opener.length + closer.length) % 3 !== 0
+                        || (opener.length % 3 === 0 && closer.length % 3 === 0);
+                }
+                markers.forEach(function(closer, place) {
+                    while (closer.canClose && closer.count) {
+                        var start = place - 1;
+                        while (start >= 0 && !pairs(markers[start], closer)) start--;
+                        if (start < 0) break;
+                        var opener = markers[start];
+                        var used = Math.min(2, opener.count, closer.count);
+                        var format = closer.character === '~' ? STRIKE : used === 2 ? BOLD : ITALIC;
+                        for (var letter = opener.place; letter < closer.place; letter++) formats[letter] |= format;
+                        opener.count -= used;
+                        closer.count -= used;
+                        markers.slice(start + 1, place).forEach(function(between) { between.canOpen = false; });
+                    }
+                });
+                return markers.some(function(marker) { return marker.count; }) ? null : formats;
+            }
+
+            //* keeps the formats that a whole word has
+            function wholeWords(line) {
+                var start = 0;
+                var words = line.slice();
+                line.forEach(function(item, index) {
+                    if (item.text !== ' ' && index + 1 < line.length) return;
+                    var end = item.text === ' ' ? index : index + 1;
+                    var shared = line.slice(start, end).reduce(function(formats, letter) { return formats & letter.formats; }, BOLD | ITALIC | STRIKE);
+                    for (var place = start; place < end; place++) words[place] = { text: line[place].text, formats: shared };
+                    start = end + 1;
+                });
+                return tidy(words);
+            }
+
+            //! stars inside a word can pair up another way, so the line is written again until it reads back as it was written
             function inlineMarkdown(line) {
+                for (var attempt = 0; attempt < 8; attempt++) {
+                    var markdown = writeInline(line);
+                    var formats = readFormats(markdown);
+                    var isRead = !!formats && formats.length === line.length;
+                    if (isRead && line.every(function(item, index) { return item.formats === formats[index]; })) return markdown;
+                    line = !isRead || attempt > 3 ? wholeWords(line)
+                        : line.map(function(item, index) { return { text: item.text, formats: formats[index] }; });
+                }
+                return writeInline(line.map(function(item) { return { text: item.text, formats: 0 }; }));
+            }
+
+            function writeInline(line) {
                 var escapesTildes = /~~/.test(plainText(line)) || line.some(function(item) { return item.formats & STRIKE; });
                 var open = [];
                 var dropped = 0;
                 var markdown = '';
-                // an escape in its label keeps a typed Layers line on the page
-                var label = /^([^a-z]*)layers?[^a-z:：]*[:：]/i.exec(plainText(line));
-                var labelStart = label ? Array.from(label[1]).length : -1;
+                // an escape before its colon keeps a typed Layers line on the page
+                var colon = line.findIndex(function(item) { return item.text === ':'; });
+                var label = plainText(line.slice(0, Math.max(colon, 0))).normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '');
+                if (!/^[0-9]*layers?$/i.test(label)) colon = -1;
+                // a tag or an entity would go when the recipe is read
+                function readsAsHTML(index) {
+                    var rest = line.slice(index, index + 80).map(function(item) { return item.text; }).join('');
+                    return /^(?:<!--|<\/?(?:\#(MarkdownToHTML.tagNames))(?=[\s\/>])|&(?:#\d{1,6}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,7});)/i.test(rest);
+                }
 
                 function lasts(format, from) {
                     var end = from;
@@ -594,7 +683,8 @@ enum RecipeMarkdownDocument {
                                 markdown += MARKS[format];
                             });
                     }
-                    var escapes = item.text === '\\' || item.text === '*' || (item.text === '~' && escapesTildes) || index === labelStart;
+                    var escapes = item.text === '\\' || item.text === '*' || (item.text === '~' && escapesTildes) || index === colon
+                        || (/[<&]/.test(item.text) && readsAsHTML(index));
                     markdown += (escapes ? '\\' : '') + item.text;
                 });
                 while (open.length) markdown += MARKS[open.pop()];
@@ -605,6 +695,9 @@ enum RecipeMarkdownDocument {
                 return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
             }
 
+            // after its mark, a row of dashes would read as a rule and [x] as a checkbox
+            function escapeItem(text) { return text.replace(/^(- |[0-9]+\. )(?=[-\s]+$|\[[ xX]?\])/, '$1\\'); }
+
             function serializeBlocks(nodes) {
                 var blocks = [];
                 var loose = [];
@@ -613,14 +706,15 @@ enum RecipeMarkdownDocument {
                     return '<h1 class="recipe-title" style="color: \#(framework.htmlAccentHex)">' + escapeHTML(title) + '</h1>';
                 }
                 // lines that read as a list, a heading or a title when they are drawn again each stand alone
-                function addParagraph(lines) {
+                function addParagraph(lines, isPlain) {
                     var plain = [];
                     function end() {
                         if (plain.length) blocks.push(plain.join('\n'));
                         plain = [];
                     }
                     lines.forEach(function(line) {
-                        var text = inlineMarkdown(line).replace(/^</, '\\<');
+                        var text = escapeItem(inlineMarkdown(line).replace(/^(?=[<=])/, '\\'));
+                        if (isPlain) text = text.replace(MARKER, '$1\\$2');
                         if (/^# ./.test(text)) {
                             if (takesTitle) {
                                 end();
@@ -630,7 +724,7 @@ enum RecipeMarkdownDocument {
                             }
                             text = '\\' + text;
                         }
-                        if (/^(?:- |##{1,2} |[0-9]+\. )/.test(text)) {
+                        if (/^(?:- |##{1,2} |[0-9]+\. |\\[-+#=]|[0-9]*\\[.)])/.test(text)) {
                             end();
                             blocks.push(text);
                         } else {
@@ -654,7 +748,7 @@ enum RecipeMarkdownDocument {
 
                     var tag = node.tagName.toLowerCase();
                     if (node.classList.contains('scene')) {
-                        if (node.dataset.layers) blocks.push(node);
+                        if (node.dataset.layers) blocks.push('\#(RecipeLayers.label): ' + node.dataset.layers);
                         return;
                     }
                     if (node.matches('.macro-chart, .macro-anchor')) {
@@ -684,12 +778,12 @@ enum RecipeMarkdownDocument {
                         lines.forEach(function(line) { blocks.push((tag === 'h3' ? '### ' : '## ') + inlineMarkdown(line)); });
                     } else if (tag === 'ul' || tag === 'ol') {
                         blocks.push(lines.map(function(line, index) {
-                            return (tag === 'ol' ? (index + node.start) + '. ' : '- ') + inlineMarkdown(line);
+                            return escapeItem((tag === 'ol' ? (index + node.start) + '. ' : '- ') + inlineMarkdown(line));
                         }).join('\n'));
                     } else if (node.querySelector(HOLDS_BLOCKS)) {
                         blocks = blocks.concat(serializeBlocks(node.childNodes));
                     } else {
-                        addParagraph(lines);
+                        addParagraph(lines, node.hasAttribute('data-plain'));
                     }
                 });
                 flush();
@@ -705,13 +799,6 @@ enum RecipeMarkdownDocument {
                 var blocks = serializeBlocks(root.childNodes);
                 var chart = root.querySelector('.macro-chart');
                 var nutrition = chart ? [chart.dataset.nutrition] : [];
-                // the Layers line goes above the first section, where a drawing looks for it
-                var scene = blocks.find(function(block) { return typeof block !== 'string' && block.matches('.scene'); });
-                if (scene) {
-                    blocks = blocks.filter(function(block) { return typeof block === 'string' || !block.matches('.scene'); });
-                    var section = blocks.findIndex(function(block) { return /^## /.test(block); });
-                    blocks.splice(section < 0 ? blocks.length : section, 0, '\#(RecipeLayers.label): ' + scene.dataset.layers);
-                }
                 var place = blocks.findIndex(function(block) { return typeof block !== 'string'; });
                 blocks.splice.apply(blocks, [place < 0 ? blocks.length : place, 0].concat(nutrition));
                 // a first line of --- would open the block that holds the file's own details
@@ -834,6 +921,28 @@ enum RecipeMarkdownDocument {
                 wrap();
             }
 
+            //* joins neighbours with the same style and takes it off lone spaces, as a save does, so the chips come out the same
+            function joinStyles(line) {
+                var TAGS = ['b, strong', 'i, em', 's, strike, del'];
+                keepLetters(line, function() {
+                    TAGS.forEach(function(tags) {
+                        line.querySelectorAll(tags).forEach(function(element) {
+                            if (!element.isConnected) return;
+                            if (!element.textContent.trim()) {
+                                unwrap(element);
+                                return;
+                            }
+                            while (element.nextSibling && element.nextSibling.nodeType === Node.ELEMENT_NODE && element.nextSibling.matches(tags)) {
+                                var next = element.nextSibling;
+                                element.append.apply(element, Array.from(next.childNodes));
+                                next.remove();
+                            }
+                        });
+                    });
+                    line.normalize();
+                });
+            }
+
             function joinLists(list) {
                 var before = list.previousElementSibling;
                 if (before && before.tagName === list.tagName) {
@@ -870,6 +979,9 @@ enum RecipeMarkdownDocument {
                     line.querySelectorAll('.ingredient-bullet-icon').forEach(function(icon) { icon.remove(); });
                     fresh.append.apply(fresh, Array.from(line.childNodes));
                     if (!fresh.firstChild) fresh.appendChild(document.createElement('br'));
+                    // an item that starts with "2. " stays text when it leaves its list
+                    var readsAsMarkup = tag === 'p' && /^(?:-|##{1,3}|[0-9]+\.)\s+\S/.test(fresh.textContent.trim());
+                    if (line.hasAttribute('data-plain') || readsAsMarkup) fresh.dataset.plain = '';
                     edges.forEach(function(edge) { if (edge.node === line) edge.node = fresh; });
                     var block = fresh;
                     if (isList) {
@@ -939,6 +1051,7 @@ enum RecipeMarkdownDocument {
                     }
                     document.execCommand('styleWithCSS', false, false);
                     document.execCommand({ bold: 'bold', italic: 'italic', strikethrough: 'strikeThrough' }[format]);
+                    if (!contentRange().collapsed) selectedLines(contentRange()).forEach(joinStyles);
                 }
                 document.body.scrollTop = scrollTop;
                 postMarkdownChange();

@@ -16,28 +16,19 @@ enum RecipeMarkdownChipRules {
         var after: String
 
         init(text full: NSString, range: NSRange) {
-            let end = range.location + range.length
             text = full.substring(with: range)
-            let start = max(0, range.location - 160)
-            before = full.substring(with: NSRange(location: start, length: range.location - start))
-            after = full.substring(with: NSRange(location: end, length: min(160, full.length - end)))
-            if let stop = sentenceEnd.ranges(in: before).last { before = String(before[stop.upperBound...]) }
-            if let stop = sentenceEnd.ranges(in: after).first {
-                // a line break ends the text, where a mark is still part of it
-                let isBreak = "\n\u{FFFC}".contains(after[stop.lowerBound])
-                after = String(after[..<(isBreak ? stop.lowerBound : stop.upperBound)])
-            }
+            (before, after) = BareTemperature.sentence(around: range, in: full)
+            // a line break ends the text, so an amount before one is at its end
+            after = after.trimmingCharacters(in: CharacterSet(charactersIn: "\n\u{FFFC}"))
         }
     }
-
-    private static let sentenceEnd = ModelPattern(#"[!?;\n\x{FFFC}]|\.(?=\s+\p{Lu})"#, options: [])
 
     // MARK: - Amounts and times
 
     static func measure(_ candidate: Candidate) -> Verdict {
         let (text, before, after) = (candidate.text, candidate.before, candidate.after)
         if enumerator.matches(before) || insideNutrition(candidate) { return .reject }
-        if text.hasSuffix("C"), bareCelsius.matches(text), chilled.matches(before), preposition.matches(before), ending.matches(after) {
+        if text.hasSuffix("C"), bareCelsius.matches(text), chilled.matches(before), preposition.matches(before), BareTemperature.ending.matches(after) {
             return .temperature
         }
         if text.lowercased().hasSuffix("in"), hyphenatedNumber.matches(after) { return .reject }
@@ -95,35 +86,16 @@ enum RecipeMarkdownChipRules {
 
     //* 40 C, too few digits to be a temperature without help and too many to be cups
     static func lowCelsius(_ candidate: Candidate) -> Verdict {
-        warmth.matches(candidate.before) && preposition.matches(candidate.before) && ending.matches(candidate.after)
+        warmth.matches(candidate.before) && preposition.matches(candidate.before) && BareTemperature.ending.matches(candidate.after)
             && !insideNutrition(candidate) ? .keep : .reject
     }
 
-    //* 350 in "bake at 350", where the scale is the one the rest of the recipe uses
     static func bareDegrees(_ candidate: Candidate, scale: () -> String?) -> Verdict {
-        let degrees = numbers(in: candidate.text)
-        guard let low = degrees.min(), let high = degrees.max(), low >= 100, high <= 550, degrees.allSatisfy({ $0 % 5 == 0 }),
-              oven.matches(candidate.before), ovenPreposition.matches(candidate.before), ending.matches(candidate.after) else {
-            return .reject
-        }
-        return low > highestCelsius || scale() != nil ? .keep : .reject
+        BareTemperature.isTemperature(candidate.text, before: candidate.before, after: candidate.after, scale: scale) ? .keep : .reject
     }
 
-    //* no oven goes past this in Celsius, so a higher number is Fahrenheit
-    private static let highestCelsius = ChipTemperature.highestCelsius
+    static func scale(in text: String) -> String? { BareTemperature.scale(in: text) }
 
-    //* C or F when every marked temperature in the text agrees, and nil when they differ or there are none
-    static func scale(in text: String) -> String? {
-        let letters = Set(marked.allGroups(in: text).compactMap { groups in
-            groups.texts.dropFirst().compactMap { $0 }.first.map { "cC℃".contains($0.prefix(1)) ? "C" : "F" }
-        })
-        return letters.count == 1 ? letters.first : nil
-    }
-
-    private static let marked = ModelPattern(
-        #"(?<![\w#.])\d{1,3}(?:\s*(?:°|º|˚|&deg;|degrees?\b|deg\b)\s*([CF])(?:elsius|ahrenheit)?\b|\s*([℃℉])|\s*(Celsius|Fahrenheit)\b)"#
-            + #"|(?<![\w#.])\d{3}\s?((?-i:[CF]))\b"#
-    )
     private static let bareScale = ModelPattern(#"^[-−]?[\d\s]+(?:[FC]?\s*(?:to|or|[-‐‑–—])\s*[\d\s]+)?\s*[FC]$"#, options: [])
     private static let bareCelsius = ModelPattern(#"^\d(?:\s*(?:to|or|[-‐‑–—])\s*\d)?\s?C$"#, options: [])
     private static let chilled = ModelPattern(#"\b(?:chill\w*|stor(?:e|ed|es|ing|age)|refrigerat\w*|fridge|freez\w*|cool\w*|cold|keep|kept)\b"#)
@@ -134,16 +106,6 @@ enum RecipeMarkdownChipRules {
     )
     private static let preposition = ModelPattern(
         #"(?:\b(?:at|to|below|under|above|over|around|about|near|is|reaches|reach|hits|until|than|between)|[≤<=~(])\s*$"#
-    )
-    private static let oven = ModelPattern(
-        #"\b(?:bak(?:e|ed|ing)(?!\s+(?:powder|soda))|roast(?:ed|ing)?|(?:pre)?heat(?:ed|ing)?|oven|broil\w*|air[-\s]?fr\w+|(?:deep[-\s])?fry\w*|"#
-            + #"grill\w*|smok(?:e|er|ing)|temperature|thermometer|internal)\b"#
-    )
-    private static let ovenPreposition = ModelPattern(
-        #"\b(?:at|to|of|reaches|reads|hits|oven|bake|roast|preheat)\s+(?:(?:about|around|roughly)\s+)?$"#
-    )
-    private static let ending = ModelPattern(
-        #"^\s*(?:$|[.,;:)(!—–/]|(?:for|until|and|or|then|on|in|with|while|if|before|overnight|within|right|when|as|during|through|fan|convection)\b)"#
     )
     private static let nutrition = ModelPattern(#"(?:\d+\s*g?\s*[PCFK]\b[\s/,|·•+–-]*){2,}"#, options: [])
 

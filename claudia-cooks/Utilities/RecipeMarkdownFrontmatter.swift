@@ -65,6 +65,11 @@ enum RecipeMarkdownFrontmatter {
         }
 
         let jsonLines = lines[1..<closingLineIndex]
+        // a page can also open with a rule, and then the text up to the next one is part of it
+        let opening = jsonLines.first { !$0.allSatisfy(\.isWhitespace) }?.trimmingCharacters(in: .whitespaces) ?? "{"
+        guard opening.hasPrefix("{") || opening.hasPrefix("#") || opening.range(of: #"^[\w-]+\s*:"#, options: .regularExpression) != nil else {
+            return (nil, markdown)
+        }
         let metadata = decodeMetadata(from: jsonLines.joined(separator: "\n"))
         let bodyLines = lines[(closingLineIndex + 1)...]
         let body = bodyLines.joined(separator: "\n")

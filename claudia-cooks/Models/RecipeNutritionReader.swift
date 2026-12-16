@@ -26,7 +26,7 @@ nonisolated enum RecipeNutritionReader {
     private static let ignoredNumber = ModelPattern(#"[(\[]?\d+(?:[.,]\d+)?\s*(?:%|kj\b|mg\b|mcg\b|µg\b|milligrams?\b)(?:\s*(?:dv|daily value|rda))?[)\]]?"#)
     private static let token = ModelPattern(
         #"(\d{1,3}(?:[,.]\d{3})+(?!\d)|\d+(?:[.,]\d+)?)(?:\s*(?:-|–|—|to|~)\s*(\d+(?:[.,]\d+)?))?(?:\s*(?:g|gr|grams?|gramos|grammes?|グラム|그램|克)(?![\p{L}]))?"#
-            + #"|((?:saturated|sat\.?|trans|unsaturated)\s*fats?|of which \w+|(?:dietary\s+)?fib(?:er|re)|(?:added\s+)?sugars?|sodium|salt|cholesterol|potassium|iron|calcium|ballaststoffe|fibra|fibres|azúcar(?:es)?|zucker|食物繊維|食塩|나트륨|당류|钠|糖)"#
+            + #"|(vitamins?\s+[a-k]\d{0,2}\b|(?:saturated|sat\.?|trans|unsaturated)\s*fats?|of which \w+|(?:dietary\s+)?fib(?:er|re)|(?:added\s+)?sugars?|sodium|salt|cholesterol|potassium|iron|calcium|ballaststoffe|fibra|fibres|azúcar(?:es)?|zucker|食物繊維|食塩|나트륨|당류|钠|糖)"#
             + #"|(servings?|serves|yields?|makes|portions?|people|persons|raciones|porciones|porción|porzioni|porções|portionen|personen|porties|人前|人分|인분|份(?:数|量)?)"#
             + #"|(kcals?|calories?|calor[ií]as?|kalorien|calorie[ëe]n|energy|energie|energ[ií]a|cals?\b|大卡|千卡|カロリー|エネルギー|칼로리|열량|热量|卡路里)"#
             + #"|(prote[ií]nas?|proteins?|prot[ée]ines?|proteine|eiwei(?:ß|ss|tten)|eiwit(?:ten)?|prot\b\.?|タンパク質|たんぱく質|단백질|蛋白质|(?<![\p{L}])p(?![\p{L}]))"#
@@ -35,7 +35,8 @@ nonisolated enum RecipeNutritionReader {
             + #"|([,;\n•·()]|[.。](?=\s|$))"#
     )
 
-    static func read(_ raw: String) -> RecipeMacros? {
+    //* a bare number counts the servings, unless the line may be about something else
+    static func read(_ raw: String, countsBareNumber: Bool = true) -> RecipeMacros? {
         var text = perServing.replacing(in: raw.lowercased(), with: " ")
         text = unitNote.replacing(in: text, with: " ")
         text = ignoredNumber.replacing(in: text, with: " ")
@@ -99,7 +100,7 @@ nonisolated enum RecipeNutritionReader {
             macros = RecipeMacros(
                 servings: unnamed[0], calories: unnamed[1], proteinGrams: unnamed[2], carbsGrams: unnamed[3], fatGrams: unnamed[4]
             )
-        } else if macros.servings == nil, let first = unnamed.first, (1...24).contains(first) {
+        } else if countsBareNumber, macros.servings == nil, let first = unnamed.first, (1...24).contains(first) {
             macros.servings = first
         }
         return macros.hasAnyContent ? macros : nil
@@ -149,6 +150,6 @@ nonisolated enum RecipeNutritionReader {
     private static func value(_ text: String) -> Double? {
         // 1,234 and 1.234 are both a thousand and some when three digits follow
         let isGrouped = text.count > 4 && text.dropLast(3).last.map { ",.".contains($0) } == true
-        return Double(isGrouped ? text.filter(\.isNumber) : text.replacingOccurrences(of: ",", with: "."))
+        return Double(isGrouped ? text.filter(\.isNumber) : text.replacingOccurrences(of: ",", with: ".")).flatMap { $0 < 1_000_000 ? $0 : nil }
     }
 }

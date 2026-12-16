@@ -85,6 +85,27 @@ await start()
 Check.equal(await page.resave(), recipe, "the recipe as first saved")
 await check("the recipe as drawn")
 
+// MARK: - Text that looks like markup
+
+// a recipe's own text survives a save by the page and a redraw, whatever it looks like
+for text in [
+    "2. cups are enough", "2) cups", "2024. A year", "Layers: Rice > Chicken", "[x] done", "-", "=== a rule", "= one", "- a dash", "+ a plus", "# a hash", "## two", "---",
+    "a <b>bold</b> word", "<b>bold</b> first", "salt &amp; pepper", "salt & pepper", "&deg; and &#176;", #"C:\n and \* too"#, "5 < 6 > 4", "a ~~b~~ **c**", "<!-- a note",
+    "1.5 cups", ".5 cup", "<z> and </p>"
+] {
+    let written = GeneratedRecipe(
+        title: "Chicken Bowl", summary: text, macros: nil, ingredients: ["2 cups rice", text], steps: [text, "Serve."], tips: [text]
+    )
+    let markdown = RecipeMarkdownRenderer.render(recipe: written, framework: .bowls)
+    let read = RecipeMarkdownRecipeParser.parse(markdown, framework: .bowls)
+    await start(markdown)
+    let drawn = await page.read()
+    Check.equal(drawn.lines.filter { $0.text == text }.map(\.tag), ["p", "ul", "ol", "ul"], "\(text): the lines that show it")
+    let saved = await page.resave()
+    await check("\(text) saved by the page", keepsLetters: drawn)
+    Check.equal(outline(RecipeMarkdownRecipeParser.parse(saved, framework: .bowls)), outline(read), "\(text): the recipe read from the page's text")
+}
+
 // MARK: - Every command on every selection
 
 let first = ".recipe-body p:nth-of-type(1)", second = ".recipe-body p:nth-of-type(2)", third = ".recipe-body p:nth-of-type(3)"

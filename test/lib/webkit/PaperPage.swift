@@ -211,7 +211,7 @@ final class PaperPage {
 
     //* the text's elements, without the pictures of its icons
     func markup() async -> String {
-        await text("document.querySelector('.recipe-body').innerHTML.replace(/<button.*?<.button>/g, '').replace(/ data-chip-kind=\"\\w+\"/g, '')")
+        await text("document.querySelector('.recipe-body').innerHTML.replace(/<figure.*?<.figure>/gs, '').replace(/<button.*?<.button>/g, '').replace(/ data-chip-kind=\"\\w+\"/g, '')")
     }
     func strings(_ script: String) async -> [String] { await run("return \(script);") as? [String] ?? [] }
     func text(_ script: String) async -> String { await run("return String(\(script));") as? String ?? "" }
@@ -380,7 +380,7 @@ final class PaperPage {
             isChipNext: function(isForward) {
                 var selection = window.getSelection();
                 if (!selection.rangeCount || !selection.isCollapsed || selection.focusNode.nodeType !== 3) return false;
-                var line = selection.focusNode.parentElement.closest('li, p, div');
+                var line = selection.focusNode.parentElement.closest('li, p, h1, h2, h3');
                 if (!line) return false;
                 var nodes = textNodes(line);
                 var index = nodes.indexOf(selection.focusNode);
