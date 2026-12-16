@@ -123,9 +123,11 @@ await caret("h1")
 await run("document.execCommand('bold'); document.execCommand('insertUnorderedList');")
 await type(" Deluxe")
 must(await isTrue("!document.querySelector('h1').firstElementChild"), "the title took markup")
-// a title half typed is not the recipe's name yet, so its file isn't renamed letter by letter
-try? await Task.sleep(for: .milliseconds(400))
-must(posts.allSatisfy { $0 == paper }, "a title saved while it was being typed")
+// the title saves as it is typed, so a redraw or the keyboard leaving the paper can't lose it
+expect(await saved(), paper.replacingOccurrences(of: "Chicken Bowl<", with: "Chicken Bowl Deluxe<"), "a typed title")
+await show(posts.last!)
+expect(await text("document.querySelector('h1').textContent"), "Chicken Bowl Deluxe", "the title after the page was drawn again")
+await caret("h1")
 func press(_ key: String, shift: Bool = false) async -> Bool {
     await isTrue("!document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '\(key)', shiftKey: \(shift), bubbles: true, cancelable: true }))")
 }
@@ -133,10 +135,21 @@ func press(_ key: String, shift: Bool = false) async -> Bool {
 must(await press("Enter", shift: true), "Shift and Return in the title were left to the page")
 await caret("h1")
 await type(" a\\nb")
+try? await Task.sleep(for: .milliseconds(50))
 expect(await text("document.querySelector('h1').textContent + document.querySelectorAll('h1 br').length"), "Chicken Bowl Deluxe a b0", "a pasted line break")
+// a line break put into the middle leaves the caret by the new text, not at the title's end
+await run("var node = document.querySelector('h1').firstChild; window.getSelection().collapse(node, 3);")
+await type("x\\ny")
+try? await Task.sleep(for: .milliseconds(50))
+expect(await text("document.querySelector('h1').textContent"), "Chix ycken Bowl Deluxe a b", "the title after a break mid title")
+let midCaret = await text("(function() { var s = window.getSelection(); return s.focusNode.data.slice(0, s.focusOffset); })()")
+precondition(midCaret == "Chix " || midCaret == "Chix y", "the caret after a break mid title is after \(midCaret)")
+await run("var node = document.querySelector('h1').firstChild; window.getSelection().collapse(node, 6);")
+for _ in 0..<3 { await backspace() }
+await caret("h1")
 for _ in 0..<4 { await backspace() }
 must(await press("Enter"), "Return in the title was left to the page")
-expect(await saved(), paper.replacingOccurrences(of: "Chicken Bowl<", with: "Chicken Bowl Deluxe<"), "a typed title")
+expect(await saved(), paper.replacingOccurrences(of: "Chicken Bowl<", with: "Chicken Bowl Deluxe<"), "the title after the breaks were taken out")
 must(await isTrue("document.activeElement.matches('.recipe-body') && document.querySelector('.recipe-body').contains(window.getSelection().focusNode)"))
 expect(await text("document.querySelector('h1').textContent"), "Chicken Bowl Deluxe", "the title after Return")
 must(await press("ArrowUp"), "the up arrow on the first line stayed in the text")
@@ -146,18 +159,27 @@ must(await isTrue("document.activeElement.matches('.recipe-body')"))
 await caret("ol li:last-child")
 must(!(await press("ArrowUp")), "the up arrow left the text from its last line")
 
-// a title backspaced away one letter at a time never saves a shorter name, and comes back when the caret leaves
+// a title backspaced away one letter at a time ends as the title it was, not as its last letter
 await caret("h1")
-let titled = posts.count
 for _ in 0..<"Chicken Bowl Deluxe".count {
     await backspace()
-    try? await Task.sleep(for: .milliseconds(30))
+    try? await Task.sleep(for: .milliseconds(300))
 }
 expect(await text("document.querySelector('h1').textContent"), "", "the emptied title")
 try? await Task.sleep(for: .milliseconds(400))
-must(posts[titled...].allSatisfy { $0.contains(">Chicken Bowl Deluxe</h1>") }, posts.last!)
+must(posts.contains { $0.contains(">C</h1>") } && posts.last!.contains(">Chicken Bowl Deluxe</h1>"), posts.last!)
+// the keyboard leaving the paper sends blur alone, and that puts the text back too
+await run("document.querySelector('h1').dispatchEvent(new Event('blur'));")
+expect(await text("document.querySelector('h1').textContent"), "Chicken Bowl Deluxe", "the title after the keyboard left")
 await caret(".recipe-body p")
-expect(await text("document.querySelector('h1').textContent"), "Chicken Bowl Deluxe", "the title after the caret left")
+
+// a title under other text is still the title when the page saves
+let notes = "Notes first.\n\n\(title)\n\n## Steps\n\n1. Heat the oil."
+await show(notes)
+await caret(".recipe-body p")
+await type(" More.")
+expect(await saved(), notes.replacingOccurrences(of: "first.", with: "first. More."), "a page with text above its title")
+await show(paper.replacingOccurrences(of: "Chicken Bowl<", with: "Chicken Bowl Deluxe<"))
 
 // a heading pasted into the text is a section, and the title stays the title
 await caret(".recipe-body p")
@@ -257,6 +279,17 @@ await caret("ol li:first-child")
 await run("var node = document.querySelector('ol li:last-child').firstChild; node.data = node.data.replace(' the', '\\u00a0the');")
 await show(paper.replacingOccurrences(of: "Heat the oil.", with: "Heat the oil well."))
 expect(await text(caretLine), "Heat the oil well.|Heat the oil well", "the caret after text changed above a non-breaking space")
+
+// a line break inside a step is a line of its own, so text taken back above it leaves the caret above
+await show(paper)
+await run("document.querySelector('.recipe-body p').append(' More'); document.querySelector('ol li').innerHTML = 'Heat the oil.<br>Then wait.';")
+await caret(".recipe-body p")
+await show(paper.replacingOccurrences(of: "1. Heat the oil.\n2. Cook", with: "1. Heat the oil.\n2. Then wait.\n3. Cook"))
+expect(await text(caretLine), "A quick dinner.|A quick dinner.", "the caret after an undo above a line break")
+await run("document.querySelector('ol').children[1].remove(); document.querySelector('ol li').innerHTML = 'Heat the oil.<br>Then wait.';")
+await run("var line = document.querySelector('ol li').lastChild; window.getSelection().collapse(line, 0); document.querySelector('.recipe-body').focus(); window.getSelection().collapse(line, 0);")
+await show(paper.replacingOccurrences(of: "1. Heat the oil.\n2. Cook", with: "1. Heat the oil.\n2. Then wait.\n3. Cook"))
+expect(await text(caretLine), "Then wait.|", "a caret after a line break, on the same page drawn again")
 
 // MARK: - Undo
 

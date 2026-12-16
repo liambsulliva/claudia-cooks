@@ -429,8 +429,7 @@ enum RecipeMarkdownDocument {
 
             //* hands over text typed since the last post, for an undo that comes before it was sent
             window.claudiaFlushPendingEdit = function() {
-                var hasTitle = commitTitle();
-                if (pendingPost === null && !hasTitle) {
+                if (pendingPost === null) {
                     return null;
                 }
                 window.claudiaCancelPendingEdit();
@@ -627,9 +626,9 @@ enum RecipeMarkdownDocument {
                         return;
                     }
                     var lines = readLines([node]);
-                    if (tag === 'h1' && !node.closest('.recipe-body')) {
-                        // the title being typed saves once the caret leaves it, so the file isn't renamed letter by letter
-                        var title = node.dataset.title !== undefined ? node.dataset.title : lines.map(plainText).join(' ');
+                    // an h1 the recipe came with is a title, wherever it sits, and one pasted into the text is a section
+                    if (tag === 'h1' && (node.claudiaIsTitle || !node.closest('.recipe-body'))) {
+                        var title = lines.map(plainText).join(' ') || node.dataset.title || '';
                         if (title) {
                             blocks.push('<h1 class="recipe-title" style="color: \#(framework.htmlAccentHex)">' + escapeHTML(title) + '</h1>');
                         }
@@ -815,6 +814,7 @@ enum RecipeMarkdownDocument {
                     title.setAttribute('contenteditable', isInteractive() ? 'plaintext-only' : 'false');
                     title.dataset.title = title.textContent.trim();
                 }
+                host.querySelectorAll('h1').forEach(function(heading) { heading.claudiaIsTitle = true; });
                 document.execCommand('defaultParagraphSeparator', false, 'p');
                 chipBlocks().forEach(function(block) { block.claudiaChipText = readBlock(block).text; });
             };
@@ -826,24 +826,43 @@ enum RecipeMarkdownDocument {
                     // an emptied title shows its last text as a placeholder, which a stray br would hide
                     if (title.firstChild) title.textContent = '';
                 } else if (title.firstElementChild || /[\n\r]/.test(title.textContent)) {
-                    // a pasted line break would split the title over two lines
-                    title.textContent = title.innerText.replace(/\s+/g, ' ');
-                    if (document.activeElement === title) placeCaretAtEdge(title, true);
+                    // WebKit can still be part way through the insert, so the lines are joined once it is done
+                    window.setTimeout(joinTitleLines, 0);
                 }
             }
 
-            //* takes the typed title as the recipe's title, or puts the last one back when it was emptied
-            function commitTitle() {
+            // a pasted line break would split the title over two lines
+            function joinTitleLines() {
                 var title = titleElement();
-                if (!title || title.dataset.title === undefined) return false;
-                var text = title.textContent.replace(/\s+/g, ' ').trim();
-                if (!text) {
-                    title.textContent = title.dataset.title;
-                    return false;
+                if (title && (title.firstElementChild || /[\n\r]/.test(title.textContent))) {
+                    var selection = window.getSelection();
+                    var typed = null;
+                    if (selection.rangeCount && title.contains(selection.focusNode)) {
+                        var lead = document.createRange();
+                        lead.selectNodeContents(title);
+                        lead.setEnd(selection.focusNode, selection.focusOffset);
+                        var copy = document.createElement('div');
+                        copy.appendChild(lead.cloneContents());
+                        copy.querySelectorAll('br').forEach(function(line) { line.replaceWith(' '); });
+                        typed = copy.textContent.replace(/\s+/g, ' ').length;
+                    }
+                    title.textContent = title.innerText.replace(/\s+/g, ' ');
+                    if (typed !== null && title.firstChild) {
+                        selection.collapse(title.firstChild, Math.min(typed, title.firstChild.length));
+                    }
                 }
-                if (text === title.dataset.title) return false;
-                title.dataset.title = text;
-                return true;
+            }
+
+            //* when the caret leaves the title, an emptied one gets its last text back and a typed one becomes that text
+            function settleTitle(event) {
+                var title = titleElement();
+                if (!title || event.target !== title || title.dataset.title === undefined) return;
+                var text = title.textContent.replace(/\s+/g, ' ').trim();
+                if (text) {
+                    title.dataset.title = text;
+                } else {
+                    title.textContent = title.dataset.title;
+                }
             }
 
             function keepSelection(change) {
@@ -860,7 +879,7 @@ enum RecipeMarkdownDocument {
                 var host = bodyHost();
                 if (!host || !isInteractive()) return;
                 var stale = Array.from(host.querySelectorAll('h1, font, span[style]:not(.rich-chip)')).filter(function(element) {
-                    return !element.closest('[contenteditable="false"], figure, .scene, .macro-chart, .macro-anchor');
+                    return !element.claudiaIsTitle && !element.closest('[contenteditable="false"], figure, .scene, .macro-chart, .macro-anchor');
                 });
                 var empty = Array.from(host.querySelectorAll('.rich-chip')).filter(function(chip) { return !chip.textContent; });
                 if (!stale.length && !empty.length) return;
@@ -955,9 +974,9 @@ enum RecipeMarkdownDocument {
                 }
             });
 
-            root.addEventListener('focusout', function(event) {
-                if (event.target === titleElement() && commitTitle()) postMarkdownChange();
-            });
+            // the keyboard leaving the paper sends blur alone, which doesn't bubble
+            root.addEventListener('focusout', settleTitle);
+            root.addEventListener('blur', settleTitle, true);
 
             // a click on the page's margin lands on the nearest text, as it would if the whole page were editable
             document.addEventListener('mousedown', function(event) {
@@ -980,18 +999,22 @@ enum RecipeMarkdownDocument {
 
             // MARK: the caret across a swap
 
-            function lineOf(node) {
-                return (node.nodeType === Node.TEXT_NODE ? node.parentElement : node).closest(LINES);
-            }
-
-            //* the page's text as it saves: one line per block, with runs of spaces and non-breaking spaces as one space
-            function readPage() {
-                var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+            //* the page's text as it saves: one line per block or br, with runs of spaces and non-breaking spaces as one space
+            //* caret is where the given place falls in that text, with the end of a line and the start of the next kept apart
+            function readPage(caretNode, caretOffset) {
+                var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
                 var text = '';
                 // the text node and the offset in it that each letter came from, with null for a line break
                 var nodes = [];
                 var offsets = [];
                 var line = null;
+                var isBroken = false;
+                var caret = null;
+                // a caret between elements sits before the child it points at, or at the end of its element
+                var isElementCaret = !!caretNode && caretNode.nodeType === Node.ELEMENT_NODE;
+                var caretChild = isElementCaret ? caretNode.childNodes[caretOffset] || null : null;
+                var isInside = caretNode === root;
+                var isWaiting = false;
                 var node;
                 function trim() {
                     while (text.slice(-1) === ' ') {
@@ -999,18 +1022,39 @@ enum RecipeMarkdownDocument {
                         nodes.pop();
                         offsets.pop();
                     }
+                    if (caret !== null && caret > text.length) caret = text.length;
                 }
                 while ((node = walker.nextNode())) {
+                    if (isElementCaret && caret === null && !isWaiting) {
+                        // before a child the caret is on that child's line, and at an element's end it stays on the last one
+                        if (caretChild) {
+                            isWaiting = node === caretChild;
+                        } else if (caretNode.contains(node)) {
+                            isInside = true;
+                        } else if (isInside) {
+                            caret = text.length;
+                        }
+                    }
+                    if (node.nodeType === Node.ELEMENT_NODE) {
+                        if (node.tagName === 'BR') isBroken = true;
+                        continue;
+                    }
                     if (!node.data.trim() && node.parentElement.matches('#claudia-content, .recipe-body, ul, ol')) continue;
-                    var next = lineOf(node);
-                    if (text && next !== line) {
+                    var next = node.parentElement.closest(LINES);
+                    if (text && (next !== line || isBroken)) {
                         trim();
                         text += '\n';
                         nodes.push(null);
                         offsets.push(0);
                     }
                     line = next;
-                    for (var index = 0; index < node.length; index++) {
+                    isBroken = false;
+                    for (var index = 0; index <= node.length; index++) {
+                        if ((node === caretNode && index === caretOffset) || isWaiting) {
+                            caret = text.length;
+                            isWaiting = false;
+                        }
+                        if (index === node.length) break;
                         var letter = /\s/.test(node.data[index]) ? ' ' : node.data[index];
                         if (letter === ' ' && (!text || /[ \n]/.test(text.slice(-1)))) continue;
                         text += letter;
@@ -1019,44 +1063,25 @@ enum RecipeMarkdownDocument {
                     }
                 }
                 trim();
-                return { text: text, nodes: nodes, offsets: offsets };
+                if (caretNode && caret === null) caret = text.length;
+                return { text: text, nodes: nodes, offsets: offsets, caret: caret };
             }
 
             //* the page's text and where the caret is in it, or null when the page has no focus
             window.claudiaReadCaret = function() {
                 var active = document.activeElement;
                 if (!active || active === document.body || !root.contains(active)) return null;
-                var page = readPage();
                 var selection = window.getSelection();
-                var offset = null;
-                if (selection.rangeCount && root.contains(selection.focusNode)) {
-                    var caret = document.createRange();
-                    caret.setStart(selection.focusNode, selection.focusOffset);
-                    // the last letter before the caret
-                    var last = -1;
-                    var isBefore = new Map();
-                    page.nodes.forEach(function(node, index) {
-                        if (!node) return;
-                        if (node === selection.focusNode) {
-                            if (page.offsets[index] < selection.focusOffset) last = index;
-                        } else {
-                            if (!isBefore.has(node)) isBefore.set(node, caret.comparePoint(node, 0) < 0);
-                            if (isBefore.get(node)) last = index;
-                        }
-                    });
-                    offset = last + 1;
-                    // the end of one line and the start of the next are one place in the text, so the caret's own line decides
-                    var isNextLine = last >= 0 && page.text[offset] === '\n' && lineOf(selection.focusNode) !== lineOf(page.nodes[last]);
-                    if (isNextLine) offset += 1;
-                }
-                return { text: page.text, offset: offset };
+                var hasCaret = selection.rangeCount && root.contains(selection.focusNode);
+                var page = hasCaret ? readPage(selection.focusNode, selection.focusOffset) : readPage(null, 0);
+                return { text: page.text, offset: page.caret };
             };
 
             //* puts the caret back after a swap, at the end of what changed when the text is different
             window.claudiaRestoreCaret = function(before) {
                 var host = bodyHost();
                 if (!before || !host || !isInteractive()) return;
-                var page = readPage();
+                var page = readPage(null, 0);
                 var text = page.text;
                 var offset = before.offset;
                 if (text !== before.text) {
