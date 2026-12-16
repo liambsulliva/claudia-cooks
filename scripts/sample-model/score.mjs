@@ -14,6 +14,9 @@ const number = (text) => {
   const [, whole, over, under] = text.match(/^(\d+(?:\.\d+)?(?!\s*\/|\d))?\s*(?:(\d+)\/(\d+))?/);
   return Number(whole ?? 0) + (over ? over / under : 0);
 };
+// scaling can change the spoon, as in 2 tbsp to 1/4 cup
+const spoons = { tsp: 1, tbsp: 3, cup: 48, cups: 48 };
+const size = (amount) => number(amount) * (spoons[amount.match(/[a-z]+/i)?.[0]] ?? 1);
 const repeated = (items) => items.find((item, index) => items.indexOf(item) !== index);
 
 // the line that hands a change of servings or units to the app
@@ -39,7 +42,7 @@ const faults = ({ before, after }, check) => {
     const wrong = ingredients(after).filter(([amount, food]) => {
       const index = left.findIndex((cells) => cells[1] === food);
       if (index < 0) return true;
-      const ratio = number(amount) / number(left.splice(index, 1)[0][0]) / check.scale;
+      const ratio = size(amount) / size(left.splice(index, 1)[0][0]) / check.scale;
       return ratio < 0.8 || ratio > 1.25;
     });
     if (wrong.length || left.length) found.push(`scaled wrong: ${wrong.map((cells) => cells[1]).join(", ") || "lost a line"}`);
@@ -59,14 +62,14 @@ for (const label of labels) {
     const check = set.checks[set.requests.indexOf(edit.request)];
     const isHandedOver = faults(edit, check).length > 0 && handsOver(edit, check);
     const found = isHandedOver ? [] : faults(edit, check);
-    if (!found.length) right += 1;
     if (isHandedOver) handedOver += 1;
-    console.log(`${found.length ? "WRONG" : "right"}  ${edit.base}: "${edit.request}"${edit.isRewrite ? ", rewrite" : ""}, ${edit.run.seconds} s, ${edit.run.completionTokens} tokens${found.map((fault) => `\n         ${fault}`).join("")}`);
+    else if (!found.length) right += 1;
+    console.log(`${isHandedOver ? "NO-OP" : found.length ? "WRONG" : "right"}  ${edit.base}: "${edit.request}"${edit.isRewrite ? ", rewrite" : ""}, ${edit.run.seconds} s, ${edit.run.completionTokens} tokens${found.map((fault) => `\n         ${fault}`).join("")}`);
     if (process.argv.includes("--replies")) console.log(`${edit.reply}\n`);
   }
   const times = edits.map((edit) => edit.run.seconds).sort((a, b) => a - b);
   console.log(
-    `${label}: ${right} of ${edits.length} right${handedOver ? ` (${handedOver} by the right line alone)` : ""}, ${edits.filter((edit) => edit.isRewrite).length} rewrites, ${(total((edit) => edit.run.seconds) / edits.length).toFixed(1)} s mean, ` +
+    `${label}: ${right} of ${edits.length} right${handedOver ? ` + ${handedOver} right commands the app did nothing with` : ""}, ${edits.filter((edit) => edit.isRewrite).length} rewrites, ${(total((edit) => edit.run.seconds) / edits.length).toFixed(1)} s mean, ` +
       `${times[Math.floor(times.length / 2)]} s median, ${times.at(-1)} s longest, ${(total((edit) => edit.run.firstTokenSeconds) / edits.length).toFixed(1)} s to the first token, ` +
       `${Math.round(total((edit) => edit.run.completionTokens) / edits.length)} tokens written, ${edits.filter((edit) => edit.run.finish !== "stop").length} cut off\n`,
   );

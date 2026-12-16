@@ -342,6 +342,50 @@ for edit in prompts.edits {
     }
 }
 
+// MARK: - Replies to the prompt that asks for edit lines
+
+struct EditLines: Decodable {
+    var base: String
+    var request: String
+    var before: String
+    var reply: String
+}
+let editLines = try JSONDecoder().decode([EditLines].self, from: Data(contentsOf: folder.appendingPathComponent("edit-lines.json")))
+func applied(_ reply: String, to recipe: GeneratedRecipe) -> RecipeEditPatchResult {
+    RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: reply, to: recipe), to: recipe)
+}
+for edit in editLines {
+    let name = "\(edit.base), \"\(edit.request)\""
+    let base = RecipeResponseParser.recipe(from: edit.before)!
+    let whole = applied(edit.reply, to: base)
+    Check.that(!whole.changes.isEmpty, "\(name): changed nothing")
+    let page = [whole.recipe.title, whole.recipe.summary] + whole.recipe.ingredients + whole.recipe.steps + whole.recipe.tips + whole.recipe.extras
+    for line in page {
+        Check.that(line.range(of: #"^(set|replace|add|remove) |^[IPK]\d+:|^\d+\. "#, options: .regularExpression) == nil, "\(name): \"\(line)\" is on the page")
+    }
+
+    // cut off, each list is as it was, or has every change, or has only what a new serving count or unit system does to it
+    let settings = edit.reply.components(separatedBy: "\n").filter { $0.hasPrefix("set servings:") || $0.hasPrefix("set units:") }.joined(separator: "\n")
+    let valid = [base, whole.recipe, applied(settings, to: base).recipe]
+    for length in 1..<edit.reply.count {
+        let recipe = applied(RecipeEditReply.finishedPart(of: String(edit.reply.prefix(length))), to: base).recipe
+        for (part, lines) in [("ingredients", valid.map(\.ingredients)), ("steps", valid.map(\.steps)), ("tips", valid.map(\.tips))] {
+            let now = part == "ingredients" ? recipe.ingredients : part == "steps" ? recipe.steps : recipe.tips
+            Check.that(lines.contains(now), "\(name), cut off after \(length) characters: half of the \(part) changed")
+        }
+    }
+}
+func edit(_ base: String, _ request: String) -> GeneratedRecipe {
+    let edit = editLines.last { $0.base == base && $0.request.hasPrefix(request) }!
+    return applied(edit.reply, to: RecipeResponseParser.recipe(from: edit.before)!).recipe
+}
+Check.equal(edit("handheld-tacos", "make it for 8").ingredients.first?.hasPrefix("2 lb"), true, "the tacos for 8 people have twice the shrimp")
+Check.equal(edit("saute-stir-fry", "scale it to 2").macros?.servings, 2, "the stir-fry serves 2")
+Check.that(!edit("bowl-grain-metric", "use US").ingredients.joined().contains("0 g"), "the farro bowl still has grams")
+// the model wrote "remove P4" and then "replace P4", and "P7: Serve warm." in a recipe with 6 steps
+Check.that(edit("bowl-poke", "I don't have radish").steps.last?.contains("radish") == false, "the poke bowl's last step still has radish")
+Check.equal(edit("bake-gratin", "split the last").steps.count, 7, "the gratin's steps")
+
 Check.finish("Real model output")
 SWIFT
 run_with_core "$out/main.swift" "$core_root/test/fixtures/model-output"
