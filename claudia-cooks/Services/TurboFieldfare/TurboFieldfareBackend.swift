@@ -249,7 +249,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 return
             }
 
-            if let partial = RecipeLineFormatParser.parseRecipe(accumulated) {
+            if let partial = RecipeResponseParser.recipe(from: accumulated, isComplete: false) {
                 didEmitFirstPartial = true
                 lastParseInstant = now
                 onPartialResponse(partial)
@@ -268,7 +268,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         lastPromptExceededBudget = completion.metrics.promptTokens > Self.maxPromptTokenBudget
         logMetrics(completion.metrics, phase: "generate")
 
-        guard var recipe = RecipeLineFormatParser.parseRecipe(completion.content),
+        guard var recipe = RecipeResponseParser.recipe(from: completion.content),
               recipe.hasMinimumRecipeContent else {
             continuationState = nil
             throw TurboFieldfareError.invalidRecipePayload
@@ -397,7 +397,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         await serverController.markHealthy()
         logMetrics(completion.metrics, phase: canContinue ? "edit_continuation" : "edit_fresh")
 
-        let calls = RecipeLineFormatParser.parseEditLines(completion.content)
+        let calls = RecipeResponseParser.edits(from: completion.content, to: recipe)
         guard !calls.isEmpty else {
             throw TurboFieldfareError.invalidRecipeEditPayload
         }

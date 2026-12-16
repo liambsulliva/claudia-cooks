@@ -29,249 +29,76 @@ enum RecipeEditSection: String, Sendable {
     case macros
 }
 
-struct RecipeEditToolCall: Decodable, Equatable, Sendable {
+struct RecipeEditToolCall: Equatable, Sendable {
     var name: String
     var arguments: RecipeEditToolArguments
-
-    private enum CodingKeys: String, CodingKey {
-        case name
-        case tool
-        case function
-        case arguments
-    }
-
-    private struct FunctionPayload: Decodable {
-        var name: String?
-        var arguments: RecipeEditToolArguments?
-
-        private enum CodingKeys: String, CodingKey {
-            case name
-            case arguments
-        }
-
-        init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            name = try container.decodeIfPresent(String.self, forKey: .name)
-
-            if let decodedArguments = try? container.decodeIfPresent(RecipeEditToolArguments.self, forKey: .arguments) {
-                arguments = decodedArguments
-            } else if let argumentsString = try? container.decodeIfPresent(String.self, forKey: .arguments) {
-                arguments = RecipeEditToolCall.decodeArguments(from: argumentsString)
-            } else {
-                arguments = nil
-            }
-        }
-    }
 
     init(name: String, arguments: RecipeEditToolArguments) {
         self.name = name
         self.arguments = arguments
     }
 
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let functionPayload = try? container.decodeIfPresent(FunctionPayload.self, forKey: .function)
-        name = Self.decodeString(from: container, forKey: .name)
-            ?? Self.decodeString(from: container, forKey: .tool)
-            ?? Self.decodeString(from: container, forKey: .function)
-            ?? functionPayload?.name
-            ?? ""
-
-        if let decodedArguments = try? container.decodeIfPresent(RecipeEditToolArguments.self, forKey: .arguments) {
-            arguments = decodedArguments
-        } else if let argumentsString = try? container.decodeIfPresent(String.self, forKey: .arguments),
-                  let decodedArguments = Self.decodeArguments(from: argumentsString) {
-            arguments = decodedArguments
-        } else if let functionArguments = functionPayload?.arguments {
-            arguments = functionArguments
-        } else {
-            arguments = try RecipeEditToolArguments(from: decoder)
-        }
-    }
-
-    private static func decodeString(
-        from container: KeyedDecodingContainer<CodingKeys>,
-        forKey key: CodingKeys
-    ) -> String? {
-        guard let value = try? container.decodeIfPresent(String.self, forKey: key) else {
-            return nil
-        }
-
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
-    }
-
-    private static func decodeArguments(from json: String) -> RecipeEditToolArguments? {
-        guard let data = json.data(using: .utf8) else {
-            return nil
-        }
-
-        return try? JSONDecoder().decode(RecipeEditToolArguments.self, from: data)
-    }
-
+    //* every call in the reply, whether it came as one object, a list, an envelope or one object per line
     static func decodeAssistantResponse(_ text: String) -> [RecipeEditToolCall]? {
-        let decoder = JSONDecoder()
-
-        for candidate in jsonCandidates(from: text) {
-            guard let data = candidate.data(using: .utf8) else {
-                continue
-            }
-
-            if let envelope = try? decoder.decode(RecipeEditToolCallEnvelope.self, from: data),
-               !envelope.toolCalls.isEmpty {
-                return envelope.toolCalls
-            }
-
-            if let calls = try? decoder.decode([RecipeEditToolCall].self, from: data),
-               !calls.isEmpty {
-                return calls
-            }
-
-            if let call = try? decoder.decode(RecipeEditToolCall.self, from: data),
-               !call.name.isEmpty {
-                return [call]
-            }
-        }
-
-        return nil
+        let calls = ModelValue.values(in: ModelText.cleaned(text)).flatMap { calls(in: $0, depth: 0) }
+        return calls.isEmpty ? nil : calls
     }
 
-    private static func jsonCandidates(from text: String) -> [String] {
-        var candidates: [String] = []
-        var seen = Set<String>()
+    private static let argumentKeys = ["arguments", "args", "parameters", "params", "input"]
 
-        func append(_ candidate: String) {
-            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else {
-                return
+    private static func calls(in value: ModelValue, depth: Int) -> [RecipeEditToolCall] {
+        guard depth < 6 else { return [] }
+        if let items = value.items { return items.flatMap { calls(in: $0, depth: depth + 1) } }
+        guard let members = value.members else { return [] }
+
+        let holder = value["function"]?.members == nil ? value : value["function"] ?? value
+        let verb = holder["name", "tool", "toolname", "function", "action", "operation", "op", "type", "command"]?.text
+        let target = holder["target", "section", "field", "list", "kind"]?.text
+        if let name = canonicalName([verb, target].compactMap { $0 }.joined(separator: " ")) {
+            let held = holder[argumentKeys] ?? value[argumentKeys]
+            // arguments sometimes come as JSON inside a string
+            let arguments = held?.text.flatMap { ModelValue.values(in: $0).first } ?? held ?? holder
+            return [RecipeEditToolCall(name: name, arguments: RecipeEditToolArguments(reading: arguments, for: name))]
+        }
+
+        let nested = members.flatMap { member -> [RecipeEditToolCall] in
+            // a call keyed by its own name, as in {"set_title": {"to": "Bowl"}}
+            if member.value.members != nil, let name = canonicalName(member.key) {
+                return [RecipeEditToolCall(name: name, arguments: RecipeEditToolArguments(reading: member.value, for: name))]
             }
-            candidates.append(trimmed)
+            return calls(in: member.value, depth: depth + 1)
         }
-
-        let normalized = stripThinking(from: text)
-            .replacingOccurrences(of: "\u{FEFF}", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-
-        append(normalized)
-
-        if let fenced = extractMarkdownJSON(from: normalized) {
-            append(fenced)
+        guard nested.isEmpty else { return nested }
+        return members.compactMap { member in
+            guard let text = member.value.text, let field = RecipeFieldLabel.field(named: member.key), field == .title || field == .summary else {
+                return nil
+            }
+            return RecipeEditToolCall(name: field == .title ? "set_title" : "set_summary", arguments: RecipeEditToolArguments(to: text))
         }
-
-        candidates.append(contentsOf: extractBalancedJSON(from: normalized, opening: "{", closing: "}"))
-        candidates.append(contentsOf: extractBalancedJSON(from: normalized, opening: "[", closing: "]"))
-
-        return candidates
     }
 
-    private static func extractMarkdownJSON(from text: String) -> String? {
-        guard text.contains("```") else {
-            return nil
-        }
-
-        var working = text
-        if working.hasPrefix("```json") {
-            working = String(working.dropFirst("```json".count))
-        } else if working.hasPrefix("```") {
-            working = String(working.dropFirst(3))
-        }
-
-        if let fenceEnd = working.range(of: "```") {
-            working = String(working[..<fenceEnd.lowerBound])
-        }
-
-        return working.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func extractBalancedJSON(
-        from text: String,
-        opening: Character,
-        closing: Character
-    ) -> [String] {
-        var results: [String] = []
-        var searchStart = text.startIndex
-
-        while searchStart < text.endIndex,
-              let start = text[searchStart...].firstIndex(of: opening) {
-            guard let object = extractBalancedJSON(from: text, startingAt: start, opening: opening, closing: closing) else {
-                results.append(String(text[start...]))
-                break
-            }
-
-            results.append(object)
-            searchStart = text.index(after: start)
-        }
-
-        return results
-    }
-
-    private static func extractBalancedJSON(
-        from text: String,
-        startingAt start: String.Index,
-        opening: Character,
-        closing: Character
-    ) -> String? {
-        var depth = 0
-        var inString = false
-        var isEscaped = false
-
-        for index in text[start...].indices {
-            let character = text[index]
-
-            if inString {
-                if isEscaped {
-                    isEscaped = false
-                } else if character == "\\" {
-                    isEscaped = true
-                } else if character == "\"" {
-                    inString = false
-                }
-                continue
-            }
-
-            switch character {
-            case "\"":
-                inString = true
-            case opening:
-                depth += 1
-            case closing:
-                depth -= 1
-                if depth == 0 {
-                    return String(text[start...index])
-                }
-            default:
-                break
+    //* one name for each edit, so "editStep", "update_step" and "set instruction" are all replace_step
+    static func canonicalName(_ name: String) -> String? {
+        var words: [String] = []
+        for character in name.split(separator: ".").last ?? "" {
+            if character.isUppercase, words.last?.last?.isLowercase == true || words.isEmpty { words.append("") }
+            if character.isLetter {
+                if words.isEmpty { words.append("") }
+                words[words.count - 1].append(character)
+            } else if words.last?.isEmpty == false {
+                words.append("")
             }
         }
-
-        return nil
-    }
-
-    private static func stripThinking(from text: String) -> String {
-        var result = text
-        let tagPairs = [
-            ("<\("think")>", "</\("think")>"),
-            ("<\("redacted_thinking")>", "</\("redacted_thinking")>"),
-            ("<thinking>", "</thinking>"),
-            ("<reasoning>", "</reasoning>")
-        ]
-
-        for (openTag, closeTag) in tagPairs {
-            while let start = result.range(of: openTag, options: .caseInsensitive),
-                  let end = result.range(
-                    of: closeTag,
-                    options: .caseInsensitive,
-                    range: start.upperBound..<result.endIndex
-                  ) {
-                result.removeSubrange(start.lowerBound..<end.upperBound)
-            }
-        }
-
-        return result
+        words = words.filter { !$0.isEmpty }
+        guard words.count <= 5, let verb = words.lazy.compactMap(RecipeEditLineReader.Verb.init(word:)).first else { return nil }
+        let targets = words.filter { RecipeEditLineReader.Verb(word: $0) == nil }.compactMap(RecipeEditLineReader.Target.init(word:))
+        guard let target = targets.first else { return nil }
+        if target.isList { return "\(verb.rawValue)_\(target.rawValue)" }
+        return verb == .remove ? nil : "set_\(target.rawValue)"
     }
 }
 
-struct RecipeEditToolArguments: Decodable, Equatable, Sendable {
+struct RecipeEditToolArguments: Equatable, Sendable {
     var index: Int?
     var from: String?
     var to: String?
@@ -281,23 +108,6 @@ struct RecipeEditToolArguments: Decodable, Equatable, Sendable {
     var summary: String?
     var ingredientEntry: GeneratedIngredient?
     var macros: RecipeMacros?
-
-    private enum CodingKeys: String, CodingKey {
-        case index
-        case position
-        case from
-        case oldText
-        case old_text
-        case before
-        case to
-        case newText
-        case new_text
-        case after
-        case text
-        case value
-        case title
-        case summary
-    }
 
     init(
         index: Int? = nil,
@@ -321,67 +131,42 @@ struct RecipeEditToolArguments: Decodable, Equatable, Sendable {
         self.macros = macros
     }
 
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        index = Self.decodeInt(from: container, keys: [.index, .position])
-        from = Self.decodeString(from: container, keys: [.from, .oldText, .old_text, .before])
-        to = Self.decodeString(from: container, keys: [.to, .newText, .new_text, .after])
-        text = Self.decodeString(from: container, keys: [.text])
-        value = Self.decodeString(from: container, keys: [.value])
-        title = Self.decodeString(from: container, keys: [.title])
-        summary = Self.decodeString(from: container, keys: [.summary])
-        ingredientEntry = nil
-        macros = nil
-    }
+    private static let indexKeys = [
+        "index", "position", "line", "linenumber", "number", "stepnumber", "stepindex", "ingredientindex", "ingredientnumber",
+        "tipindex", "tipnumber", "step", "ingredient", "tip", "at", "after", "id", "i", "n"
+    ]
+    private static let newKeys = [
+        "to", "newtext", "newvalue", "new", "after", "replacement", "updated", "with", "content", "instruction", "step", "tip", "note",
+        "ingredient", "item", "entry", "description"
+    ]
+    private static let indexText = ModelPattern(#"^\s*(?:[ipk]|step|ingredient|tip|line)?\s*#?(\d{1,3})\s*$"#)
 
-    private static func decodeInt(
-        from container: KeyedDecodingContainer<CodingKeys>,
-        keys: [CodingKeys]
-    ) -> Int? {
-        for key in keys {
-            if let value = try? container.decode(Int.self, forKey: key) {
-                return value
-            }
-
-            if let string = try? container.decode(String.self, forKey: key),
-               let value = Int(string.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                return value
-            }
+    init(reading value: ModelValue, for name: String) {
+        func wholeNumber(_ value: ModelValue?) -> Int? {
+            value?.text.flatMap { Int($0) ?? Self.indexText.groups(in: $0)?[1].flatMap { Int($0) } }
+        }
+        func words(_ keys: [String]) -> String? {
+            keys.lazy.compactMap { key in value[key].flatMap { wholeNumber($0) == nil ? $0.text : nil } }.first
         }
 
-        return nil
-    }
+        index = Self.indexKeys.lazy.compactMap { wholeNumber(value[$0]) }.first
+        from = words(["from", "oldtext", "oldvalue", "old", "before", "original", "previous", "current"])
+        to = words(Self.newKeys)
+        text = words(["text"])
+        self.value = words(["value"])
+        title = words(["title"])
+        summary = words(["summary"])
 
-    private static func decodeString(
-        from container: KeyedDecodingContainer<CodingKeys>,
-        keys: [CodingKeys]
-    ) -> String? {
-        for key in keys {
-            if let value = try? container.decode(String.self, forKey: key) {
-                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    return trimmed
-                }
-            }
+        if name.hasSuffix("ingredient"), !name.hasPrefix("remove") {
+            let nested = ["ingredient", "to", "new", "value", "item", "entry", "text"].lazy
+                .compactMap { value[$0] }.first { $0.members != nil }
+            ingredientEntry = GeneratedRecipe.ingredientEntry(from: nested ?? value)
+                ?? (to ?? text ?? self.value).flatMap { $0.contains("|") ? RecipeLineFormatParser.parseIngredientColumns($0) : nil }
+            if let ingredientEntry { to = ingredientEntry.displayLine }
         }
-
-        return nil
-    }
-}
-
-private struct RecipeEditToolCallEnvelope: Decodable {
-    var toolCalls: [RecipeEditToolCall]
-
-    private enum CodingKeys: String, CodingKey {
-        case toolCalls
-        case tool_calls
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        toolCalls = try container.decodeIfPresent([RecipeEditToolCall].self, forKey: .tool_calls)
-            ?? container.decodeIfPresent([RecipeEditToolCall].self, forKey: .toolCalls)
-            ?? []
+        if name == "set_macros" {
+            macros = RecipeMacros.reading(value["macros", "nutrition", "to", "value"] ?? value) ?? RecipeMacros.reading(value)
+        }
     }
 }
 
@@ -817,14 +602,7 @@ enum RecipeEditToolCallApplier {
     }
 
     private static func normalizedToolName(_ name: String) -> String {
-        let loweredName = name.lowercased()
-        let functionName = loweredName
-            .split(separator: ".")
-            .last
-            .map(String.init)
-            ?? loweredName
-
-        return functionName.filter { $0.isLetter || $0.isNumber }
+        ModelText.squashed(RecipeEditToolCall.canonicalName(name) ?? name)
     }
 
     private static func normalizedRecipeText(_ text: String) -> String {

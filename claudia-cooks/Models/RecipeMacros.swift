@@ -164,14 +164,6 @@ struct RecipeMacros: Codable, Equatable, Sendable {
         return macros.hasMinimumContent ? macros : nil
     }
 
-    static func fromJSONObject(_ object: [String: Any]) -> RecipeMacros? {
-        guard let macros = parsingJSONObject(object), macros.hasMinimumContent else {
-            return nil
-        }
-
-        return macros
-    }
-
     //* reads a serving count from a full or servings-only N: line in Arm D output
     static func parseServings(fromLineFormat text: String) -> Int? {
         for rawLine in text.components(separatedBy: .newlines) {
@@ -200,13 +192,28 @@ struct RecipeMacros: Codable, Equatable, Sendable {
         return nil
     }
 
-    static func parsingJSONObject(_ object: [String: Any]) -> RecipeMacros? {
+    //* reads whichever of the five numbers an object holds, under any usual key
+    static func reading(_ value: ModelValue) -> RecipeMacros? {
+        guard let members = value.members else {
+            return nil
+        }
+
+        func number(_ names: String...) -> Int? {
+            for member in members where names.contains(ModelText.squashed(member.key)) {
+                let held = member.value["value", "amount", "grams"] ?? member.value
+                if let count = held.text.flatMap(parseInt) {
+                    return count
+                }
+            }
+            return nil
+        }
+
         var macros = RecipeMacros()
-        macros.servings = intValue(from: object["servings"])
-        macros.calories = intValue(from: object["calories"])
-        macros.proteinGrams = intValue(from: object["protein_g"]) ?? intValue(from: object["protein"])
-        macros.carbsGrams = intValue(from: object["carbs_g"]) ?? intValue(from: object["carbs"])
-        macros.fatGrams = intValue(from: object["fat_g"]) ?? intValue(from: object["fat"])
+        macros.servings = number("servings", "serves", "yield", "portions", "servingcount", "numberofservings")
+        macros.calories = number("calories", "kcal", "cal", "energy", "caloriesperserving", "calorieskcal", "energykcal")
+        macros.proteinGrams = number("proteing", "protein", "proteins", "proteingrams")
+        macros.carbsGrams = number("carbsg", "carbs", "carb", "carbohydrates", "carbohydratesg", "carbohydrate", "carbsgrams", "totalcarbs")
+        macros.fatGrams = number("fatg", "fat", "fats", "totalfat", "totalfatg", "fatgrams")
         return macros.hasAnyContent ? macros : nil
     }
 
@@ -217,19 +224,6 @@ struct RecipeMacros: Codable, Equatable, Sendable {
         }
 
         return value
-    }
-
-    private static func intValue(from value: Any?) -> Int? {
-        switch value {
-        case let int as Int:
-            return int
-        case let number as NSNumber:
-            return number.intValue
-        case let string as String:
-            return parseInt(from: string)
-        default:
-            return nil
-        }
     }
 
     private static func decodeInt(

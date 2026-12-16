@@ -110,7 +110,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             userMessage: titleSummaryUserPrompt(framework: framework, selections: selections),
             maxTokens: 180
         ) { partialText in
-            guard let partial = GeneratedRecipe.decodePartialAssistantResponse(partialText) else {
+            guard let partial = RecipeResponseParser.recipe(from: partialText, expecting: .title, isComplete: false) else {
                 return
             }
 
@@ -121,7 +121,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             onPartialResponse?(recipe)
         }
 
-        guard let titleSummaryRecipe = GeneratedRecipe.decodePartialAssistantResponse(titleSummaryResponse),
+        guard let titleSummaryRecipe = RecipeResponseParser.recipe(from: titleSummaryResponse, expecting: .title),
               titleSummaryRecipe.hasMinimumTitleSummaryContent else {
             throw MLXClientError.invalidRecipePayload
         }
@@ -141,7 +141,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             ),
             maxTokens: 420
         ) { partialText in
-            guard let partial = GeneratedRecipe.decodePartialAssistantResponse(partialText) else {
+            guard let partial = RecipeResponseParser.recipe(from: partialText, expecting: .ingredients, isComplete: false) else {
                 return
             }
 
@@ -151,7 +151,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             onPartialResponse?(recipe)
         }
 
-        guard let ingredientsRecipe = GeneratedRecipe.decodePartialAssistantResponse(ingredientsResponse),
+        guard let ingredientsRecipe = RecipeResponseParser.recipe(from: ingredientsResponse, expecting: .ingredients),
               ingredientsRecipe.hasMinimumIngredientsListContent else {
             throw MLXClientError.invalidRecipePayload
         }
@@ -171,7 +171,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             ),
             maxTokens: 760
         ) { partialText in
-            guard let partial = GeneratedRecipe.decodePartialAssistantResponse(partialText) else {
+            guard let partial = RecipeResponseParser.recipe(from: partialText, expecting: .steps, isComplete: false) else {
                 return
             }
 
@@ -181,7 +181,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             onPartialResponse?(recipe)
         }
 
-        guard let instructionsRecipe = GeneratedRecipe.decodePartialAssistantResponse(instructionsResponse),
+        guard let instructionsRecipe = RecipeResponseParser.recipe(from: instructionsResponse, expecting: .steps),
               instructionsRecipe.hasMinimumInstructionsContent else {
             throw MLXClientError.invalidRecipePayload
         }
@@ -207,7 +207,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                 ),
                 maxTokens: 140
             ) { partialText in
-                guard let partial = GeneratedRecipe.decodePartialAssistantResponse(partialText),
+                guard let partial = RecipeResponseParser.recipe(from: partialText, expecting: .nutrition, isComplete: false),
                       let partialMacros = partial.macros else {
                     return
                 }
@@ -217,7 +217,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                 recipe.macros = merged
                 onPartialResponse?(recipe)
             },
-               let macrosRecipe = GeneratedRecipe.decodePartialAssistantResponse(macrosResponse),
+               let macrosRecipe = RecipeResponseParser.recipe(from: macrosResponse, expecting: .nutrition),
                let macros = macrosRecipe.macros,
                macros.hasMinimumContent {
                 recipe.macros = RecipeMacroCalculator.resolvedMacros(for: recipe, servings: macros.servings) ?? macros
@@ -291,7 +291,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         try Task.checkCancellation()
 
         if toolCalls.isEmpty {
-            toolCalls = RecipeEditToolCall.decodeAssistantResponse(response) ?? []
+            toolCalls = RecipeResponseParser.edits(from: response, to: recipe)
         }
 
         guard !toolCalls.isEmpty else {
@@ -884,81 +884,23 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
     }
 
     private func recipeEditToolCall(from toolCall: ToolCall) -> RecipeEditToolCall? {
-        let arguments = toolCall.function.arguments
-        let editArguments = RecipeEditToolArguments(
-            index: intArgument(["index", "position"], from: arguments),
-            from: stringArgument(["from", "oldText", "old_text", "before"], from: arguments),
-            to: stringArgument(["to", "newText", "new_text", "after"], from: arguments),
-            text: stringArgument(["text"], from: arguments),
-            value: stringArgument(["value"], from: arguments),
-            title: stringArgument(["title"], from: arguments),
-            summary: stringArgument(["summary"], from: arguments)
-        )
-
-        return RecipeEditToolCall(
-            name: toolCall.function.name,
-            arguments: editArguments
-        )
+        guard let name = RecipeEditToolCall.canonicalName(toolCall.function.name) else {
+            return nil
+        }
+        let arguments = ModelValue.object(toolCall.function.arguments.map { ModelValue.Member(key: $0.key, value: modelValue($0.value)) })
+        return RecipeEditToolCall(name: name, arguments: RecipeEditToolArguments(reading: arguments, for: name))
     }
 
-    private func stringArgument(
-        _ keys: [String],
-        from arguments: [String: JSONValue]
-    ) -> String? {
-        for key in keys {
-            guard let value = arguments[key] else {
-                continue
-            }
-
-            let stringValue: String?
-            switch value {
-            case .string(let string):
-                stringValue = string
-            case .int(let int):
-                stringValue = String(int)
-            case .double(let double):
-                stringValue = String(double)
-            case .bool(let bool):
-                stringValue = String(bool)
-            default:
-                stringValue = nil
-            }
-
-            if let stringValue {
-                let trimmed = stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    return trimmed
-                }
-            }
+    private func modelValue(_ value: JSONValue) -> ModelValue {
+        switch value {
+        case .string(let string): .string(string)
+        case .int(let int): .number(String(int))
+        case .double(let double): .number(String(double))
+        case .bool(let bool): .bool(bool)
+        case .array(let items): .array(items.map(modelValue))
+        case .object(let members): .object(members.map { ModelValue.Member(key: $0.key, value: modelValue($0.value)) })
+        default: .null
         }
-
-        return nil
-    }
-
-    private func intArgument(
-        _ keys: [String],
-        from arguments: [String: JSONValue]
-    ) -> Int? {
-        for key in keys {
-            guard let value = arguments[key] else {
-                continue
-            }
-
-            switch value {
-            case .int(let int):
-                return int
-            case .double(let double):
-                return Int(double)
-            case .string(let string):
-                if let int = Int(string.trimmingCharacters(in: .whitespacesAndNewlines)) {
-                    return int
-                }
-            default:
-                continue
-            }
-        }
-
-        return nil
     }
 }
 
