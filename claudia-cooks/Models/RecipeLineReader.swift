@@ -10,6 +10,8 @@ struct RecipeLineReader {
     private(set) var report = RecipeLineFormatParser.Report()
     //* a second recipe started after a whole one
     private(set) var isFinished = false
+    //* the title of a whole recipe came again, which starts another copy of it
+    private(set) var isRepeated = false
 
     private var title: String?
     private var summary = ""
@@ -24,6 +26,8 @@ struct RecipeLineReader {
     private var sectionLevel = 0
     //* whether the open list has used numbers or bullets, so a bare line in it carries on the one before
     private var isMarked = false
+    //* whether the ingredients come in cells, as "amount | name"
+    private var hasCells = false
     private var isAfterBlank = false
     private var isInFence = false
     private var isSummaryImplied = false
@@ -35,6 +39,13 @@ struct RecipeLineReader {
 
     init(expecting: RecipeField?) {
         section = expecting
+    }
+
+    //* the reader for the next copy of the same recipe
+    func next() -> RecipeLineReader {
+        var reader = RecipeLineReader(expecting: nil)
+        reader.isInFence = isInFence
+        return reader
     }
 
     // MARK: - Marks
@@ -118,12 +129,42 @@ struct RecipeLineReader {
         let text = raw.trimmingCharacters(in: .whitespaces)
         let item = unmarked(text).trimmingCharacters(in: CharacterSet(charactersIn: "| "))
         let parsed = IngredientLineParser.parse(item)
-        if parsed.amount != nil, RecipeUnit.mayBecome(parsed.name) { return true }
-        // an amount waits for its name
-        return loneMark.matches(text) || !text.contains("|") && RecipeFieldLabel.mayBecome(text) || IngredientLineParser.isAmount(item)
+        if parsed.amount != nil {
+            let name = openSize.replacing(in: parsed.name, with: "").trimmingCharacters(in: .whitespaces)
+            if name.isEmpty || RecipeUnit.mayBecome(name) { return true }
+        }
+        // "2 κουταλιές της" is a spoon whose name goes on, and "1 до" a range
+        let start = RecipeAmount.afterLead(item[...])
+        if let amount = RecipeAmount.leading(start) {
+            let rest = start[amount.numberEnd...].trimmingCharacters(in: .whitespaces)
+            if RecipeUnit.mayBecome(rest) || amount.high == nil && RecipeAmount.mayOpenRange(rest) { return true }
+        } else if RecipeAmount.mayOpenAmount(item) {
+            return true
+        }
+        // a unit in a column of its own is still part of the amount
+        if let groups = countCell.groups(in: item), RecipeUnit.mayBecome(groups[1] ?? "") { return true }
+        // an amount waits for its name, and so does the half of one in "1/" or "1 1"
+        let number = openNumber.replacing(in: item, with: "$1")
+        return item.isEmpty || numberMarks.matches(item) || number != item && IngredientLineParser.isAmount(number)
+            || loneMark.matches(text) || !text.contains("|") && RecipeFieldLabel.mayBecome(text) || IngredientLineParser.isAmount(item)
     }
 
+    private static let openSize = ModelPattern(#"^(?:\([^)]*\)?|[x×](?:\s*\d[\d.,/]*\s*\p{L}*)?(?=\s|$))"#)
+    private static let countCell = ModelPattern(#"^[\d\s.,/½¼¾⅓⅔⅛]+[|｜]\s*(\p{L}[\p{L}\p{M}. ]*)$"#)
+    private static let openNumber = ModelPattern(#"([\d½¼¾⅓⅔⅛])\s*[/⁄.,–-]$"#)
+    private static let numberMarks = ModelPattern(#"^[\d½¼¾⅓⅔⅛][\d½¼¾⅓⅔⅛\s.,/⁄–-]*$"#)
     private static let loneMark = ModelPattern(#"^[>#*_(\[`+•-]*\s*\d{0,2}[.)\]*_`]*$"#)
+
+    //* whether the row still streaming in has yet to show which of its cells is the name, as in "Salt | to ta" and "4 pork chops | bon"
+    func isAwaitingCells(in raw: String) -> Bool {
+        let line = Self.dressed(raw, inSteps: false)
+        guard section == .ingredients, !line.text.isEmpty, line.isListed || Self.label(in: line) == nil else { return false }
+        let cells = line.text.split(omittingEmptySubsequences: false) { $0 == "|" || $0 == "｜" }.map { $0.trimmingCharacters(in: .whitespaces) }
+        guard cells.count < 3, !cells[0].isEmpty else { return false }
+        guard cells.count == 2 else { return hasCells }
+        return !IngredientLineParser.isAmount(cells[0])
+            && !RecipeAmount.qualifiers.contains(IngredientLineParser.parse(cells[0]).name.lowercased())
+    }
 
     //* the line with emphasis taken off its first words, so "**Tips:** rest it" reads as a label
     private static func label(in line: Line) -> RecipeFieldLabel? {
@@ -194,7 +235,9 @@ struct RecipeLineReader {
         switch label.field {
         case .title:
             guard title == nil else {
-                if isWhole, !label.value.isEmpty, label.value != title {
+                if isWhole, isSameTitle(label.value) {
+                    isRepeated = true
+                } else if isWhole, !label.value.isEmpty {
                     isFinished = true
                 } else {
                     report.note(.duplicate, raw)
@@ -242,6 +285,11 @@ struct RecipeLineReader {
         return true
     }
 
+    private func isSameTitle(_ text: String) -> Bool {
+        let name = ModelText.squashed(text)
+        return !name.isEmpty && name == title.map(ModelText.squashed)
+    }
+
     private mutating func setTitle(_ text: String) {
         let clean = ModelText.withoutQuotes(ModelText.withoutEmphasis(text))
         guard !clean.isEmpty else { return }
@@ -256,6 +304,10 @@ struct RecipeLineReader {
             setTitle(line.text)
             close()
             report.note(.label, raw)
+            return true
+        }
+        if isWhole, line.level > 0, line.level <= 2, isSameTitle(line.text) {
+            isRepeated = true
             return true
         }
         let isExtra = Self.extraNames.matches(line.text)
@@ -365,7 +417,8 @@ struct RecipeLineReader {
         case .ingredients:
             if let entry = RecipeLineFormatParser.parseIngredientColumns(content) {
                 entries.append(entry)
-            } else {
+                hasCells = hasCells || content.contains("|") || content.contains("｜")
+            } else if content.contains(where: { $0.isLetter || $0.isNumber }) {
                 report.unplaced.append(raw)
             }
         case .steps: join(&steps)

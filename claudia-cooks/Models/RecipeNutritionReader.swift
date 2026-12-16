@@ -27,11 +27,11 @@ nonisolated enum RecipeNutritionReader {
     private static let token = ModelPattern(
         #"(\d{1,3}(?:[,.]\d{3})+(?!\d)|\d+(?:[.,]\d+)?)(?:\s*(?:-|–|—|to|~)\s*(\d+(?:[.,]\d+)?))?(?:\s*(?:g|gr|grams?|gramos|grammes?|グラム|그램|克)(?![\p{L}]))?"#
             + #"|(vitamins?\s+[a-k]\d{0,2}\b|(?:saturated|sat\.?|trans|unsaturated)\s*fats?|of which \w+|(?:dietary\s+)?fib(?:er|re)|(?:added\s+)?sugars?|sodium|salt|cholesterol|potassium|iron|calcium|ballaststoffe|fibra|fibres|azúcar(?:es)?|zucker|食物繊維|食塩|나트륨|당류|钠|糖)"#
-            + #"|(servings?|serves|yields?|makes|portions?|people|persons|raciones|porciones|porción|porzioni|porções|portionen|personen|porties|人前|人分|인분|份(?:数|量)?)"#
-            + #"|(kcals?|calories?|calor[ií]as?|kalorien|calorie[ëe]n|energy|energie|energ[ií]a|cals?\b|大卡|千卡|カロリー|エネルギー|칼로리|열량|热量|卡路里)"#
-            + #"|(prote[ií]nas?|proteins?|prot[ée]ines?|proteine|eiwei(?:ß|ss|tten)|eiwit(?:ten)?|prot\b\.?|タンパク質|たんぱく質|단백질|蛋白质|(?<![\p{L}])p(?![\p{L}]))"#
-            + #"|((?:total\s+|net\s+)?carb(?:ohydrate)?s?|carbohidratos|hidratos(?: de carbono)?|carboidrat[oi]s?|glucides|kohlenhydrate|koolhydraten|炭水化物|탄수화물|碳水(?:化合物)?|(?<![\p{L}])c(?![\p{L}]))"#
-            + #"|((?:total\s+)?fats?|grasas?|lipides|fett(?:e)?|grassi|gorduras?|vet(?:ten)?|脂質|지방|脂肪|(?<![\p{L}])f(?![\p{L}]))"#
+            + #"|(servings?|serves|yields?|makes|portions?|people|persons|raciones|porciones|porción|porzioni|porções|portionen|personen|porties|人前|人分|인분|份(?:数|量)?|\#(RecipeLanguageWords.servings))"#
+            + #"|(kcals?|calories?|calor[ií]as?|kalorien|calorie[ëe]n|energy|energie|energ[ií]a|cals?\b|大卡|千卡|カロリー|エネルギー|칼로리|열량|热量|卡路里|\#(RecipeLanguageWords.calories))"#
+            + #"|(prote[ií]nas?|proteins?|prot[ée]ines?|proteine|eiwei(?:ß|ss|tten)|eiwit(?:ten)?|prot\b\.?|タンパク質|たんぱく質|단백질|蛋白质|蛋白質|\#(RecipeLanguageWords.protein)|(?<![\p{L}])p(?![\p{L}]))"#
+            + #"|((?:total\s+|net\s+)?carb(?:ohydrate)?s?|carbohidratos|hidratos(?: de carbono)?|carboidrat[oi]s?|glucides|kohlenhydrate|koolhydraten|炭水化物|탄수화물|碳水(?:化合物)?|\#(RecipeLanguageWords.carbs)|(?<![\p{L}])c(?![\p{L}]))"#
+            + #"|((?:total\s+)?fats?|grasas?|lipides|fett(?:e)?|grassi|gorduras?|vet(?:ten)?|脂質|지방|脂肪|\#(RecipeLanguageWords.fat)|(?<![\p{L}])f(?![\p{L}]))"#
             + #"|([,;\n•·()]|[.。](?=\s|$))"#
     )
 

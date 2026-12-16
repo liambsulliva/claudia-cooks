@@ -129,20 +129,30 @@ nonisolated enum RecipeUnit: CaseIterable, Sendable {
         return Dictionary(pairs + [("inches", .inch)], uniquingKeysWith: { first, _ in first })
     }()
     private static let byLocalName: [String: RecipeUnit] = Dictionary(
-        allCases.flatMap { unit in unit.localNames.map { ($0, unit) } }, uniquingKeysWith: { first, _ in first }
+        allCases.flatMap { unit in (unit.localNames + (RecipeLanguageWords.units[unit] ?? [])).map { ($0, unit) } },
+        uniquingKeysWith: { first, _ in first }
     )
-    private static let localPhrases = byLocalName.keys.filter { $0.contains(" ") || $0.contains("à") }.sorted { $0.count > $1.count }
+    //* names with a space or a full stop inside, by their first letter
+    private static let localPhrases = Dictionary(
+        grouping: byLocalName.keys.filter { $0.contains { " .à".contains($0) } }.sorted { $0.count > $1.count }, by: { $0.first! }
+    )
     private static let unspacedNames = byLocalName.keys.filter(isUnspaced).sorted { $0.count > $1.count }
     //* names that a unit word only starts, as in 1 pound cake
     private static let compounds: [RecipeUnit: Set<String>] = [.pound: ["cake", "cakes"], .cup: ["noodle", "noodles", "cake", "cakes"]]
 
     private static func isUnspaced(_ name: String) -> Bool { (name.unicodeScalars.first?.value ?? 0) > 0x2E80 }
 
-    //* whether a word still streaming in could turn into a unit or a portion
+    private static let openings = openings(of: Array(byName.keys) + byLocalName.keys + RecipeAmount.portions + RecipeAmount.qualifiers)
+
+    //* every way the words can begin, since a reply still streaming in asks for them with each new letter
+    static func openings(of words: [String]) -> Set<String> {
+        Set(words.flatMap { word in word.indices.map { String(word[...$0]) } })
+    }
+
+    //* whether a word still streaming in could turn into a unit, a portion or a size such as "large"
     static func mayBecome(_ word: String) -> Bool {
-        let start = word.lowercased()
-        return !start.isEmpty && (byName.keys.contains { $0.hasPrefix(start) } || RecipeAmount.portions.contains { $0.hasPrefix(start) }
-            || byLocalName.keys.contains { $0.hasPrefix(start) })
+        let start = word.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return openings.contains(start)
     }
 
     //* the unit the text opens with, after any spaces and a hyphen
@@ -181,9 +191,9 @@ nonisolated enum RecipeUnit: CaseIterable, Sendable {
             let second = text[word.endIndex...].drop { $0 == " " || $0 == "." }.prefix(while: \.isLetter)
             return ["oz", "ounce", "ounces"].contains(second.lowercased()) ? written(.fluidOunce, end: second.endIndex) : nil
         }
-        if "cC".contains(first) {
-            let lowered = rest.prefix(24).lowercased()
-            if let phrase = localPhrases.first(where: { phrase in
+        if let phrases = first.lowercased().first.flatMap({ localPhrases[$0] }) {
+            let lowered = rest.prefix(32).lowercased()
+            if let phrase = phrases.first(where: { phrase in
                 lowered.hasPrefix(phrase) && !(lowered.dropFirst(phrase.count).first?.isLetter ?? false)
             }), let unit = byLocalName[phrase] {
                 return written(unit, end: rest.index(start, offsetBy: phrase.count), isLocal: true)
@@ -317,13 +327,40 @@ nonisolated struct RecipeAmount: Sendable {
     //* the middle of a range
     var value: Double { high.map { (low.value + $0.value) / 2 } ?? low.value }
 
-    private static let rangeMark = ModelPattern(#"^(?:\s*[-–—‑~〜～]\s*|\s+(?:to|or|bis|a|à|ou|oder|o|tot)\s+)"#)
+    private static let rangeWords = ["to", "or", "bis", "a", "à", "ou", "oder", "o", "tot"] + RecipeLanguageWords.to
+    private static let aboutWords = [
+        "about", "approximately", "approx.", "approx", "around", "roughly", "up to", "at least", "circa", "ca.", "ca", "etwa", "environ", "unos", "unas", "約", "약"
+    ] + RecipeLanguageWords.about
+
+    private static func pattern(_ words: [String]) -> String { words.map(NSRegularExpression.escapedPattern).joined(separator: "|") }
+
+    //* whether the words after a number, still streaming in, could open the second half of a range
+    static func mayOpenRange(_ text: String) -> Bool { rangeOpenings.contains(text.lowercased()) }
+
+    //* whether the words could come before an amount, as "abo" does in "about 2 cups" and 大さ in 大さじ2
+    static func mayOpenAmount(_ text: String) -> Bool { aboutOpenings.contains(text.lowercased()) }
+
+    private static let rangeOpenings = RecipeUnit.openings(of: rangeWords)
+    private static let aboutOpenings = RecipeUnit.openings(of: aboutWords + ["大さじ", "小さじ", "カップ"])
+    private static let rangeFirstWords = Set(rangeWords.map { String($0.prefix { $0 != " " }) })
+
+    //* a quick look before the pattern, which few amounts need
+    private static func mayHoldRange(_ rest: Substring) -> Bool {
+        let text = rest.drop(while: \.isWhitespace)
+        guard let first = text.first else { return false }
+        guard first.isLetter, first.unicodeScalars.first!.value < 0x2E80 else { return true }
+        return rangeFirstWords.contains(text.prefix { !$0.isWhitespace }.lowercased())
+    }
+
+    private static let rangeMark = ModelPattern(
+        #"^(?:\s*[-–—‑~〜～]\s*|\s*(?:到|至|から)\s*|\s+(?:\#(pattern(rangeWords)))\s+)"#
+    )
 
     static func leading(_ text: Substring) -> RecipeAmount? {
         guard let low = RecipeNumber.leading(text), low.value > 0 else { return nil }
         var amount = RecipeAmount(low: low)
         let rest = text[low.end...]
-        if let mark = rangeMark.groups(in: String(rest.prefix(12)))?[0] {
+        if mayHoldRange(rest), let mark = rangeMark.groups(in: String(rest.prefix(12)))?[0] {
             let next = rest.dropFirst(mark.count)
             if let high = RecipeNumber.leading(next), high.value > low.value {
                 amount.high = high
@@ -335,11 +372,13 @@ nonisolated struct RecipeAmount: Sendable {
     }
 
     private static let lead = ModelPattern(
-        #"^\s*(?:(?:about|approximately|approx\.?|around|roughly|up to|at least|circa|ca\.?|etwa|environ|unos|unas|約|약)\s*|[~≈]\s*)?(?:大さじ|小さじ|カップ(?=\s*[\d½¼¾⅓⅔]))?\s*"#
+        #"^\s*(?:(?:\#(pattern(aboutWords)))\s*|[~≈]\s*)?(?:大さじ|小さじ|カップ(?=\s*[\d½¼¾⅓⅔]))?\s*"#
     )
 
     //* past words such as "about", and past the spoon that Japanese names before its number
     static func afterLead(_ text: Substring) -> Substring {
+        let bare = text.drop(while: \.isWhitespace)
+        if let first = bare.first, first.isASCII, first.isNumber { return bare }
         let mark = lead.groups(in: String(text.prefix(24)))?[0] ?? ""
         let rest = text.dropFirst(mark.count)
         // "around" only counts with an amount after it
@@ -349,17 +388,17 @@ nonisolated struct RecipeAmount: Sendable {
 
     // MARK: - Counted portions
 
-    static let containers: Set<String> = [
+    static let containers: Set<String> = Set([
         "can", "cans", "tin", "tins", "jar", "jars", "package", "packages", "pkg", "pkgs", "pack", "packs", "packet", "packets", "bag", "bags",
         "box", "boxes", "bottle", "bottles", "carton", "cartons", "container", "containers", "block", "blocks", "tub", "tubs", "sachet", "sachets",
         "dose", "dosen", "lata", "latas", "boîte", "boîtes", "lattina", "blik", "blikken", "缶", "罐", "캔"
-    ]
-    static let portions: Set<String> = containers.union([
+    ]).union(RecipeLanguageWords.containers)
+    static let portions: Set<String> = containers.union(RecipeLanguageWords.portions).union([
         "clove", "cloves", "bunch", "bunches", "head", "heads", "bulb", "bulbs", "slice", "slices", "piece", "pieces", "pinch", "pinches",
-        "dash", "dashes", "stalk", "stalks", "rib", "ribs", "sprig", "sprigs", "fillet", "fillets", "stick", "sticks", "handful", "handfuls",
+        "dash", "dashes", "stalk", "stalks", "rib", "ribs", "sprig", "sprigs", "fillet", "fillets", "stick", "sticks", "handful", "handfuls", "pc", "pcs",
         "knob", "knobs", "splash", "splashes", "drizzle", "drop", "drops", "dozen", "couple", "few", "sheet", "sheets", "strip", "strips",
         "wedge", "wedges", "cube", "cubes", "ear", "ears", "scoop", "scoops", "squeeze", "touch", "bit", "dollop", "dollops", "doz",
-        "zehe", "zehen", "prise", "prisen", "bund", "stück", "scheibe", "scheiben", "diente", "dientes", "pizca", "pizcas", "manojo",
+        "zehe", "zehen", "prise", "prisen", "bund", "stück", "stk", "scheibe", "scheiben", "diente", "dientes", "pizca", "pizcas", "manojo",
         "gousse", "gousses", "pincée", "pincées", "brin", "brins", "spicchio", "spicchi", "pizzico", "dente", "dentes", "pitada",
         "teen", "teentje", "teentjes", "snufje", "片", "かけ", "個", "枚", "本", "束", "쪽", "개", "瓣", "个", "根"
     ])
