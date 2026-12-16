@@ -24,7 +24,7 @@ The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into ma
 - **Undo and redo.** ⌘Z and ⇧⌘Z step through typing, reviewed AI edits, servings changes and unit switches.
 - **Chips.** Times, temperatures and amounts become borderless chips, also while you type. Clicking one opens a modal with its conversions, and a time also gets a countdown timer that keeps running after you close the modal.
 - **Servings and units.** The servings picker at the paper's top left rescales the recipe, and the toggle at the top right switches it between metric and US units.
-- **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its calories, protein, carbs and fat per serving.
+- **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its estimated calories, protein, carbs and fat per serving.
 - **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper.
 
 ## UI architecture (high level)
@@ -45,7 +45,7 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your fir
 - **Swift packages:** `TurboFieldfareKit` (in `Packages/`), `MLXLLM` and `MLXLMCommon` (via `mlx-swift-lm`), `HuggingFace` (via `swift-huggingface`) for custom model downloads, and `Tokenizers` (via `swift-transformers`)
 - **Ingredient icons:** from [Game Icons](https://game-icons.net) by Lorc, Delapouite, Sbed, Caro Asercion, Rihlsul, Skoll, SeregaCthtuf and other contributors, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), resized to a 24 point canvas in `Assets.xcassets/FoodIcons`
 - **Interface icons:** the Bold style of [Solar](https://github.com/480-Design/Solar-Icon-Set) by 480 Design, with the Outline magnifying glass, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `Assets.xcassets/SolarIcons`, and its fire glyph on the placeholder app icon
-- **Ingredient facts:** nutrition and cup weights from [USDA FoodData Central](https://fdc.nal.usda.gov/) SR Legacy and Foundation Foods, and refrigerated storage times from [USDA FoodKeeper](https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/foodkeeper-app), bundled offline in `claudia-cooks/Resources/IngredientFacts.json`
+- **Ingredient facts:** nutrition and cup weights from [USDA FoodData Central](https://fdc.nal.usda.gov/) SR Legacy and Foundation Foods, and refrigerated storage times from [USDA FoodKeeper](https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/foodkeeper-app), bundled offline in `claudia-cooks/Resources/IngredientFacts.json` and `FoodNutrition.json`
 
 ## Roadmap
 

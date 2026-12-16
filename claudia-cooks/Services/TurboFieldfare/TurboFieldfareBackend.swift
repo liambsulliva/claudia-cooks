@@ -100,11 +100,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         lastPrewarmedFramework = framework
         lastPrewarmedSelections = selections
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
-        let macroPromptMode = RecipeMacroCalculator.promptMode(
-            includeMacros: includeMacros,
-            framework: framework,
-            selections: selections
-        )
+        let macroPromptMode = RecipeMacroCalculator.promptMode(includeMacros: includeMacros)
         let language = RecipeGenerationLanguagePreferenceStore.language(for: selections)
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
         let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()
@@ -203,11 +199,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         let baseURL = try await serverController.ensureRunning()
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
-        let macroPromptMode = RecipeMacroCalculator.promptMode(
-            includeMacros: includeMacros,
-            framework: framework,
-            selections: selections
-        )
+        let macroPromptMode = RecipeMacroCalculator.promptMode(includeMacros: includeMacros)
         let language = RecipeGenerationLanguagePreferenceStore.language(for: selections)
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
         let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()

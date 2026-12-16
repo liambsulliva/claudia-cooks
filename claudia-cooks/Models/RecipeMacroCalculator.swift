@@ -5,7 +5,7 @@
 
 import Foundation
 
-//* computes per-serving RecipeMacros from vetted USDA IngredientFactsLibrary data when coverage is high enough
+//* works out per-serving RecipeMacros from USDA food data when it covers enough of the recipe
 enum RecipeMacroCalculator {
     static let defaultServings = 4
     static let minimumCoverage = 0.75
@@ -13,6 +13,11 @@ enum RecipeMacroCalculator {
     enum MacroPromptMode: Equatable, Sendable {
         case servingsOnly
         case full
+    }
+
+    //* asks for nutrition whenever it is on, since the calculator can't cover every recipe
+    static func promptMode(includeMacros: Bool) -> MacroPromptMode {
+        includeMacros ? .full : .servingsOnly
     }
 
     struct Quantity: Equatable, Sendable {
@@ -24,47 +29,14 @@ enum RecipeMacroCalculator {
         let kind: Kind
     }
 
-    //* asks for the serving count alone when nutrition is off, or when every selected ingredient has USDA per100g data and no custom prompt adds unlisted items
-    static func promptMode(
-        includeMacros: Bool,
-        framework: RecipeFramework,
-        selections: RecipeSelections?,
-        library: IngredientFactsLibrary = .shared
-    ) -> MacroPromptMode {
-        guard includeMacros else {
-            return .servingsOnly
-        }
-        guard let selections,
-              selections.normalizedCustomPrompt.isEmpty,
-              hasFullUSDACoverage(for: selections, categories: framework.applicableCategories, library: library) else {
-            return .full
-        }
-        return .servingsOnly
-    }
-
-    //* true when the user picked at least one ingredient and every non-pantry pick has USDA per100g data
-    static func hasFullUSDACoverage(
-        for selections: RecipeSelections,
-        categories: [IngredientCategory],
-        library: IngredientFactsLibrary = .shared
-    ) -> Bool {
-        let active = selections.activeIngredients(for: categories)
-            .filter { !isNegligiblePantryName($0.label) }
-        guard !active.isEmpty else {
-            return false
-        }
-        return active.allSatisfy { item in
-            facts(for: item.label, in: library)?.per100g != nil
-        }
-    }
-
     //* returns deterministic USDA macros when coverage passes the threshold, else falls back to the model's N: estimate or its serving count
     static func resolvedMacros(
         for recipe: GeneratedRecipe,
         servings: Int? = nil,
-        library: IngredientFactsLibrary = .shared
+        library: IngredientFactsLibrary = .shared,
+        foods: FoodNutritionTable = .shared
     ) -> RecipeMacros? {
-        if let calculated = calculate(for: recipe, servings: servings, library: library) {
+        if let calculated = calculate(for: recipe, servings: servings, library: library, foods: foods) {
             return calculated
         }
         if let existing = recipe.macros, existing.hasNutrition || (existing.servings ?? 0) > 0 {
@@ -78,11 +50,12 @@ enum RecipeMacroCalculator {
         for recipe: GeneratedRecipe,
         includeMacros: Bool,
         servings: Int? = nil,
-        library: IngredientFactsLibrary = .shared
+        library: IngredientFactsLibrary = .shared,
+        foods: FoodNutritionTable = .shared
     ) -> RecipeMacros {
         let count = servings.flatMap { $0 > 0 ? $0 : nil } ?? recipe.servingCount
         guard includeMacros else { return RecipeMacros(servings: count) }
-        var macros = resolvedMacros(for: recipe, servings: count, library: library) ?? RecipeMacros()
+        var macros = resolvedMacros(for: recipe, servings: count, library: library, foods: foods) ?? RecipeMacros()
         if (macros.servings ?? 0) <= 0 { macros.servings = count }
         return macros
     }
@@ -91,7 +64,8 @@ enum RecipeMacroCalculator {
     static func calculate(
         for recipe: GeneratedRecipe,
         servings: Int? = nil,
-        library: IngredientFactsLibrary = .shared
+        library: IngredientFactsLibrary = .shared,
+        foods: FoodNutritionTable = .shared
     ) -> RecipeMacros? {
         let entries = resolvedEntries(for: recipe)
         guard !entries.isEmpty else {
@@ -108,27 +82,23 @@ enum RecipeMacroCalculator {
         for entry in entries {
             let quantityText = entry.quantity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let name = IngredientSense.resolved(entry.name.trimmingCharacters(in: .whitespacesAndNewlines), amount: quantityText)
-            guard !name.isEmpty else {
+            guard !name.isEmpty, !isNegligiblePantryItem(name: name, quantity: quantityText) else {
                 continue
             }
-            if isNegligiblePantryItem(name: name, quantity: quantityText) {
+
+            let weighed = weighed(name: name, variant: entry.variant ?? "", quantity: quantityText, library: library, foods: foods)
+            guard let weighed, weighed.grams > 0 else {
+                if !isSeasoning(name: name, quantity: quantityText, per100g: weighed?.per100g) { considered += 1 }
                 continue
             }
 
             considered += 1
-            guard let facts = facts(for: name, in: library),
-                  let nutrition = facts.per100g,
-                  let grams = grams(forQuantity: quantityText, facts: facts),
-                  grams > 0 else {
-                continue
-            }
-
             resolved += 1
-            let factor = grams / 100.0
-            totalKcal += nutrition.kcal * factor
-            totalProtein += nutrition.protein * factor
-            totalCarbs += nutrition.carbs * factor
-            totalFat += nutrition.fat * factor
+            let factor = weighed.grams / 100.0
+            totalKcal += weighed.per100g.kcal * factor
+            totalProtein += weighed.per100g.protein * factor
+            totalCarbs += weighed.per100g.carbs * factor
+            totalFat += weighed.per100g.fat * factor
         }
 
         guard considered > 0,
@@ -165,6 +135,46 @@ enum RecipeMacroCalculator {
         }
     }
 
+    //* what an ingredient weighs and holds, with no grams when its amount says nothing the data can weigh
+    private static func weighed(
+        name: String, variant: String, quantity: String, library: IngredientFactsLibrary, foods: FoodNutritionTable
+    ) -> (per100g: IngredientFacts.Nutrition, grams: Double)? {
+        let notes = "\(variant) \(quantity)"
+        var match = foods.match(for: name, notes: notes)
+        if !variant.isEmpty, let cut = foods.match(for: "\(name) \(variant)", notes: notes), cut.length > (match?.length ?? 0) { match = cut }
+
+        // a catalogue item with a longer name is the closer one, as goat cheese is to cheese
+        let facts = nutritionFacts(for: name, in: library)
+        if let facts, let nutrition = facts.per100g, IngredientNameKey.words(facts.name).count > (match?.length ?? 0) {
+            return (nutrition, grams(forQuantity: quantity, facts: facts) ?? 0)
+        }
+        guard let food = match?.food else { return nil }
+
+        let grams = switch parseQuantity(quantity)?.kind {
+        case .grams(let value): value
+        case .cups(let cups): cups * (food.gramsPerCup ?? 0)
+        case nil: food.grams(ofPieces: quantity, name: name) ?? 0
+        }
+        return (food.per100g, isFryingOil(food, grams: grams, text: "\(name) \(notes)") ? grams * absorbedFryingOil : grams)
+    }
+
+    //* the share of a pan of frying oil that ends up in the food
+    private static let absorbedFryingOil = 0.1
+    private static let cupOfOil = 215.0
+
+    private static func isFryingOil(_ food: FoodNutrition, grams: Double, text: String) -> Bool {
+        guard food.per100g.fat >= 99 else { return false }
+        let isForFrying = !Set(IngredientNameKey.words(text)).isDisjoint(with: ["fry", "frying", "deep"])
+        return grams >= (isForFrying ? cupOfOil / 4 : cupOfOil)
+    }
+
+    //* whether a line the data can't weigh is too small to change the numbers, such as a teaspoon of sumac or parsley to serve
+    private static func isSeasoning(name: String, quantity: String, per100g: IngredientFacts.Nutrition?) -> Bool {
+        if let measured = RecipeAmount.measured(quantity) { return measured.value <= 15 }
+        if !Set(IngredientNameKey.words("\(quantity) \(name)")).isDisjoint(with: ["sprig", "leaf", "spray"]) { return true }
+        return quantity.isEmpty && per100g.map { $0.kcal < 100 } ?? false
+    }
+
     //* reads a weight or a volume out of any amount a recipe writes
     static func parseQuantity(_ raw: String) -> Quantity? {
         guard let measured = RecipeAmount.measured(raw), measured.value > 0 else {
@@ -180,6 +190,15 @@ enum RecipeMacroCalculator {
         }
         return IngredientCatalogIndex.current.itemNames(for: IngredientSelectionLabel.baseOption(from: name))
             .lazy.compactMap { library.facts(for: $0) }.first
+    }
+
+    //* the same, past any record that has no nutrition, such as the text Gemma writes for an ingredient's panel
+    static func nutritionFacts(for name: String, in library: IngredientFactsLibrary) -> IngredientFacts? {
+        if let direct = library.facts(for: name), direct.per100g != nil {
+            return direct
+        }
+        return IngredientCatalogIndex.current.itemNames(for: IngredientSelectionLabel.baseOption(from: name))
+            .lazy.compactMap { library.facts(for: $0) }.first { $0.per100g != nil }
     }
 
     private static func resolvedEntries(for recipe: GeneratedRecipe) -> [GeneratedIngredient] {

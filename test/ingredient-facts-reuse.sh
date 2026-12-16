@@ -156,22 +156,19 @@ customDish.applyStructuredIngredientEntries([
 precondition(RecipeMacroCalculator.calculate(for: customDish, library: library) == nil)
 precondition(RecipeMacroCalculator.resolvedMacros(for: customDish, library: library) == modelEstimate)
 
-// prompt mode switches to servingsOnly when all selected ingredients have USDA per100g coverage
-var coveredSelections = RecipeSelections()
-coveredSelections.toggle("Chicken", in: .protein)
-coveredSelections.toggle("Rice", in: .carbs)
-coveredSelections.toggle("Olive Oil", in: .fats)
-precondition(RecipeMacroCalculator.promptMode(includeMacros: true, framework: .bowls, selections: coveredSelections, library: library) == .servingsOnly)
+// nutrition is asked for whenever it is on, whatever the picks
+precondition(RecipeMacroCalculator.promptMode(includeMacros: true) == .full)
+precondition(RecipeMacroCalculator.promptMode(includeMacros: false) == .servingsOnly)
 
-// custom ingredient without USDA per100g or custom free-text prompt falls back to full macro prompt
-var uncoveredSelections = coveredSelections
-precondition(uncoveredSelections.addCustomItem("dragon fruit", in: .produce))
-precondition(RecipeMacroCalculator.promptMode(includeMacros: true, framework: .bowls, selections: uncoveredSelections, library: library) == .full)
-precondition(RecipeMacroCalculator.promptMode(includeMacros: false, framework: .bowls, selections: uncoveredSelections, library: library) == .servingsOnly)
-
-var promptedSelections = coveredSelections
-promptedSelections.customPrompt = "add avocado and crispy shallots"
-precondition(RecipeMacroCalculator.promptMode(includeMacros: true, framework: .bowls, selections: promptedSelections, library: library) == .full)
+// a typed record with text and no numbers doesn't hide the catalogue item's nutrition
+struct PanelText: IngredientFactsSource {
+    func facts(forKey key: String) -> IngredientFacts? {
+        key == "jasmine rice" ? IngredientFacts(name: "Jasmine Rice", flavour: "Floral.", storage: "Keep dry.", prep: "Rinse.") : nil
+    }
+}
+let typedLibrary = IngredientFactsLibrary(sources: [file, PanelText()])
+precondition(typedLibrary.facts(for: "jasmine rice")?.per100g == nil)
+precondition(RecipeMacroCalculator.calculate(for: bowl, library: typedLibrary) == calculated2)
 
 // offline storage and prep guidance helper surfaces vetted notes when non-redundant and stays idempotent
 let tips = RecipeMarkdownRenderer.offlineGuidanceTips(for: bowl, library: library)
@@ -189,7 +186,7 @@ alreadyHasStorage.extras = ["Storage: Chill overnight"]
 let tipsWithoutStorage = RecipeMarkdownRenderer.offlineGuidanceTips(for: alreadyHasStorage, library: library)
 precondition(tipsWithoutStorage.allSatisfy { !$0.contains("storage:") }, "skips storage when recipe already has one")
 
-print("ingredient facts reuse: weight/volume conversions, per-serving totals, fallback, servings-only prompt mode and offline tips pass")
+print("ingredient facts reuse: weight/volume conversions, per-serving totals, fallback, prompt mode and offline tips pass")
 SWIFT
 sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/")
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
