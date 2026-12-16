@@ -1,5 +1,5 @@
 #!/bin/sh
-# usage: test/markup-fuzz.sh [seed] [steps], where the same two numbers repeat a run
+# usage: test/markup-fuzz.sh [seed] [steps], where the same two numbers repeat a run and "random" picks a new seed
 set -eu
 . "$(dirname "$0")/lib/webkit/run-page.sh"
 out=$(mktemp -d)
@@ -9,9 +9,9 @@ import AppKit
 @testable import ClaudiaCore
 
 setvbuf(stdout, nil, _IOLBF, 0)
-let arguments = CommandLine.arguments.dropFirst().compactMap { UInt64($0) }
-let seed = arguments.first ?? UInt64.random(in: 1...999_999)
-let steps = arguments.count > 1 ? Int(arguments[1]) : 4000
+let arguments = Array(CommandLine.arguments.dropFirst())
+let seed = arguments.first == "random" ? UInt64.random(in: 1...999_999) : arguments.isEmpty ? 105 : UInt64(arguments[0])!
+let steps = arguments.count > 1 ? Int(arguments[1])! : 4000
 let roundLength = 20
 let maximumFindings = 8
 print("seed \(seed), \(steps) steps")

@@ -1255,7 +1255,7 @@ enum RecipeMarkdownDocument {
                     return !element.claudiaIsTitle && !isDrawn(element);
                 });
                 var chips = Array.from(host.querySelectorAll('.rich-chip')).filter(function(chip) {
-                    return !chip.textContent || chip.firstElementChild || chip.closest('h1, h2, h3, h4, h5, h6');
+                    return !chip.textContent || !isWhole(chip) || chip.closest('h1, h2, h3, h4, h5, h6');
                 });
                 var hasBlocks = Array.from(host.querySelectorAll('*')).some(isMisplaced);
                 // the first letters on an empty page have no line of their own, and only a line has chips
@@ -1572,6 +1572,13 @@ enum RecipeMarkdownDocument {
                 });
             }
 
+            //* a style turned on for letters still to come, which a save leaves out, so a chip can run past it
+            function isSpaceOnly(element) {
+                return element.matches('b, strong, i, em, s, strike, del, span[style]:not(.rich-chip)') && !element.textContent.trim();
+            }
+
+            function isWhole(chip) { return Array.from(chip.children).every(isSpaceOnly); }
+
             //* the block's text as the chip finder reads it, each text node's place in it, and the runs a chip can't leave
             function readBlock(block) {
                 var text = '';
@@ -1591,14 +1598,14 @@ enum RecipeMarkdownDocument {
                             run.end = text.length;
                         } else if (child.nodeType === Node.ELEMENT_NODE) {
                             // a chip is drawn over one run of text, so it doesn't end the run
-                            var isChip = child.matches('.rich-chip') && !child.firstElementChild;
-                            if (!isChip) run = null;
+                            var goesOn = child.matches('.rich-chip') ? isWhole(child) : isSpaceOnly(child);
+                            if (!goesOn) run = null;
                             if (child.tagName === 'BR' || child.matches(CHIP_SKIPS)) {
                                 text += BREAK;
                             } else {
                                 add(child);
                             }
-                            if (!isChip) run = null;
+                            if (!goesOn) run = null;
                         }
                     });
                 })(block);
@@ -1673,13 +1680,15 @@ enum RecipeMarkdownDocument {
                     var parts = readBlock(block).parts;
                     // from the last chip to the first, so a split never moves text that is still to be wrapped
                     wanted.slice().reverse().forEach(function(chip) {
-                        var part = parts.find(function(part) {
-                            return part.start <= chip.start && chip.end <= part.start + part.node.length;
-                        });
-                        if (!part) return;
+                        function partAt(letter) {
+                            return parts.find(function(part) { return part.start <= letter && letter < part.start + part.node.length; });
+                        }
+                        var first = partAt(chip.start);
+                        var last = partAt(chip.end - 1);
+                        if (!first || !last || first.node.parentNode !== last.node.parentNode) return;
                         var range = document.createRange();
-                        range.setStart(part.node, chip.start - part.start);
-                        range.setEnd(part.node, chip.end - part.start);
+                        range.setStart(first.node, chip.start - first.start);
+                        range.setEnd(last.node, chip.end - last.start);
                         var element = document.createElement('span');
                         element.className = 'rich-chip rich-chip--' + chip.kind;
                         element.dataset.chipKind = chip.kind;

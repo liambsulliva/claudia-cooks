@@ -344,6 +344,26 @@ for text in [
     }
 }
 
+// a style that holds only spaces leaves a chip whole, and still goes on the next letters
+for (format, tag) in [(RecipeTextFormat.bold, "b"), (.italic, "i"), (.strikethrough, "s")] {
+    await start("\(head)\n\nRoast at 350 for 1 hour 30 minutes")
+    await page.run("""
+        var node = Array.from(document.querySelectorAll('.rich-chip')).pop().firstChild;
+        node.parentElement.closest('[contenteditable]').focus();
+        window.getSelection().setBaseAndExtent(node, 7, node, 8);
+        """)
+    await page.format(format)
+    await page.type("  ")
+    Check.equal(await page.read().lines.first?.chips ?? [], ["temp 350", "time 1 hour 0 minutes"], "spaces in \(format): the chips")
+    await check("spaces in \(format)")
+    let spaced = page.markdown
+    await page.type("x")
+    Check.equal(await page.read().lines.first?.styled ?? "", "Roast at 350 for 1 hour [\(tag)]x[]0 minutes", "a letter after spaces in \(format)")
+    await check("a letter after spaces in \(format)", ignoresSplitWords: true)
+    await page.undo()
+    Check.equal(page.markdown, spaced, "a letter after spaces in \(format): undo")
+}
+
 // one backspace takes one letter and the look of the chip, and leaves the words around it
 let chipped = """
 \(head)
