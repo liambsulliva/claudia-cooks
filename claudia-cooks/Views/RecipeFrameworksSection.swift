@@ -27,18 +27,11 @@ struct RecipeFrameworksSection: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Recipe Frameworks")
-                    .font(.largeTitle)
-                    .fontWeight(.bold)
-                    .accessibilityAddTraits(.isHeader)
-
-                Text("Pick a framework to start building. Each one gives you a flexible structure for creating your own recipes.")
-                    .font(.title3)
-                    .foregroundStyle(Color.appSecondaryText)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Recipe Frameworks")
+                .font(.largeTitle)
+                .fontWeight(.bold)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             if let onClose {
                 Button(action: onClose) {
