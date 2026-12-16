@@ -143,6 +143,8 @@ enum RecipeLineFormatParser {
            let carbs = macros.carbsGrams,
            let fat = macros.fatGrams {
             lines.append("N: \(servings) servings, \(calories) kcal, \(protein) P, \(carbs) C, \(fat) F")
+        } else if let servings = recipe.macros?.servings, servings > 0 {
+            lines.append("N: \(servings) servings")
         }
 
         return lines.joined(separator: "\n")

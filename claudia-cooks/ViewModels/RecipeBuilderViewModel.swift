@@ -1010,9 +1010,12 @@ final class RecipeBuilderViewModel {
             editRestorePendingDiff = nil
             hasEditRestorePendingDiff = false
 
+            if patch.isMissingServings {
+                errorMessage = "Can't scale this recipe because it doesn't say how many it serves."
+            }
             if patch.changes.isEmpty {
                 pendingRecipeEdit = baselinePendingEdit
-                showNoChangesNotice()
+                if patch.isMissingServings { returnEditPromptToDraft(editPrompt) } else { showNoChangesNotice() }
             } else {
                 var review = baseReview
                 review.merge(patch.changes)

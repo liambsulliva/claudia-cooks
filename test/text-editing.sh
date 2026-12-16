@@ -349,6 +349,25 @@ model.acceptAllPendingRecipeEditChanges()
 expect(saved.last!.ingredients, scaled.ingredients, "the lines after accepting all")
 expect(saved.last!.steps[0], "Warm the oil.", "the step after accepting all")
 
+// MARK: - A serving count that can't scale
+
+// a recipe that doesn't say how many it serves stays as it is, and the edit error says why
+var uncounted = base
+uncounted.macros = nil
+open(RecipeMarkdownRenderer.render(recipe: uncounted, framework: .bowls))
+let cannotScale = "Can't scale this recipe because it doesn't say how many it serves."
+let scaleCall = RecipeEditToolCall(name: "scale_servings", arguments: RecipeEditToolArguments(servings: 4))
+await edit([scaleCall])
+expect(model.errorMessage, cannotScale, "the error for a count that can't scale")
+precondition(model.pendingRecipeEdit == nil && !model.showsNoChangesNotice && model.currentRecipe!.ingredients == base.ingredients, "the recipe changed")
+expect(model.editPromptDraft, "change it", "the prompt to try again")
+model.editPromptDraft = ""
+model.errorMessage = nil
+await edit([scaleCall, call("set_title", to: "Big Bowl")])
+expect(model.errorMessage, cannotScale, "the error beside another edit")
+expect(model.pendingRecipeEdit!.changes.map(\.section), [.title], "the other edit in review")
+expect(model.editPromptDraft, "", "the draft after an edit that applied")
+
 // MARK: - Undo for typing
 
 // each typed change is one step back and one step forward, and the saved recipe follows

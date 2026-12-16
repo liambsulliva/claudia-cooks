@@ -118,9 +118,47 @@ for text in [
     "Scale the fish.", "remove servings", "servings: 8", "Scale to 8 servings by doubling the rice.", #"{"name":"scale_servings","arguments":{}}"#, #"{"name":"scale_servings","arguments":{"servings":0}}"#
 ] { Check.equal(result(text), base, text) }
 
-let unscaled = result("set servings: 8", of: uncounted)
-Check.equal(unscaled.ingredients, base.ingredients, "no count to scale from")
-Check.equal(unscaled.macros, RecipeMacros(servings: 8), "a first count")
+// with no count to scale from, the recipe stays as it is and the patch says why, while the other edits apply
+func patch(_ text: String, of recipe: GeneratedRecipe) -> RecipeEditPatchResult { RecipeEditToolCallApplier.apply(edits(text, of: recipe), to: recipe) }
+for text in ["set servings: 8", #"{"name":"scale_servings","arguments":{"servings":8}}"#] {
+    let unscaled = patch(text, of: uncounted)
+    Check.that(unscaled.isMissingServings && unscaled.changes.isEmpty && unscaled.recipe == uncounted, "no count to scale from: \(text)")
+    Check.that(!patch(text, of: base).isMissingServings, "a count to scale from: \(text)")
+}
+let partly = patch("set servings: 8\nset T: Big Chicken\nset units: metric", of: uncounted)
+Check.that(partly.isMissingServings && partly.recipe.title == "Big Chicken" && partly.recipe.macros == nil, "the title beside a count that can't scale")
+Check.equal(partly.recipe.ingredients, RecipeUnitConverter.convert(base, to: .metric).ingredients, "the units beside a count that can't scale")
+Check.that(!patch("set N: 8 servings", of: uncounted).isMissingServings, "a count in N asks for no scaling")
+
+// MARK: - A count with no calories
+
+var counted4 = uncounted
+counted4.macros = RecipeMacros(servings: 4)
+Check.equal(RecipeMacroCalculator.resolvedMacros(for: counted4), RecipeMacros(servings: 4), "a count with no calories")
+Check.equal(RecipeMacroCalculator.resolvedMacros(for: uncounted), nil, "no count and no calories")
+Check.equal(RecipeResponseParser.recipe(from: written.replacingOccurrences(of: ", 500 kcal, 40 P, 30 C, 20 F", with: ""))?.macros, RecipeMacros(servings: 4), "a reply with only a count")
+Check.that(RecipeLineFormatParser.formatRecipe(counted4).hasSuffix("\nN: 4 servings"), RecipeLineFormatParser.formatRecipe(counted4))
+Check.that(RecipeLineFormatParser.formatRecipe(base).hasSuffix("\nN: 4 servings, 500 kcal, 40 P, 30 C, 20 F"), RecipeLineFormatParser.formatRecipe(base))
+Check.that(!RecipeLineFormatParser.formatRecipe(uncounted).contains("N:"), "no N line without a count")
+Check.equal(result("set servings: 8", of: counted4).ingredients, ["4 lb chicken thighs", "2 cups rice", "2 tbsp olive oil", "salt"], "scaling from a count with no calories")
+Check.equal(result("set servings: 8", of: counted4).macros, RecipeMacros(servings: 8), "a scaled count with no calories")
+
+// MARK: - A label with no command past the end
+
+for (text, steps) in [
+    ("P4: Serve warm.", base.steps + ["Serve warm."]), ("Step 4: Serve warm.", base.steps + ["Serve warm."]), ("P4: 4. Serve warm.", base.steps + ["Serve warm."]),
+    ("P5: Serve warm.", base.steps), ("replace P4: Serve warm.", base.steps), ("P4: Rest it.\nP5: Serve warm.", base.steps + ["Rest it.", "Serve warm."]),
+    ("P4: Rest it.\nP4: Serve warm.", base.steps + ["Serve warm."]), ("P3: Bake for an hour.", Array(base.steps.prefix(2)) + ["Bake for an hour."]),
+    ("add P3: Slice it.\nP4: Serve warm.", base.steps + ["Slice it.", "Serve warm."])
+] as [(String, [String])] { Check.equal(result(text).steps, steps, text) }
+Check.equal(result("I5: 1 cup | peas").ingredients, base.ingredients + ["1 cup peas"], "the next ingredient")
+Check.equal(result("I6: 1 cup | peas").ingredients, base.ingredients, "an ingredient too far past the end")
+Check.equal(result("K3: Slice it thin.").tips, base.tips + ["Slice it thin."], "the next tip")
+Check.equal(result("K4: Slice it thin.").tips, base.tips, "a tip too far past the end")
+var tipless = base
+tipless.tips = []
+Check.equal(result("K1: Slice it thin.", of: tipless).tips, ["Slice it thin."], "the first tip")
+Check.equal(result("set servings: 8\nI5: 1 cup | peas").ingredients, doubled + ["1 cup peas"], "a next ingredient beside a count")
 
 // the reply's own lines keep its text, in either order
 for text in [
