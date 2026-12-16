@@ -57,6 +57,8 @@ func lowestContrast(_ text: RGBA, on palette: ThemePalette) -> (name: String, ra
         .min { $0.1 < $1.1 }!
 }
 
+func rounded(_ ratio: Double) -> String { String(format: "%.2f", ratio) }
+
 let themes = ThemeCatalog.all
 precondition(themes.count >= 5, "the catalogue holds \(themes.count) themes")
 precondition(Set(themes.map(\.id)).count == themes.count && Set(themes.map(\.name)).count == themes.count)
@@ -179,6 +181,17 @@ for half in [\AppTheme.light, \AppTheme.dark] {
     precondition(Set(windows).count == themes.count, "two themes share a window colour")
 }
 
+// these three set the sidebar apart with a darker one
+for theme in [ThemeCatalog.midnightBlue, ThemeCatalog.sage, ThemeCatalog.plum] {
+    for (half, palette, least) in [("light", theme.light, 1.2), ("dark", theme.dark, 1.05)] {
+        let background = resolved(palette.background)
+        let sidebar = over(resolved(palette.sidebarTint), background)
+        let ratio = contrast(sidebar, background)
+        precondition(luminance(sidebar) < luminance(background) && ratio >= least, "\(theme.name) \(half) sidebar is \(ratio) to 1")
+        print(theme.name, half, "sidebar", rounded(ratio), "to 1")
+    }
+}
+
 // a missing or unknown stored id falls back to the default
 precondition(ThemeSelection(storedID: nil).active == ThemeCatalog.standard)
 precondition(ThemeSelection(storedID: "retired-theme").keptID == "default")
@@ -208,7 +221,6 @@ precondition(selection.active == themes[themes.count - 1] && selection.keptID ==
 selection.movePreview(by: -1)
 precondition(selection.active == themes[themes.count - 2])
 
-func rounded(_ ratio: Double) -> String { String(format: "%.2f", ratio) }
 print(
     "Themes \(themes.count), colours \(colours), neutral card washes \(washes), lowest text contrast \(rounded(lowestPrimary)),",
     "secondary \(rounded(lowestDarkSecondary)) dark and \(rounded(lowestLightSecondary)) light"

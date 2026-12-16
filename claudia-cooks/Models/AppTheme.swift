@@ -83,7 +83,7 @@ enum ThemeCatalog {
             surface: .hex(0xF6F9FE),
             inset: .hex(0xFFFFFF),
             raised: .hex(0xEDF3FC),
-            sidebarTint: .hex(0xE1EEFF, alpha: 0.6),
+            sidebarTint: .hex(0xB4C9EB, alpha: 0.65),
             dock: .hex(0xF1F5FC),
             secondaryText: .lightSecondaryText
         ),
@@ -92,7 +92,7 @@ enum ThemeCatalog {
             surface: .hex(0x172339),
             inset: .hex(0x070D18),
             raised: .hex(0x111B2E),
-            sidebarTint: .hex(0x0B1322, alpha: 0.72),
+            sidebarTint: .hex(0x03060C, alpha: 0.82),
             dock: .hex(0x131E33),
             secondaryText: .darkSecondaryText
         )
@@ -129,7 +129,7 @@ enum ThemeCatalog {
             surface: .hex(0xF5FAF7),
             inset: .hex(0xFCFEFD),
             raised: .hex(0xECF4EE),
-            sidebarTint: .hex(0xDBF2E1, alpha: 0.6),
+            sidebarTint: .hex(0xB0D0BA, alpha: 0.65),
             dock: .hex(0xF1F7F3),
             secondaryText: .lightSecondaryText
         ),
@@ -138,7 +138,7 @@ enum ThemeCatalog {
             surface: .hex(0x1A2620),
             inset: .hex(0x090F0C),
             raised: .hex(0x141F19),
-            sidebarTint: .hex(0x0E1612, alpha: 0.72),
+            sidebarTint: .hex(0x040705, alpha: 0.82),
             dock: .hex(0x17221C),
             secondaryText: .darkSecondaryText
         )
@@ -152,7 +152,7 @@ enum ThemeCatalog {
             surface: .hex(0xFBF8FC),
             inset: .hex(0xFFFFFF),
             raised: .hex(0xF4F0F7),
-            sidebarTint: .hex(0xF4EAFB, alpha: 0.6),
+            sidebarTint: .hex(0xCBB7DA, alpha: 0.65),
             dock: .hex(0xF8F4FA),
             secondaryText: .lightSecondaryText
         ),
@@ -161,7 +161,7 @@ enum ThemeCatalog {
             surface: .hex(0x251A2C),
             inset: .hex(0x0F0A13),
             raised: .hex(0x1D1424),
-            sidebarTint: .hex(0x160F1B, alpha: 0.72),
+            sidebarTint: .hex(0x08050A, alpha: 0.82),
             dock: .hex(0x201727),
             secondaryText: .darkSecondaryText
         )
