@@ -54,25 +54,9 @@ func holds(_ viewport: IngredientGraphViewport) -> Bool {
         : space.insetBy(dx: -slack, dy: -slack).contains(visible)
 }
 
-struct Physics {
-    var positions: [String: CGPoint]
-    var homes: [String: CGPoint]
-    var velocities: [String: CGVector] = [:]
-    var isSettled = false
-
-    mutating func step(drag: IngredientGraphPhysics.DragTarget? = nil) {
-        let next = IngredientGraphPhysics.step(
-            positions: positions, velocities: velocities, homes: homes, dragTarget: drag, deltaTime: 1 / 60
-        )
-        positions = next.positions
-        velocities = next.velocities
-        isSettled = next.isSettled
-    }
-
-    func allInside(_ viewport: IngredientGraphViewport) -> Bool {
-        let visible = viewport.visible.insetBy(dx: -slack, dy: -slack)
-        return positions.allSatisfy { visible.contains(circle($0.key, at: $0.value, viewport)) }
-    }
+func allInside(_ physics: IngredientGraphPhysics, _ viewport: IngredientGraphViewport) -> Bool {
+    let visible = viewport.visible.insetBy(dx: -slack, dy: -slack)
+    return physics.positions.allSatisfy { visible.contains(circle($0.key, at: $0.value, viewport)) }
 }
 
 // the same ingredients always draw the same picture, with room for every circle and the name under it
@@ -179,42 +163,41 @@ var uncovered = 0
 let closed = visibleArea(sidebar: 0)
 for sidebar in sidebars.dropFirst() {
     let homes = graph.positions(in: closed.size)
-    var physics = Physics(positions: homes, homes: homes)
+    var physics = IngredientGraphPhysics(graph: graph, size: closed.size)
     let wide = IngredientGraphViewport(visible: closed)
     let dragged = graph.nodes[0].id
-    let target = IngredientGraphPhysics.DragTarget(
-        nodeID: dragged,
-        point: wide.dragPoint(for: CGPoint(x: -50, y: canvas.height / 2), radius: radii[dragged]!)
-    )
-    for step in 0..<180 {
-        physics.step(drag: step < 60 ? target : nil)
-        precondition(physics.allInside(wide), "a node leaves the visible area with the sidebar closed")
-        precondition(step >= 60 || physics.positions[dragged] == target.point, "a dragged node left the pointer")
+    let target = wide.dragPoint(for: CGPoint(x: -50, y: canvas.height / 2), radius: radii[dragged]!)
+    physics.hold(dragged, at: target)
+    for step in 0..<360 {
+        if step == 60 { physics.release() }
+        physics.step(deltaTime: 1 / 60)
+        precondition(allInside(physics, wide), "a node leaves the visible area with the sidebar closed")
+        precondition(step >= 60 || physics.position(of: dragged) == target, "a dragged node left the pointer")
         settleSteps += 1
     }
     precondition(physics.isSettled && physics.positions == homes, "a node did not return to its place")
 
     // the sidebar can open right after a node was let go at the left edge
-    physics.positions[dragged] = target.point
+    physics.hold(dragged, at: target)
+    physics.release()
     let open = visibleArea(sidebar: sidebar)
     let narrow = IngredientGraphViewport(visible: open)
     uncovered += physics.positions.filter { circle($0.key, at: $0.value, wide).minX < sidebar }.count
-    let shift = narrow.positionShift(from: closed)
-    physics.positions = physics.positions.mapValues { CGPoint(x: $0.x + shift.dx, y: $0.y + shift.dy) }
-    physics.homes = graph.positions(in: open.size)
-    for step in 0..<240 {
-        physics.step()
+    physics.shift(by: narrow.positionShift(from: closed))
+    physics = IngredientGraphPhysics(graph: graph, size: open.size, keeping: physics)
+    for step in 0..<360 {
+        physics.step(deltaTime: 1 / 60)
         guard step >= 120 else { continue }
-        precondition(physics.allInside(narrow), "a node stays under the sidebar after it opens")
+        precondition(allInside(physics, narrow), "a node stays under the sidebar after it opens")
         for scale in scales where scale <= 1 {
             for offset in [CGSize(width: -9000, height: -9000), CGSize(width: 9000, height: 9000)] {
                 let viewport = IngredientGraphViewport(visible: open, scale: scale, offset: offset)
-                precondition(physics.allInside(viewport), "a pan or zoom hides a node under the sidebar")
+                precondition(allInside(physics, viewport), "a pan or zoom hides a node under the sidebar")
             }
         }
         settleSteps += 1
     }
-    precondition(physics.isSettled && physics.positions == physics.homes)
+    precondition(physics.isSettled && physics.positions == graph.positions(in: open.size))
 }
 // focusing a node brings it inside the visible area, centers interior points, and never breaks the viewport bounds
 var focusCases = 0

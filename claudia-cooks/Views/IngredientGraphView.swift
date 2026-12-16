@@ -251,14 +251,10 @@ private struct InteractiveIngredientGraphCanvas: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var press: IngredientGraphPress?
-    @State private var positions: [String: CGPoint] = [:]
-    @State private var velocities: [String: CGVector] = [:]
-    @State private var layout = IngredientGraphLayout.empty
-    @State private var isSettled = false
+    @State private var physics = IngredientGraphPhysics()
     @State private var draggingNodeID: String?
     @State private var hoveredNodeID: String?
     @State private var hoverViewportPoint: CGPoint?
-    @State private var dragTarget: CGPoint?
     @State private var lastFrameDate: Date?
     @State private var viewportScale: CGFloat = 1
     @State private var viewportOffset = CGSize.zero
@@ -275,7 +271,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             )
             let viewport = currentViewport(in: visible)
 
-            TimelineView(.animation(minimumInterval: 1 / 60, paused: isSettled)) { timeline in
+            TimelineView(.animation(minimumInterval: 1 / 60, paused: physics.isSettled)) { timeline in
                 ZStack(alignment: .topLeading) {
                     Color.clear
                         .contentShape(Rectangle())
@@ -313,7 +309,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                     }
                 }
                 .onAppear {
-                    seedNodes(in: visible.size, preservingExisting: false)
+                    placeNodes(in: visible.size, preservingExisting: false)
                     lastFrameDate = timeline.date
                     if focusedNodeID != nil {
                         pendingFocusCenter = true
@@ -328,15 +324,14 @@ private struct InteractiveIngredientGraphCanvas: View {
                     guard visible.width > 1, visible.height > 1 else {
                         return
                     }
-                    let shift = currentViewport(in: visible).positionShift(from: previous)
-                    positions = positions.mapValues { CGPoint(x: $0.x + shift.dx, y: $0.y + shift.dy) }
-                    seedNodes(in: visible.size, preservingExisting: true)
+                    physics.shift(by: currentViewport(in: visible).positionShift(from: previous))
+                    placeNodes(in: visible.size, preservingExisting: true)
                     if pendingFocusCenter {
                         centerOnFocusedNode(in: visible, animated: false)
                     }
                 }
                 .onChange(of: graph.layoutKey) { _, _ in
-                    seedNodes(in: visible.size, preservingExisting: true)
+                    placeNodes(in: visible.size, preservingExisting: true)
                     hoveredNodeID = nil
                     if pendingFocusCenter {
                         centerOnFocusedNode(in: visible, animated: false)
@@ -364,7 +359,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             .allowsHitTesting(false)
 
             ForEach(graph.nodes) { node in
-                let center = positions[node.id] ?? CGPoint(x: visible.width / 2, y: visible.height / 2)
+                let center = physics.position(of: node.id) ?? CGPoint(x: visible.width / 2, y: visible.height / 2)
                 let highlight = highlight(for: node, hoveredNeighborNodeIDs: neighborNodeIDs)
 
                 IngredientGraphNodeBubble(
@@ -373,7 +368,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                     isDragging: draggingNodeID == node.id,
                     highlight: highlight
                 )
-                .scaleEffect(layout.scale)
+                .scaleEffect(physics.scale)
                 .position(center)
                 .gesture(nodeDragGesture(node: node, visible: visible))
                 .accessibilityElement(children: .ignore)
@@ -476,8 +471,8 @@ private struct InteractiveIngredientGraphCanvas: View {
 
         for edge in graph.edges {
             guard
-                let sourceCenter = positions[edge.sourceID],
-                let targetCenter = positions[edge.targetID],
+                let sourceCenter = physics.position(of: edge.sourceID),
+                let targetCenter = physics.position(of: edge.targetID),
                 let sourceNode = nodeByID[edge.sourceID],
                 let targetNode = nodeByID[edge.targetID],
                 let endpoints = edgeEndpoints(
@@ -534,7 +529,7 @@ private struct InteractiveIngredientGraphCanvas: View {
 
         let graphPoint = currentViewport(in: visible).graphPoint(for: viewportPoint)
         let nextHoveredNodeID = graph.nodes.compactMap { node -> (id: String, distanceSquared: CGFloat)? in
-            guard let center = positions[node.id] else {
+            guard let center = physics.position(of: node.id) else {
                 return nil
             }
 
@@ -582,14 +577,14 @@ private struct InteractiveIngredientGraphCanvas: View {
                             for: value.location,
                             radius: radius(for: node)
                         )
-                        : dragTarget ?? positions[node.id] ?? .zero
+                        : physics.position(of: node.id) ?? .zero
                     draggingNodeID = node.id
                     hoveredNodeID = node.id
                     hoverViewportPoint = value.location
-                    dragTarget = pinned
-                    positions[node.id] = pinned
-                    velocities[node.id] = .zero
-                    isSettled = false
+                    physics.hold(node.id, at: pinned)
+                    if reduceMotion {
+                        physics.settle()
+                    }
                 }
             }
             .onEnded { value in
@@ -598,7 +593,10 @@ private struct InteractiveIngredientGraphCanvas: View {
                 released.move(to: value.location)
                 press = nil
                 draggingNodeID = nil
-                dragTarget = nil
+                physics.release()
+                if reduceMotion {
+                    physics.settle()
+                }
                 refreshHoveredNode(visible: visible)
 
                 if released.isClick {
@@ -636,7 +634,7 @@ private struct InteractiveIngredientGraphCanvas: View {
     }
 
     private func radius(for node: IngredientGraphNode) -> CGFloat {
-        graph.radius(for: node) * layout.scale
+        graph.radius(for: node) * physics.scale
     }
 
     private func currentViewport(in visible: CGRect) -> IngredientGraphViewport {
@@ -647,13 +645,13 @@ private struct InteractiveIngredientGraphCanvas: View {
         guard visible.width > 1,
               visible.height > 1,
               let focusedNodeID,
-              let point = positions[focusedNodeID] else {
+              let point = physics.home(of: focusedNodeID) else {
             return
         }
 
         var viewport = currentViewport(in: visible)
         // a library that had to shrink to fit needs more zoom for the same size
-        viewport.focus(on: point, minimumScale: 1.25 / layout.scale)
+        viewport.focus(on: point, minimumScale: 1.25 / physics.scale)
         pendingFocusCenter = false
 
         if animated {
@@ -690,40 +688,25 @@ private struct InteractiveIngredientGraphCanvas: View {
         refreshHoveredNode(visible: visible)
     }
 
-    //* works out the layout again, and lets the nodes already on screen glide to their new places
-    private func seedNodes(in canvasSize: CGSize, preservingExisting: Bool) {
-        layout = graph.layout(in: canvasSize)
-        let kept = preservingExisting && !reduceMotion ? positions : [:]
-        positions = layout.positions.merging(kept.filter { layout.positions[$0.key] != nil }) { _, existing in existing }
-        velocities = [:]
-        isSettled = false
+    //* works out the layout again, and lets the nodes already on screen spring to their new places
+    private func placeNodes(in canvasSize: CGSize, preservingExisting: Bool) {
+        physics = IngredientGraphPhysics(graph: graph, size: canvasSize, keeping: preservingExisting ? physics : nil)
+        if reduceMotion {
+            physics.settle()
+        } else if !preservingExisting {
+            physics.gather()
+        }
     }
 
     private func stepPhysics(at date: Date) {
         let elapsed = date.timeIntervalSince(lastFrameDate ?? date)
         lastFrameDate = date
-        guard !positions.isEmpty else {
-            isSettled = true
-            return
-        }
 
-        let drag = draggingNodeID.flatMap { nodeID in
-            dragTarget.map { IngredientGraphPhysics.DragTarget(nodeID: nodeID, point: $0) }
-        }
         var transaction = Transaction()
         transaction.disablesAnimations = true
 
         withTransaction(transaction) {
-            let next = IngredientGraphPhysics.step(
-                positions: positions,
-                velocities: velocities,
-                homes: layout.positions,
-                dragTarget: drag,
-                deltaTime: CGFloat(min(max(elapsed, 1 / 120), 1 / 30))
-            )
-            positions = next.positions
-            velocities = next.velocities
-            isSettled = next.isSettled
+            physics.step(deltaTime: CGFloat(min(max(elapsed, 1 / 120), 1 / 30)))
         }
     }
 }
