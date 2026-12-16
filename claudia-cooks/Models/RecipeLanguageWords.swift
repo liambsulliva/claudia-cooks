@@ -83,7 +83,7 @@ nonisolated enum RecipeLanguageWords {
         .deciliter: ["дл", "デシリットル"],
         .liter: [
             "公升", "litr", "litry", "litra", "litrów", "litru", "litrů", "litraa", "λίτρο", "λίτρα", "л", "литр", "литра", "литров", "літр",
-            "літра", "літрів", "ลิตร", "लीटर"
+            "літра", "літрів", "lít", "ลิตร", "लीटर"
         ],
         .centimeter: ["公分", "厘米", "センチ", "センチメートル", "센티미터", "см", "εκ", "εκατοστά", "ซม", "เซนติเมตร", "सेमी"],
         .millimeter: ["毫米", "公釐", "밀리미터", "мм", "มม", "मिमी"],
@@ -130,11 +130,11 @@ nonisolated enum RecipeLanguageWords {
 
     static let portions: Set<String> = [
         "顆", "條", "塊", "撮", "把", "块", "条", "颗", "ząbek", "ząbki", "ząbków", "szczypta", "szczypty", "pęczek", "pęczki", "plaster",
-        "plastry", "plastrów", "sztuka", "sztuki", "sztuk", "szt", "klyfta", "klyftor", "nypa", "nypor", "knippe", "knippa", "skiva", "skivor",
+        "plastry", "plastrów", "sztuka", "sztuki", "sztuk", "szt", "klyfta", "klyftor", "krm", "nypa", "nypor", "knippe", "knippa", "skiva", "skivor",
         "fed", "knivspids", "bundt", "skive", "skiver", "fedd", "klype", "stykk", "stk", "kynsi", "kynttä", "ripaus", "nippu",
         "viipale", "viipaletta", "kpl", "stroužek", "stroužky", "stroužků", "špetka", "špetky", "svazek", "plátek", "plátky", "plátků", "ks",
         "gerezd", "csipet", "csokor", "szelet", "db", "darab", "cățel", "căței", "legătură", "felie", "felii", "buc", "bucată", "bucăți",
-        "σκελίδα", "σκελίδες", "πρέζα", "ματσάκι", "φέτα", "φέτες", "diş", "tutam", "demet", "dilim", "adet", "зубчик", "зубчика", "зубчиков",
+        "σκελίδα", "σκελίδες", "πρέζα", "ματσάκι", "φέτα", "φέτες", "diş", "avuç", "tutam", "demet", "dilim", "adet", "зубчик", "зубчика", "зубчиков",
         "зубчики", "зубчиків", "щепотка", "щепотки", "щіпка", "щіпки", "пучок", "пучка", "ломтик", "ломтика", "ломтиков", "скибочка",
         "скибочки", "шт", "siung", "sejumput", "ikat", "lembar", "butir", "buah", "batang", "potong", "tép", "nhúm", "lát", "củ", "quả", "trái",
         "miếng", "กลีบ", "หยิบมือ", "ชิ้น", "ฟอง", "ต้น", "कली", "कलियाँ", "चुटकी", "टुकड़ा", "टुकड़े", "गुच्छा"
