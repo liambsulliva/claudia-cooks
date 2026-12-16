@@ -103,10 +103,21 @@ private struct ChipModal: View {
             .onTapGesture(perform: onClose)
             .accessibilityHidden(true)
 
-            ChipModalCard(
-                chip: chip, recipeID: recipeID, opener: isGrown ? nil : opener, onClose: onClose, onMoveClock: onMoveClock
-            )
-            .padding(24)
+            GeometryReader { window in
+                let start = isGrown ? nil : opener
+
+                ChipModalCard(
+                    chip: chip, recipeID: recipeID, openerSize: start?.size, onClose: onClose, onMoveClock: onMoveClock
+                )
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // the surface and the contents glide as one, from the opener to the middle of the window
+                .animation(TimerSpring.glide) { card in
+                    card.modifier(GlideEffect(offset: start.map {
+                        CGSize(width: $0.midX - window.size.width / 2, height: $0.midY - window.size.height / 2)
+                    } ?? .zero))
+                }
+            }
         }
         .focusable()
         .focused($isFocused)
@@ -129,14 +140,14 @@ struct ChipModalCard: View {
     let chip: InspectedChip
     let recipeID: UUID?
     var timers = ChipTimers.shared
-    //* the frame the card's surface covers before it grows to its own size
-    var opener: CGRect?
+    //* the size of the card's surface before it grows to its own
+    var openerSize: CGSize?
     let onClose: () -> Void
     let onMoveClock: (TimerLaunch) -> Void
 
     var body: some View {
         let details = ChipDetails(chip: chip) { IngredientFactsLibrary.shared.facts(for: $0)?.gramsPerCup }
-        let isGrown = opener == nil
+        let isGrown = openerSize == nil
 
         VStack(alignment: .leading, spacing: 16) {
             header(details)
@@ -163,10 +174,9 @@ struct ChipModalCard: View {
         }
         .padding(20)
         .frame(width: 320, alignment: .leading)
-        .modifier(GrowingContents(opener: opener))
-        .opacity(isGrown ? 1 : 0)
-        .animation(.easeOut(duration: 0.14).delay(0.04), value: isGrown)
-        .background { GrowingSurface(opener: opener) }
+        .animation(TimerSpring.size) { $0.scaleEffect(isGrown ? 1 : 0.6) }
+        .animation(.easeOut(duration: 0.14).delay(0.04)) { $0.opacity(isGrown ? 1 : 0) }
+        .background { GrowingSurface(openerSize: openerSize) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(chip.text)
         .accessibilityAddTraits(.isModal)
@@ -208,47 +218,23 @@ struct ChipModalCard: View {
     }
 }
 
-//* the contents come out of the opener with the surface, without being squashed into its shape
-private struct GrowingContents: ViewModifier {
-    let opener: CGRect?
-
-    func body(content: Content) -> some View {
-        let space = ChipModalHost.space
-
-        content
-            .visualEffect { [opener] contents, proxy in
-                let frame = proxy.frame(in: .named(space))
-                return contents
-                    .scaleEffect(opener == nil ? 1 : 0.6)
-                    .offset(
-                        x: opener.map { $0.midX - frame.midX } ?? 0,
-                        y: opener.map { $0.midY - frame.midY } ?? 0
-                    )
-            }
-            .animation(TimerSpring.size, value: opener == nil)
-    }
-}
-
+//* the surface at the opener's size until the card grows, always around the card's own center
 private struct GrowingSurface: View {
-    let opener: CGRect?
+    let openerSize: CGSize?
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
-        GeometryReader { proxy in
-            let card = proxy.frame(in: .named(ChipModalHost.space))
-            let frame = opener ?? card
-
+        GeometryReader { card in
             shape
                 .fill(Color.appRaised)
                 .overlay {
                     shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
                 }
                 .shadow(color: .black.opacity(0.25), radius: 30, y: 14)
-                .frame(width: frame.width, height: frame.height)
-                .animation(TimerSpring.size, value: opener == nil)
-                .position(x: frame.midX - card.minX, y: frame.midY - card.minY)
-                .animation(TimerSpring.glide, value: opener == nil)
+                .frame(width: openerSize?.width ?? card.size.width, height: openerSize?.height ?? card.size.height)
+                .animation(TimerSpring.size, value: openerSize == nil)
+                .position(x: card.size.width / 2, y: card.size.height / 2)
         }
     }
 }

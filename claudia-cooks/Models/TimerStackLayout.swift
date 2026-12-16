@@ -7,7 +7,7 @@ import CoreGraphics
 
 //* where the running timers hang in the window's top right corner
 struct TimerStackLayout: Equatable {
-    static let tagSize = CGSize(width: 188, height: 38)
+    static let tagSize = CGSize(width: 210, height: 38)
     static let spacing: CGFloat = 6
     static let margin = CGSize(width: 16, height: 8)
     private static let pileStep: CGFloat = 7

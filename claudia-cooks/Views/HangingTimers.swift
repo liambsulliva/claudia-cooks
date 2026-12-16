@@ -17,6 +17,20 @@ enum TimerSpring {
     static let size = Animation.spring(response: 0.3, dampingFraction: 0.6)
 }
 
+//! unlike offset, this moves a view on its own animation, where offset takes the animations of the views inside it
+nonisolated struct GlideEffect: GeometryEffect {
+    var offset: CGSize
+
+    var animatableData: CGSize.AnimatableData {
+        get { offset.animatableData }
+        set { offset.animatableData = newValue }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: offset.width, y: offset.height))
+    }
+}
+
 //* the started timers as glass tags in the top right corner, apart from the one the modal shows
 struct HangingTimers: View {
     let openKey: ChipTimers.Key?
@@ -27,9 +41,10 @@ struct HangingTimers: View {
     let onOpen: (ChipTimers.Key, CGRect) -> Void
 
     @State private var isHovered = false
+    @State private var hoveredOrder: [ChipTimers.Key] = []
 
     var body: some View {
-        let keys = timers.started.filter { $0 != openKey }
+        let keys = timers.started(keeping: isHovered ? hoveredOrder : []).filter { $0 != openKey }
         let layout = TimerStackLayout(count: keys.count, clearHeight: clearHeight, isOpen: isHovered)
 
         GeometryReader { window in
@@ -39,7 +54,10 @@ struct HangingTimers: View {
                     Color.clear
                         .frame(width: TimerStackLayout.tagSize.width, height: layout.height)
                         .contentShape(Rectangle())
-                        .onHover { isHovered = $0 }
+                        .onHover { isInside in
+                            if isInside, !isHovered { hoveredOrder = keys }
+                            isHovered = isInside
+                        }
                         .offset(
                             x: window.size.width - TimerStackLayout.margin.width - TimerStackLayout.tagSize.width,
                             y: TimerStackLayout.margin.height
@@ -71,6 +89,10 @@ struct HangingTimers: View {
             // the hover area goes away with the second tag, and never reports the pointer leaving
             if count < 2 { isHovered = false }
         }
+        .onChange(of: openKey) {
+            // the modal takes the pointer, and the tags under it never report it leaving
+            isHovered = false
+        }
     }
 }
 
@@ -88,6 +110,7 @@ private struct HangingTimerTag: View {
     //* the modal's clock, until the tag is on screen and can fly from it
     @State private var start: CGPoint?
     @State private var finishCount = 0
+    @State private var isRingHovered = false
 
     init(
         key: ChipTimers.Key, slot: CGPoint, windowWidth: CGFloat, launchFrame: CGRect?, pileScale: CGFloat,
@@ -125,10 +148,8 @@ private struct HangingTimerTag: View {
                 CubicKeyframe(1.08, duration: 0.1)
                 SpringKeyframe(1.0, duration: 0.25, spring: Spring(response: 0.25, dampingRatio: 0.7))
             }
-            .scaleEffect(start == nil ? 1 : 1.5)
-            .animation(reduceMotion ? nil : TimerSpring.size, value: start == nil)
-            .offset(place)
-            .animation(reduceMotion ? nil : TimerSpring.glide, value: place)
+            .animation(reduceMotion ? nil : TimerSpring.size) { $0.scaleEffect(start == nil ? 1 : 1.5) }
+            .animation(reduceMotion ? nil : TimerSpring.glide) { $0.modifier(GlideEffect(offset: place)) }
             .offset(x: windowWidth)
             .onAppear { start = nil }
             .onChange(of: countdown.state == .finished) { _, isFinished in
@@ -161,7 +182,7 @@ private struct HangingTimerTag: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.leading, 11)
-                .padding(.trailing, isFinished ? 36 : 14)
+                .padding(.trailing, 36)
                 .frame(width: TimerStackLayout.tagSize.width, height: TimerStackLayout.tagSize.height)
                 .opacity(showsText ? 1 : 0)
                 .contentShape(Capsule())
@@ -174,8 +195,14 @@ private struct HangingTimerTag: View {
             .accessibilityValue(
                 isFinished ? "Done" : "\(ChipDuration.split(remaining.rounded(.up)))\(countdown.isRunning ? "" : ", paused")"
             )
+            .overlay(alignment: .leading) {
+                if !isFinished, showsText {
+                    pauseButton(countdown)
+                        .padding(.leading, 3.5)
+                }
+            }
             .overlay(alignment: .trailing) {
-                if isFinished, showsText {
+                if showsText {
                     dismissButton
                         .padding(.trailing, 7)
                 }
@@ -196,13 +223,37 @@ private struct HangingTimerTag: View {
                     .rotationEffect(.degrees(-90))
             }
 
-            if !countdown.isRunning {
+            if !countdown.isRunning || isRingHovered {
                 Image(systemName: countdown.state == .finished ? "checkmark" : "pause.fill")
                     .font(.system(size: 7, weight: .black))
+                    .foregroundStyle(countdown.isRunning ? Color.appSecondaryText : Color.primary)
             }
         }
         .frame(width: 17, height: 17)
         .accessibilityHidden(true)
+    }
+
+    //* lies over the ring, which draws the icon
+    private func pauseButton(_ countdown: ChipCountdown) -> some View {
+        let title = countdown.isRunning ? "Pause" : "Resume"
+
+        return Button {
+            if countdown.isRunning {
+                timers.pause(key)
+            } else {
+                timers.start(key, duration: countdown.duration)
+            }
+        } label: {
+            Color.clear
+                .frame(width: 32, height: 32)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .clickablePointer()
+        .onHover { isRingHovered = $0 }
+        .onDisappear { isRingHovered = false }
+        .help(title)
+        .accessibilityLabel(title)
     }
 
     private var dismissButton: some View {
@@ -217,6 +268,7 @@ private struct HangingTimerTag: View {
                 .frame(width: 24, height: 24)
         }
         .buttonStyle(GhostButtonStyle())
+        .help("Dismiss")
         .accessibilityLabel("Dismiss")
     }
 }
