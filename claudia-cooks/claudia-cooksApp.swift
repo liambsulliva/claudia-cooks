@@ -18,6 +18,8 @@ struct ClaudiasCookingApp: App {
                 .onAppear {
                     ClickAwayFocus.install()
                     _ = TypedIngredientFactsStore.shared
+                    // the Dock can keep a blank icon that macOS saved from an older build
+                    NSApp.applicationIconImage = NSImage(named: "AppIcon")
                 }
         }
         .defaultSize(
