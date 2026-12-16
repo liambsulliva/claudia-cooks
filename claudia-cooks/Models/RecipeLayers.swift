@@ -188,7 +188,8 @@ enum RecipeLayers {
 extension GeneratedRecipe {
     //* the extras the paper draws as figures, which is every one but the Layers line
     var figureLines: [String] {
-        extras.filter { RecipeLayers.body(of: $0) == nil }
+        get { extras.filter { RecipeLayers.body(of: $0) == nil } }
+        set { extras = extras.filter { RecipeLayers.body(of: $0) != nil } + newValue }
     }
 
     //* the body of the Layers line among the extras, as in Bun > Patty > Cheese > Bun

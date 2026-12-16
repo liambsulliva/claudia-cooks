@@ -77,6 +77,12 @@ struct GeneratedIngredient: Codable, Equatable, Hashable, Sendable {
         if let written = quantity, !isAmount(written), isAmount(name), !written.contains(where: \.isNumber) {
             (quantity, name) = (name, written)
         }
+        // "4 pork chops | bone-in" has no cell for the name, so it shares one with the amount
+        if let written = quantity, !isAmount(written), !isAmount(name), IngredientCatalogIndex.isNote(name),
+           !IngredientCatalogIndex.isNote(fromIngredientLine(written).name), variant.map(IngredientCatalogIndex.isNote) ?? true {
+            variant = [name, variant].compactMap { $0 }.joined(separator: ", ")
+            (quantity, name) = (nil, written)
+        }
         // the amount is in the name, or written twice
         let parsed = fromIngredientLine(name)
         if let amount = parsed.quantity, !ModelText.isPlaceholder(parsed.name) {

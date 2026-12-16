@@ -138,10 +138,11 @@ nonisolated enum RecipeUnit: CaseIterable, Sendable {
 
     private static func isUnspaced(_ name: String) -> Bool { (name.unicodeScalars.first?.value ?? 0) > 0x2E80 }
 
-    //* whether a word still streaming in could turn into a unit or a portion
+    //* whether a word still streaming in could turn into a unit, a portion or a size such as "large"
     static func mayBecome(_ word: String) -> Bool {
         let start = word.lowercased()
         return !start.isEmpty && (byName.keys.contains { $0.hasPrefix(start) } || RecipeAmount.portions.contains { $0.hasPrefix(start) }
+            || RecipeAmount.qualifiers.contains { $0.hasPrefix(start) }
             || byLocalName.keys.contains { $0.hasPrefix(start) })
     }
 
@@ -356,10 +357,10 @@ nonisolated struct RecipeAmount: Sendable {
     ]
     static let portions: Set<String> = containers.union([
         "clove", "cloves", "bunch", "bunches", "head", "heads", "bulb", "bulbs", "slice", "slices", "piece", "pieces", "pinch", "pinches",
-        "dash", "dashes", "stalk", "stalks", "rib", "ribs", "sprig", "sprigs", "fillet", "fillets", "stick", "sticks", "handful", "handfuls",
+        "dash", "dashes", "stalk", "stalks", "rib", "ribs", "sprig", "sprigs", "fillet", "fillets", "stick", "sticks", "handful", "handfuls", "pc", "pcs",
         "knob", "knobs", "splash", "splashes", "drizzle", "drop", "drops", "dozen", "couple", "few", "sheet", "sheets", "strip", "strips",
         "wedge", "wedges", "cube", "cubes", "ear", "ears", "scoop", "scoops", "squeeze", "touch", "bit", "dollop", "dollops", "doz",
-        "zehe", "zehen", "prise", "prisen", "bund", "stück", "scheibe", "scheiben", "diente", "dientes", "pizca", "pizcas", "manojo",
+        "zehe", "zehen", "prise", "prisen", "bund", "stück", "stk", "scheibe", "scheiben", "diente", "dientes", "pizca", "pizcas", "manojo",
         "gousse", "gousses", "pincée", "pincées", "brin", "brins", "spicchio", "spicchi", "pizzico", "dente", "dentes", "pitada",
         "teen", "teentje", "teentjes", "snufje", "片", "かけ", "個", "枚", "本", "束", "쪽", "개", "瓣", "个", "根"
     ])

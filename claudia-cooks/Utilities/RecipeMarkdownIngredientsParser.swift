@@ -480,6 +480,19 @@ struct IngredientCatalogIndex {
         return kept.isEmpty ? words : kept
     }
 
+    private static let noteOpeners = wordSet("for cut about preferably such plus at with if")
+    private static let noteWords = wordSet("and or if possible very extra to in inch cm mm size sized style")
+
+    //* whether the text only says how a food is cut, kept or used, such as "bone-in or thick-cut" and "for frying"
+    static func isNote(_ text: String) -> Bool {
+        var spaced = " \(spelledWords(text).joined(separator: " ")) "
+        if let first = spaced.split(separator: " ").first, noteOpeners.contains(String(first)) { return true }
+        for phrase in preparationPhrases { spaced = spaced.replacingOccurrences(of: " \(phrase) ", with: " fresh ") }
+        let words = spaced.split(separator: " ").map(String.init)
+        return words.contains(where: preparations.contains)
+            && words.allSatisfy { preparations.contains($0) || noteWords.contains($0) || $0.allSatisfy(\.isNumber) }
+    }
+
     private static func wordSet(_ text: String) -> Set<String> {
         Set(text.split(whereSeparator: \.isWhitespace).map(String.init))
     }
