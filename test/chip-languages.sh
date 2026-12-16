@@ -100,6 +100,7 @@ for (text, rows) in [
     ("1 cdta", "Metric: 5 ml"), ("500 г", "US: 1 lb | Metric: 0.5 kg"), ("500克", "US: 1 lb | Metric: 0.5 kg"), ("2 dientes", "Half: 1 dientes | Double: 4 dientes"),
     ("1 a 2 cucharadas", show(details(.measure, "1 to 2 tbsp").rows)), ("1 bis 2 EL", show(details(.measure, "1 to 2 tbsp").rows)),
     ("2,5 dl", show(details(.measure, "2.5 dl").rows)), ("0,5 l", show(details(.measure, "0.5 l").rows)), ("0,250 l", show(details(.measure, "0.25 l").rows)),
+    ("2 Pfund", show(details(.measure, "1000 g").rows)), ("1 bis 2 pond", show(details(.measure, "500 to 1000 g").rows)), ("2 x 1 Pfund", show(details(.measure, "1000 g").rows)),
     ("大さじ1と1/2", show(details(.measure, "1 1/2 tbsp").rows)), ("1,000 g", show(details(.measure, "1000 g").rows))
 ] {
     check(text, show(details(.measure, text).rows), rows)

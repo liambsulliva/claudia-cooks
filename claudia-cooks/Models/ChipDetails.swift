@@ -264,7 +264,7 @@ enum ChipMeasure {
     static func rows(for text: String, gramsPerCup: Double?) -> [ChipRow] {
         // T is a tablespoon and t a teaspoon, which lowercasing would lose
         let text = spoons.reduce(Self.unitLast(text)) { $1.pattern.replacing(in: $0, with: $1.name) }
-        let numbers = ChipNumbers(text).items
+        let numbers = inGrams(ChipNumbers(text).items)
         guard let last = numbers.last, let unit = unit(named: last.following) else {
             if numbers.last?.following.trimmingCharacters(in: .whitespaces).hasPrefix("doz") == true {
                 let counts = numbers.map { ($0.value * 12).formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) }
@@ -314,6 +314,18 @@ enum ChipMeasure {
             .filter { $0 != "and" }
             .joined(separator: " ")
         return Unit.byName[name] ?? localUnit(named: text.trimmingCharacters(in: .whitespaces))
+    }
+
+    //* 2 Pfund as 1000 g, since a German, Dutch or Danish pound is half a kilogram and no US unit
+    private static func inGrams(_ numbers: [ChipNumbers.Item]) -> [ChipNumbers.Item] {
+        guard let last = numbers.last, RecipeUnit.leading(last.following[...])?.unit == .metricPound else { return numbers }
+        let isProduct = numbers.dropLast().contains { ChipNumbers.multiplies($0.following) }
+        return numbers.enumerated().map { index, item in
+            let isLast = index == numbers.count - 1
+            return ChipNumbers.Item(
+                value: isLast || !isProduct ? item.value * RecipeUnit.metricPound.base : item.value, following: isLast ? " g" : item.following
+            )
+        }
     }
 
     private static func localUnit(named text: String) -> Unit? {

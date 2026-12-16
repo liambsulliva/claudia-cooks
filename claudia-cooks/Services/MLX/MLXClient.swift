@@ -518,11 +518,13 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         add_ingredient, replace_ingredient, remove_ingredient,
         add_step, replace_step, remove_step,
         add_tip, replace_tip, remove_tip,
-        add_section, replace_section, remove_section.
+        add_section, replace_section, remove_section,
+        scale_servings, set_units.
 
         Use 1-based indexes. For replacements and removals, include the original text in "from".
         For additions and replacements, include the new text in "to".
         Optional sections have no index or "from". Name each one by its "heading".
+        To change only the serving count or the unit system, call scale_servings or set_units alone. The app recalculates every amount.
         Return only the smallest set of tool calls needed to satisfy the user's edit request.\(ingredientTranslationSuffix(preferredGenerationLanguage))\(measurementSystemPromptSuffix)
         \(preferredGenerationLanguage.jsonReminder)
         """
@@ -634,6 +636,20 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                 description: "Remove an optional section.",
                 properties: ["heading": headingProperty],
                 required: ["heading"]
+            ),
+            recipeEditToolSchema(
+                name: "scale_servings",
+                description: "Scale the whole recipe to a new serving count.",
+                properties: ["servings": ["type": "integer", "description": "The new number of servings."] as [String: any Sendable]],
+                required: ["servings"]
+            ),
+            recipeEditToolSchema(
+                name: "set_units",
+                description: "Show the whole recipe in metric or US units.",
+                properties: [
+                    "system": ["type": "string", "enum": ["metric", "US"], "description": "The unit system to show."] as [String: any Sendable]
+                ],
+                required: ["system"]
             )
         ]
     }
