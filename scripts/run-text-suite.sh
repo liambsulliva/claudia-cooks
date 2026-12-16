@@ -28,7 +28,7 @@ for script in chip-*.sh edit-*.sh generation-parsing.sh markup-*.sh paper-*.sh r
         echo "pass  $script  $(($(date +%s) - start)) s"
     else
         echo "FAIL  $script"
-        tail -30 "$log" | cut -c1-700 | sed 's/^/      /'
+        sed "/^20[0-9-]* [0-9:.]* test\[/d" "$log" | tail -30 | cut -c1-700 | sed "s/^/      /"
         failed="$failed $script"
     fi
 done
