@@ -1,0 +1,6 @@
+replace T: Spicy Ginger Soy Tofu Stir-fry
+add I5: 1 tsp | red pepper flakes | optional
+replace P3: Add garlic, ginger, and red pepper flakes to vegetables; cook 30 sec.
+remove P4
+add P4: Return tofu to pan, add soy sauce, and toss until glossy.
+N: 4 servings, 525 kcal, 38 P, 42 C, 23 F

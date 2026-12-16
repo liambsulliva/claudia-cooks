@@ -20,6 +20,8 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         var proposed: String?
         var baseEntry: GeneratedIngredient?
         var proposedEntry: GeneratedIngredient?
+        //* whether the new amount stands for the new serving count
+        var isScaled = false
 
         var isChanged: Bool {
             base != proposed
@@ -55,6 +57,8 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
     private(set) var ingredients: [Line]
     private(set) var steps: [Line]
     private(set) var tips: [Line]
+    //* the optional sections, one line each, as in "Storage: Chill overnight"
+    private(set) var extras: [Line]
 
     init(recipe: GeneratedRecipe) {
         var source = recipe
@@ -74,16 +78,14 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         }
         steps = source.steps.map { Line(base: $0, proposed: $0) }
         tips = source.tips.map { Line(base: $0, proposed: $0) }
-    }
-
-    var figureLines: [String] {
-        source.figureLines
+        extras = source.figureLines.map { Line(base: $0, proposed: $0) }
     }
 
     var acceptedRecipe: GeneratedRecipe {
         var recipe = source
         recipe.title = title.base
         recipe.summary = summary.base
+        recipe.figureLines = extras.compactMap(\.base)
         recipe.layersLine = layers.base
         recipe.macros = macros.base
         recipe.steps = steps.compactMap(\.base)
@@ -96,6 +98,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         var recipe = source
         recipe.title = title.proposed
         recipe.summary = summary.proposed
+        recipe.figureLines = extras.compactMap(\.proposed)
         recipe.layersLine = layers.proposed
         recipe.macros = macros.proposed
         recipe.steps = steps.compactMap(\.proposed)
@@ -115,7 +118,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         if layers.isChanged {
             changes.append(RecipeEditPendingChange(id: layers.id, section: .layers, before: layers.base, after: layers.proposed))
         }
-        for (section, lines) in [(RecipeEditSection.ingredients, ingredients), (.steps, steps), (.tips, tips)] {
+        for (section, lines) in [(RecipeEditSection.ingredients, ingredients), (.steps, steps), (.tips, tips), (.extras, extras)] {
             changes += lines.filter(\.isChanged).map {
                 RecipeEditPendingChange(id: $0.id, section: section, before: $0.base, after: $0.proposed)
             }
@@ -135,7 +138,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
 
     var hasChanges: Bool {
         title.isChanged || summary.isChanged || layers.isChanged || macros.isChanged
-            || [ingredients, steps, tips].contains { $0.contains(where: \.isChanged) }
+            || [ingredients, steps, tips, extras].contains { $0.contains(where: \.isChanged) }
     }
 
     //* folds in an edit the model made to proposedRecipe, where list indexes count the lines of that recipe
@@ -152,7 +155,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
                 if let next = change.macros ?? change.after.flatMap({ RecipeLineFormatParser.parseMacrosLine($0) }) {
                     macros.proposed = next
                 }
-            case .ingredients, .steps, .tips:
+            case .ingredients, .steps, .tips, .extras:
                 continue
             }
         }
@@ -160,6 +163,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         ingredients = Self.merged(ingredients, with: applied.filter { $0.section == .ingredients }, hasEntries: true)
         steps = Self.merged(steps, with: applied.filter { $0.section == .steps }, hasEntries: false)
         tips = Self.merged(tips, with: applied.filter { $0.section == .tips }, hasEntries: false)
+        extras = Self.merged(extras, with: applied.filter { $0.section == .extras }, hasEntries: false)
     }
 
     @discardableResult
@@ -186,13 +190,37 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
             return true
         }
         if macros.id == changeID, macros.isChanged {
+            // amounts scaled for a serving count go with that count, or the recipe would say it serves 8 with amounts for 4
+            if changesServings {
+                for line in ingredients where line.isScaled { _ = Self.resolve(line.id, in: &ingredients, accepting: accepting) }
+            }
             if accepting { macros.base = macros.proposed } else { macros.proposed = macros.base }
+            return true
+        }
+        if let line = ingredients.first(where: { $0.id == changeID && $0.isChanged }), line.isScaled, changesServings {
+            _ = Self.resolve(changeID, in: &ingredients, accepting: accepting)
+            settleServings(accepting: accepting)
             return true
         }
 
         return Self.resolve(changeID, in: &ingredients, accepting: accepting)
             || Self.resolve(changeID, in: &steps, accepting: accepting)
             || Self.resolve(changeID, in: &tips, accepting: accepting)
+            || Self.resolve(changeID, in: &extras, accepting: accepting)
+    }
+
+    private var changesServings: Bool { macros.base?.servings != macros.proposed?.servings }
+
+    //* the first scaled amount accepted brings the serving count along, and the count goes back once every scaled amount is rejected
+    private mutating func settleServings(accepting: Bool) {
+        if accepting {
+            var base = macros.base ?? RecipeMacros()
+            base.servings = macros.proposed?.servings
+            macros.base = base
+        } else if !ingredients.contains(where: { $0.isScaled && $0.isChanged }) {
+            macros.proposed?.servings = macros.base?.servings
+            if macros.proposed?.hasAnyContent == false { macros.proposed = macros.base }
+        }
     }
 
     private static func resolve(_ changeID: UUID, in lines: inout [Line], accepting: Bool) -> Bool {
@@ -247,6 +275,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
             let index = live[target]
             lines[index].proposed = after
             lines[index].proposedEntry = after == lines[index].base ? lines[index].baseEntry : entry
+            lines[index].isScaled = change.isScaled || lines[index].isScaled && after != nil
         }
 
         var result = additions[0] ?? []

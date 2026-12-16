@@ -96,10 +96,10 @@ nonisolated enum ModelText {
         return String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    private static let placeholders: Set<String> = [
+    private static let placeholders: Set<String> = Set([
         "", "none", "na", "null", "nil", "undefined", "empty", "blank", "notapplicable", "unspecified", "notspecified", "novariant", "ninguno", "keine", "aucun",
         "nessuno", "nenhum", "geen", "なし", "없음", "无"
-    ]
+    ]).union(RecipeLanguageWords.placeholders.map(squashed))
 
     //* whether a cell only says that it has nothing in it, as "n/a", "-" and "(none)" do
     static func isPlaceholder(_ text: String) -> Bool {

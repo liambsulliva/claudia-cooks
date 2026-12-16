@@ -1,0 +1,202 @@
+{
+  "handheld-tacos": {
+    "finish": "stop",
+    "promptTokens": 563,
+    "completionTokens": 226
+  },
+  "handheld-burger-metric": {
+    "finish": "stop",
+    "promptTokens": 604,
+    "completionTokens": 218
+  },
+  "handheld-vague": {
+    "finish": "stop",
+    "promptTokens": 544,
+    "completionTokens": 258
+  },
+  "handheld-vegan-wrap": {
+    "finish": "stop",
+    "promptTokens": 578,
+    "completionTokens": 339
+  },
+  "bowl-poke": {
+    "finish": "stop",
+    "promptTokens": 588,
+    "completionTokens": 208
+  },
+  "bowl-grain-metric": {
+    "finish": "stop",
+    "promptTokens": 613,
+    "completionTokens": 351
+  },
+  "bowl-pasta-crowd": {
+    "finish": "stop",
+    "promptTokens": 556,
+    "completionTokens": 315
+  },
+  "bowl-keto": {
+    "finish": "stop",
+    "promptTokens": 577,
+    "completionTokens": 293
+  },
+  "soup-chicken-noodle": {
+    "finish": "stop",
+    "promptTokens": 618,
+    "completionTokens": 284
+  },
+  "soup-lentil-metric": {
+    "finish": "stop",
+    "promptTokens": 628,
+    "completionTokens": 303
+  },
+  "soup-long": {
+    "finish": "stop",
+    "promptTokens": 598,
+    "completionTokens": 340
+  },
+  "soup-one-word": {
+    "finish": "stop",
+    "promptTokens": 556,
+    "completionTokens": 279
+  },
+  "saute-stir-fry": {
+    "finish": "stop",
+    "promptTokens": 605,
+    "completionTokens": 229
+  },
+  "saute-omelet": {
+    "finish": "stop",
+    "promptTokens": 566,
+    "completionTokens": 137
+  },
+  "saute-duck-metric": {
+    "finish": "stop",
+    "promptTokens": 598,
+    "completionTokens": 275
+  },
+  "saute-no-units": {
+    "finish": "stop",
+    "promptTokens": 580,
+    "completionTokens": 263
+  },
+  "braise-short-ribs": {
+    "finish": "stop",
+    "promptTokens": 647,
+    "completionTokens": 276
+  },
+  "braise-beans-metric": {
+    "finish": "stop",
+    "promptTokens": 653,
+    "completionTokens": 254
+  },
+  "braise-lamb": {
+    "finish": "stop",
+    "promptTokens": 650,
+    "completionTokens": 294
+  },
+  "bake-gratin": {
+    "finish": "stop",
+    "promptTokens": 613,
+    "completionTokens": 274
+  },
+  "bake-cake-metric": {
+    "finish": "stop",
+    "promptTokens": 609,
+    "completionTokens": 49
+  },
+  "bake-sheet-pan": {
+    "finish": "stop",
+    "promptTokens": 586,
+    "completionTokens": 248
+  },
+  "bake-bread-long": {
+    "finish": "stop",
+    "promptTokens": 625,
+    "completionTokens": 344
+  },
+  "spanish-paella": {
+    "finish": "stop",
+    "promptTokens": 623,
+    "completionTokens": 254
+  },
+  "french-soup": {
+    "finish": "stop",
+    "promptTokens": 650,
+    "completionTokens": 309
+  },
+  "german-bake": {
+    "finish": "stop",
+    "promptTokens": 641,
+    "completionTokens": 382
+  },
+  "italian-pasta": {
+    "finish": "stop",
+    "promptTokens": 605,
+    "completionTokens": 340
+  },
+  "portuguese-braise": {
+    "finish": "stop",
+    "promptTokens": 659,
+    "completionTokens": 382
+  },
+  "dutch-handheld": {
+    "finish": "stop",
+    "promptTokens": 597,
+    "completionTokens": 395
+  },
+  "japanese-braise": {
+    "finish": "stop",
+    "promptTokens": 703,
+    "completionTokens": 314
+  },
+  "korean-bowl": {
+    "finish": "stop",
+    "promptTokens": 606,
+    "completionTokens": 384
+  },
+  "chinese-saute": {
+    "finish": "stop",
+    "promptTokens": 621,
+    "completionTokens": 205
+  },
+  "edit-swap-protein": {
+    "finish": "stop",
+    "promptTokens": 1059,
+    "completionTokens": 232
+  },
+  "edit-spicier": {
+    "finish": "stop",
+    "promptTokens": 405,
+    "completionTokens": 99
+  },
+  "edit-remove": {
+    "finish": "stop",
+    "promptTokens": 958,
+    "completionTokens": 387
+  },
+  "edit-steps": {
+    "finish": "length",
+    "promptTokens": 1053,
+    "completionTokens": 420
+  },
+  "edit-metric": {
+    "finish": "stop",
+    "promptTokens": 455,
+    "completionTokens": 117
+  },
+  "edit-spanish": {
+    "finish": "stop",
+    "promptTokens": 1040,
+    "completionTokens": 278
+  },
+  "edit-vague": {
+    "finish": "stop",
+    "promptTokens": 938,
+    "completionTokens": 211
+  },
+  "edit-double": {
+    "finish": "stop",
+    "promptTokens": 1325,
+    "completionTokens": 27
+  }
+}

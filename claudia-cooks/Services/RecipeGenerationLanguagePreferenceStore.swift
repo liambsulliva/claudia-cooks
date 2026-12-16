@@ -6,19 +6,12 @@
 import Foundation
 
 enum RecipeGenerationLanguagePreferenceStore: Sendable {
-    private static let userDefaultsKey = "preferredRecipeGenerationLanguage"
+    static let userDefaultsKey = "preferredRecipeGenerationLanguage"
+    static let defaultChoice = RecipeLanguageChoice.language(.default)
 
-    static var preferredLanguage: RecipeGenerationLanguage {
-        get {
-            guard let raw = UserDefaults.standard.string(forKey: userDefaultsKey),
-                  let language = RecipeGenerationLanguage(rawValue: raw) else {
-                return .default
-            }
-
-            return language
-        }
-        set {
-            UserDefaults.standard.set(newValue.rawValue, forKey: userDefaultsKey)
-        }
+    static var choice: RecipeLanguageChoice {
+        UserDefaults.standard.string(forKey: userDefaultsKey).flatMap(RecipeLanguageChoice.init(rawValue:)) ?? defaultChoice
     }
+
+    static var preferredLanguage: RecipeGenerationLanguage { choice.language }
 }

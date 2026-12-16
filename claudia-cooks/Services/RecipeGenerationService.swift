@@ -247,6 +247,12 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
         }
     }
 
+    //* the open recipe's edits and the warmed prompt both name the old language
+    static func recipeLanguageDidChange() {
+        TurboFieldfareBackend.shared.invalidateContinuation()
+        backgroundWritingDidDrain()
+    }
+
     private var activeBackend: any RecipeInferenceBackend {
         switch activeBackendKind {
         case .turboFieldfare:

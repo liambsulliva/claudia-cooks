@@ -356,10 +356,15 @@ enum RecipeMarkdownRichChips {
         // a lone letter is a cup or a spoon only after a small amount, since 40 C could be either
         let small = #"(?:\d\s+\#(fraction)|\#(fraction)|(?:\d\s?)?\#(vulgar)|\d(?:\.\d+)?)(?:\#(to)\d)?\s?"#
         let pan = #"(?=\.?\s+(?!(?:the|an?|your)\b)(?:\p{L}+\s+){0,2}(?:pans?|dish(?:es)?|tins?|trays?|casserole|skillet|springform|square|round|sheet)\b)"#
+        // "2 in round pan" is no cut, so round counts only as a plural
+        let cut = #"(?=\.?\s+(?:thick|apart|(?:long|wide)(?=\s*(?:$|[.,;:)]))|(?:(?:long|wide|even|square)\s+)?"#
+            + "(?:cubes?|dice|slices?|pieces?|strips?|chunks?|wedges?|lengths?|segments?|sections?|batons?|matchsticks?|coins?|rounds|squares|sticks))"
+            + #"\b)"#
         let measure = "(?i:"
             + [
                 #"\#(number)\s*[x×]\s*\#(number)\s*in\#(pan)"#,
                 #"(?<=\b(?:an?|the|your|lined|greased|buttered)\s)\d{1,2}\s+in\#(pan)"#,
+                #"(?:\#(number)\s*[x×]\s*\#(number)|\#(amount))\s*in\#(cut)"#,
                 #"\#(number)(?:\s*[x×]\s*\#(number)){1,2}\#(gap)(?:\#(units))"#,
                 #"\#(amount)\#(gap)\#(pounds)\#(and)\#(number)\#(gap)\#(ounces)"#,
                 "\(amount)\(gap)(?:\(units))",
@@ -370,10 +375,13 @@ enum RecipeMarkdownRichChips {
         let low = #"(?:(?<![^\s(])[-−])?\d{1,2}(?:\#(to)\d{1,2})?\s?C"#
         let bare = #"\d{3}(?:\#(to)\d{3})?(?:\s*(?:degrees?|°|º|˚))?"#
 
+        // Chinese, Japanese and Korean put no space between an amount and the word beside it
+        let letter = #"[[\p{L}\p{N}_]--[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]]"#
+
         return try? NSRegularExpression(
-            pattern: #"(?<![\p{L}\p{N}_])(?<!\d[.,/⁄])"#
+            pattern: #"(?<!\#(letter))(?<!\d[.,/⁄])"#
                 + "(?:(?<temp>\(temperature))|(?<time>\(time))|(?<measure>\(measure))|(?<low>\(low))|(?<bare>\(bare)))"
-                + #"(?![\p{L}\p{N}_])"#
+                + "(?!\(letter))"
         )
     }()
 
