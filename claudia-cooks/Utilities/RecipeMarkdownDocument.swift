@@ -468,8 +468,10 @@ enum RecipeMarkdownDocument {
 
             document.body.addEventListener('beforeinput', function(event) {
                 var isDelete = event.inputType.indexOf('delete') === 0;
-                if (isDelete && !lastInput.isDelete) rememberTitle();
-                lastInput = { isDelete: isDelete, hitsChip: isDelete && deleteHitsChip(/Forward/.test(event.inputType)) };
+                // a run of deletions starts after typing, after a pause, or with a selection
+                var isRunStart = !lastInput.isDelete || event.timeStamp - lastInput.time > 1000 || !window.getSelection().isCollapsed;
+                if (isDelete && isRunStart) rememberTitle();
+                lastInput = { isDelete: isDelete, hitsChip: isDelete && deleteHitsChip(/Forward/.test(event.inputType)), time: event.timeStamp };
                 //! backspace at the start of the heading would delete the chart beside it, and the Nutrition section with it
                 var chart = document.querySelector('.macro-chart');
                 if (!chart || event.inputType.indexOf('delete') !== 0 || !window.getSelection().isCollapsed) return;
@@ -784,7 +786,7 @@ enum RecipeMarkdownDocument {
             var LINES = 'li, p, div, h1, h2, h3, h4, .framework-label';
             var chipRequest = 0;
             // whether the last edit was a deletion, and whether it took a letter from a chip
-            var lastInput = { isDelete: false, hitsChip: false };
+            var lastInput = { isDelete: false, hitsChip: false, time: 0 };
 
             function titleElement() { return root.querySelector(':scope > h1'); }
             function bodyHost() { return root.querySelector(':scope > .recipe-body'); }
@@ -854,7 +856,7 @@ enum RecipeMarkdownDocument {
                 }
             }
 
-            // the text an emptied title goes back to is the one it had before the deleting began
+            // the text an emptied title goes back to is the one it had when the last run of deletions began
             function rememberTitle() {
                 var title = titleElement();
                 var text = title ? title.textContent.replace(/\s+/g, ' ').trim() : '';
@@ -1091,7 +1093,7 @@ enum RecipeMarkdownDocument {
             };
 
             //* a whole line put in or taken out can read as ending part way into the next line, so the caret goes before that line's own break
-            function lineEnd(text, old, start, end, oldEnd) {
+            function lineEnd(text, old, start, end, oldEnd, caret, nodes) {
                 var added = text.slice(start, end);
                 var removed = old.slice(start, oldEnd);
                 var size = (added || removed).length;
@@ -1111,7 +1113,14 @@ enum RecipeMarkdownDocument {
                     }
                 }
                 if (slide < 0) return end;
-                return text[end - slide - 1] === '\n' ? end - slide - 1 : end - slide;
+                var next = end - slide;
+                if (text[next - 1] !== '\n') return next;
+                // a caret that sat at the start of the next line stays there
+                if (caret === (added ? start : oldEnd) - slide) return next;
+                // the line above a line that went can be the title or the label, which the caret stays out of
+                var above = nodes[next - 2];
+                if (!added && above && !enclosing(above, '.recipe-body')) return next;
+                return next - 1;
             }
 
             //* puts the caret back after a swap, at the end of what changed when the text is different
@@ -1129,7 +1138,7 @@ enum RecipeMarkdownDocument {
                     while (suffix < limit - prefix
                         && text[text.length - 1 - suffix] === before.text[before.text.length - 1 - suffix]) suffix++;
                     offset = text.length - suffix;
-                    offset = lineEnd(text, before.text, prefix, offset, before.text.length - suffix);
+                    offset = lineEnd(text, before.text, prefix, offset, before.text.length - suffix, before.offset, page.nodes);
                 }
                 var range = null;
                 if (offset !== null && text.length) {

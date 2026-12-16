@@ -185,6 +185,17 @@ expect(await text("document.querySelector('h1').textContent + '|' + window.getSe
 must(!(await isTrue("window.claudiaRestoreTitle()")), "a title with text took an undo")
 for _ in 0..<4 { await backspace() }
 _ = await saved()
+// a title deleted after a pause ends as the text it had at the pause, not a name deleted before it
+await type(" X")
+for _ in 0..<3 { await backspace() }
+must((await saved()).contains(">Chicken Bowl Delux</h1>"), posts.last!)
+try? await Task.sleep(for: .milliseconds(1100))
+await run("var title = document.querySelector('h1'); window.getSelection().selectAllChildren(title); document.execCommand('delete');")
+try? await Task.sleep(for: .milliseconds(400))
+must(posts.last!.contains(">Chicken Bowl Delux</h1>"), posts.last!)
+must(await isTrue("window.claudiaRestoreTitle()"))
+await type("e")
+_ = await saved()
 await caret(".recipe-body p")
 
 // a title under other text is still the title when the page saves
@@ -322,6 +333,24 @@ await show(peppered)
 expect(await text(caretLine), "1 lb chicken| chicken", "the caret after an undo took a line like the next one")
 await show(salty)
 expect(await text(caretLine), "1 tsp salt| salt", "the caret after a redo put that line back")
+// a line typed above the first paragraph and taken back leaves the caret in the text, not in the title
+let greeted = paper.replacingOccurrences(of: "A quick dinner.", with: "Hi.\n\nA quick dinner.")
+await show(greeted)
+await caret(".recipe-body p:nth-of-type(2)", atEnd: false)
+await show(paper)
+expect(await text(caretLine), "A quick dinner.|", "the caret after an undo took the line above it")
+await show(greeted)
+expect(await text(caretLine), "A quick dinner.|", "the caret after a redo put the line above it back")
+// and so does a caret that was somewhere else
+await caret("ol li:last-child")
+await show(paper)
+expect(await text(caretLine), "A quick dinner.|", "the caret after an undo took the first line from afar")
+// a new first step taken back leaves the caret in the list
+let prepped = paper.replacingOccurrences(of: "1. Heat the oil.", with: "1. Prep.\n2. Heat the oil.")
+await show(prepped)
+await caret("ol li:nth-child(2)", atEnd: false)
+await show(paper)
+expect(await text(caretLine), "Heat the oil.|", "the caret after an undo took the step above it")
 // a title that comes back whole keeps the caret in the title
 await show(paper)
 await caret("h1")
