@@ -24,7 +24,7 @@ struct ChipDetails: Equatable {
             ingredient = Self.ingredientName(in: chip.line)
             rows = ChipMeasure.rows(for: chip.text, gramsPerCup: ingredient.flatMap(gramsPerCup))
         case .temp:
-            rows = ChipTemperature.rows(for: chip.text, line: chip.line)
+            rows = ChipTemperature.rows(for: chip.text, line: chip.line, pageScale: chip.scale)
         case .time:
             duration = ChipDuration(chip.text)
             rows = (duration?.otherForm).map { [ChipRow(label: "Same as", value: $0)] } ?? []
@@ -56,7 +56,7 @@ struct ChipDetails: Equatable {
     }
 
     private static let unitWords: Set<String> = ChipMeasure.countWords.union(ChipMeasure.Unit.byName.keys)
-        .union(["of", "fl", "fluid"])
+        .union(["of", "fl", "fluid", "t", "doz", "dozen", "dozens"])
 }
 
 // MARK: - Numbers
@@ -241,9 +241,19 @@ enum ChipMeasure {
         var ends: [Double] { [low] + (high.map { [$0] } ?? []) }
     }
 
+    private static let spoons = [
+        (pattern: ModelPattern(#"(?<!\p{L})T$"#, options: []), name: " tbsp"), (pattern: ModelPattern(#"(?<!\p{L})t$"#, options: []), name: " tsp")
+    ]
+
     static func rows(for text: String, gramsPerCup: Double?) -> [ChipRow] {
+        // T is a tablespoon and t a teaspoon, which lowercasing would lose
+        let text = spoons.reduce(text) { $1.pattern.replacing(in: $0, with: $1.name) }
         let numbers = ChipNumbers(text).items
         guard let last = numbers.last, let unit = unit(named: last.following) else {
+            if numbers.last?.following.trimmingCharacters(in: .whitespaces).hasPrefix("doz") == true {
+                let counts = numbers.map { ($0.value * 12).formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) }
+                return [ChipRow(label: "Count", value: counts.joined(separator: " to "))]
+            }
             return countRows(text)
         }
         if unit.dimension == .length {
@@ -400,9 +410,24 @@ enum ChipMeasure {
 // MARK: - Temperatures
 
 enum ChipTemperature {
-    static func rows(for text: String, line: String) -> [ChipRow] {
-        let lowercased = text.lowercased()
-        guard let scale = lowercased.last(where: { "fc℉℃".contains($0) && $0.isLetter || "℉℃".contains($0) }) else { return [] }
+    //* no oven goes past this in Celsius, so a higher bare number is Fahrenheit
+    static let highestCelsius = 260
+
+    static func namesScale(_ text: String) -> Bool {
+        text.lowercased().contains { "fc℉℃".contains($0) }
+    }
+
+    static func rows(for text: String, line: String, pageScale: String? = nil) -> [ChipRow] {
+        var lowercased = text.lowercased()
+        if let mark = lowercased.prefixMatch(of: #/gas(?:\s*mark)?/#) {
+            return gasRows(for: String(text[mark.range.upperBound...]), line: line)
+        }
+        if !namesScale(text) {
+            let degrees = text.matches(of: #/\d+/#).compactMap { Int($0.output) }
+            guard let low = degrees.min(), let scale = low > highestCelsius ? "F" : pageScale else { return [] }
+            lowercased += scale.lowercased()
+        }
+        guard let scale = lowercased.last(where: { "fc℉℃".contains($0) }) else { return [] }
         let isCelsius = lowercased.contains("celsius") || (!lowercased.contains("fahrenheit") && "c℃".contains(scale))
         let isNegative = text.first.map { "-−".contains($0) } ?? false
         let degrees = text.matches(of: #/\d+/#).prefix(2).compactMap { Int($0.output) }
@@ -417,18 +442,37 @@ enum ChipTemperature {
             ChipRow(label: "Celsius", value: joined(celsius.map(String.init)) + "°C")
         ]
 
-        guard isOven(line) else { return rows }
+        guard isOven(line, around: text) else { return rows }
         let exact = isCelsius ? values.map(Double.init) : values.map { Double($0 - 32) * 5 / 9 }
         let marks = exact.compactMap { gasMark(celsius: $0) }
         if marks.count == values.count {
             rows.append(ChipRow(label: "Gas mark", value: joined(marks)))
-            let heats = exact.map { heatName(celsius: $0) }
-            rows.append(ChipRow(
-                label: "Oven heat",
-                value: heats.first == heats.last ? heats[0] : heats[0] + " to " + heats[heats.count - 1].lowercased()
-            ))
+            rows.append(heatRow(celsius: exact))
         }
         return rows
+    }
+
+    private static let gasMarks: [(mark: String, value: Double, fahrenheit: Int, celsius: Int)] = [
+        ("1/4", 0.25, 225, 110), ("1/2", 0.5, 250, 130), ("1", 1, 275, 140), ("2", 2, 300, 150), ("3", 3, 325, 170), ("4", 4, 350, 180),
+        ("5", 5, 375, 190), ("6", 6, 400, 200), ("7", 7, 425, 220), ("8", 8, 450, 230), ("9", 9, 475, 240), ("10", 10, 500, 260)
+    ]
+
+    private static func gasRows(for text: String, line: String) -> [ChipRow] {
+        let found = ChipNumbers(text).items.compactMap { item in gasMarks.first { $0.value == item.value } }
+        guard !found.isEmpty else { return [] }
+        return [
+            ChipRow(label: "Fahrenheit", value: joined(found.map { String($0.fahrenheit) }) + "°F"),
+            ChipRow(label: "Celsius", value: joined(found.map { String($0.celsius) }) + "°C"),
+            heatRow(celsius: found.map { Double($0.celsius) })
+        ]
+    }
+
+    private static func heatRow(celsius: [Double]) -> ChipRow {
+        let heats = celsius.map { heatName(celsius: $0) }
+        return ChipRow(
+            label: "Oven heat",
+            value: heats.first == heats.last ? heats[0] : heats[0] + " to " + heats[heats.count - 1].lowercased()
+        )
     }
 
     private static func joined(_ values: [String]) -> String {
@@ -447,11 +491,20 @@ enum ChipTemperature {
     }
 
     //* false for frying oil, syrup and the inside of meat, where a gas mark means nothing
-    private static func isOven(_ line: String) -> Bool {
+    private static func isOven(_ line: String, around chip: String) -> Bool {
         let text = line.lowercased()
-        if text.contains(#/\bair[ -]?fry/#) { return false }
-        if text.contains(#/\b(?:oven|bak(?:e|ing)|roast|preheat|broil)/#) { return true }
-        return !text.contains(#/\b(?:oil|fry(?:er|ing)?|internal|reach(?:es)?|registers?|thermometer|syrup|caramel|candy|sugar|water|milk|grill|smoker)\b/#)
+        let start = text.range(of: chip.lowercased())?.lowerBound ?? text.endIndex
+        let oven = #/\b(?:oven(?![ -]?(?:safe|proof))|bake|baking(?!\s+(?:powder|soda))|roast(?:ing)?|broil(?:er|ing)?)\b/#
+        let other = #/\b(?:air[ -]?fry(?:er|ing)?|(?:deep[ -])?(?:fry(?:er|ing)?|fried)|grill(?:ing)?|barbecue|smoker|griddle|internal(?:ly)?|reach(?:es)?|registers?|reads|thermometer|(?:pre)?heat(?:(?!oven|bak|roast)[^.;,]){0,40}?\b(?:oil|fat|lard|butter|syrup|sugar|caramel|milk|cream|water)|(?:oil|syrup|sugar|caramel|milk|water)\s+(?:to|reaches|is)|candy)\b/#
+        // the last cue before the temperature decides, as in "heat the oven to 400°F, then fry at 350°F"
+        let before = text[..<start]
+        let ovenEnd = before.matches(of: oven).last?.range.upperBound
+        let otherEnd = before.matches(of: other).last?.range.upperBound
+        if ovenEnd != nil || otherEnd != nil {
+            return (ovenEnd ?? text.startIndex) > (otherEnd ?? text.startIndex)
+        }
+        let after = text[start...]
+        return after.contains(oven) || !after.contains(other)
     }
 
     private static func gasMark(celsius: Double) -> String? {
@@ -498,7 +551,31 @@ struct ChipDuration: Equatable {
         }.first
     }
 
-    init?(_ text: String) {
+    private static let words: [(name: String, value: Int)] = [
+        ("twenty[-\\s]five", 25), ("thirty[-\\s]five", 35), ("forty[-\\s]five", 45), ("fifty[-\\s]five", 55), ("one", 1), ("two", 2), ("three", 3),
+        ("four", 4), ("five", 5), ("six", 6), ("seven", 7), ("eight", 8), ("nine", 9), ("ten", 10), ("eleven", 11), ("twelve", 12),
+        ("fifteen", 15), ("eighteen", 18), ("twenty", 20), ("thirty", 30), ("forty", 40), ("fifty", 50), ("sixty", 60), ("ninety", 90)
+    ]
+    private static let rewrites: [(pattern: ModelPattern, text: String)] = [
+        (ModelPattern(#"\bthree[-\s]quarters\s+of\s+an[-\s]"#), "3/4 "),
+        (ModelPattern(#"\b(?:a\s+)?quarter\s+(?:of\s+)?an[-\s]"#), "1/4 "),
+        (ModelPattern(#"^(?:half\s+an?|a\s+half|half)[-\s]"#), "1/2 "),
+        (ModelPattern(#"^an?\s"#), "1 ")
+    ] + words.map { (ModelPattern("\\b\($0.name)\\b"), String($0.value)) } + [
+        (ModelPattern(#"^(\d+)\s+and\s+(?:an?\s+)?half\s+(\p{L}+)$"#), "$1 1/2 $2"),
+        (ModelPattern(#"^(\d+)\s+and\s+(?:an?\s+)?quarter\s+(\p{L}+)$"#), "$1 1/4 $2"),
+        (ModelPattern(#"^(\d+)\s+(\p{L}+)\s+and\s+(?:an?\s+)?half$"#), "$1 1/2 $2"),
+        (ModelPattern(#"^(\d+)\s+(\p{L}+)\s+and\s+(?:an?\s+)?quarter$"#), "$1 1/4 $2"),
+        (ModelPattern(#"^(\d+)\s?h\s?(\d+)(?:\s?m\p{L}*)?$"#), "$1 hours $2 minutes")
+    ]
+
+    //* half an hour, ten minutes and 1h30 in numbers and units
+    private static func inDigits(_ text: String) -> String {
+        rewrites.reduce(text.trimmingCharacters(in: .whitespaces)) { $1.pattern.replacing(in: $0, with: $1.text) }
+    }
+
+    init?(_ raw: String) {
+        let text = Self.inDigits(raw)
         var total = 0.0
         var held: [Double] = []
         var parts: [(value: Double, unit: (name: String, seconds: Double))] = []

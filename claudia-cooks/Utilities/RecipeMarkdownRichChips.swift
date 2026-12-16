@@ -16,9 +16,16 @@ enum RecipeMarkdownRichChips {
         var textStart = 0
         var open: [Element] = []
         var run = TextRun()
+        var foundScale: String??
+        func scale() -> String? {
+            if let foundScale { return foundScale }
+            let scale = RecipeMarkdownChipRules.scale(in: html)
+            foundScale = .some(scale)
+            return scale
+        }
 
         func flushRun() {
-            for chip in run.chips() {
+            for chip in run.chips(scale: scale) {
                 output += source[copied..<chip.start]
                 let kind = chip.kind.rawValue
                 output += "<span class=\"rich-chip rich-chip--\(kind)\" data-chip-kind=\"\(kind)\">".utf8
@@ -71,17 +78,35 @@ enum RecipeMarkdownRichChips {
     }
 
     //* the chips in one run of plain text, in UTF-16 offsets, for text typed on the paper
-    static func chips(in text: String) -> [(kind: String, start: Int, end: Int)] {
-        matches(in: text).map { ($0.kind.rawValue, $0.range.location, $0.range.location + $0.range.length) }
+    static func chips(in text: String, page: String? = nil) -> [(kind: String, start: Int, end: Int)] {
+        matches(in: text, scale: { RecipeMarkdownChipRules.scale(in: page ?? text) }).map { ($0.kind.rawValue, $0.range.location, $0.range.location + $0.range.length) }
     }
 
-    private static func matches(in text: String) -> [(kind: Kind, range: NSRange)] {
+    private static func matches(in text: String, scale: () -> String?) -> [(kind: Kind, range: NSRange)] {
         guard let pattern else { return [] }
-        return pattern.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)).map { match in
-            let kind: Kind = match.range(withName: "temp").location != NSNotFound ? .temp
-                : match.range(withName: "time").location != NSNotFound ? .time : .measure
-            return (kind, match.range)
+        let source = text as NSString
+        var found: [(kind: Kind, range: NSRange)] = []
+        for match in pattern.matches(in: text, range: NSRange(location: 0, length: source.length)) {
+            let candidate = RecipeMarkdownChipRules.Candidate(text: source, range: match.range)
+            func has(_ group: String) -> Bool { match.range(withName: group).location != NSNotFound }
+            let (kind, verdict): (Kind, RecipeMarkdownChipRules.Verdict) = if has("temp") {
+                (.temp, RecipeMarkdownChipRules.temperature(candidate))
+            } else if has("time") {
+                (.time, RecipeMarkdownChipRules.time(candidate))
+            } else if has("measure") {
+                (.measure, RecipeMarkdownChipRules.measure(candidate))
+            } else if has("low") {
+                (.temp, RecipeMarkdownChipRules.lowCelsius(candidate))
+            } else {
+                (.temp, RecipeMarkdownChipRules.bareDegrees(candidate, scale: scale))
+            }
+            switch verdict {
+            case .keep: found.append((kind, match.range))
+            case .temperature: found.append((.temp, match.range))
+            case .reject: break
+            }
         }
+        return found
     }
 
     // MARK: - Markup
@@ -235,9 +260,9 @@ enum RecipeMarkdownRichChips {
             }
         }
 
-        func chips() -> [(kind: Kind, start: Int, end: Int)] {
+        func chips(scale: () -> String?) -> [(kind: Kind, start: Int, end: Int)] {
             guard !units.isEmpty else { return [] }
-            return RecipeMarkdownRichChips.matches(in: String(decoding: units, as: UTF16.self)).compactMap { match in
+            return RecipeMarkdownRichChips.matches(in: String(decoding: units, as: UTF16.self), scale: scale).compactMap { match in
                 let first = match.range.location
                 let last = first + match.range.length - 1
                 // a gap in the source is a tag, which a span can't cross
@@ -279,7 +304,7 @@ enum RecipeMarkdownRichChips {
         let amount = "\(number)(?:\(to)\(number))?"
         let gap = #"(?:[-‐‑]|\s*)"#
 
-        // the same guard as RecipeUnitConverter, so without a degree mark C needs three digits and F needs two
+        // without a degree mark C needs three digits and F needs two, and the chip rules settle what is left
         let mark = #"\s*(?:°|º|˚|degrees?|deg\.?)\s*"#
         let scale = "(?:Fahrenheit|fahrenheit|Celsius|celsius|[FfCc])"
         let fahrenheit = #"\s*(?:Fahrenheit|fahrenheit|F)"#
@@ -289,15 +314,27 @@ enum RecipeMarkdownRichChips {
                 #"\d{1,3}(?:(?:\#(mark)\#(scale)?|\s*[℉℃])?\#(to)\d{1,3})?(?:\#(mark)\#(scale)|\s*[℉℃])"#,
                 #"\d{2,3}(?:(?:\#(fahrenheit))?\#(to)\d{2,3})?\#(fahrenheit)"#,
                 #"\d{2,3}(?:\#(to)\d{2,3})?\s*[Cc]elsius"#,
-                #"\d{3}(?:(?:\#(celsius))?\#(to)\d{3})?\#(celsius)"#
+                #"\d{3}(?:(?:\#(celsius))?\#(to)\d{3})?\#(celsius)"#,
+                #"(?i:gas(?:\s*mark)?\s*)(?:1\s?[/⁄]\s?[24]|[½¼]|10|\d)(?:\#(to)(?:10|\d))?"#
             ].joined(separator: "|") + ")"
 
         let hours = "(?:hours?|hrs?)"
         let minutes = "(?:minutes?|mins?)"
         let seconds = "(?:seconds?|secs?)"
         let and = #"(?:\s*,)?\s*(?:and\s+)?"#
+        let word = "(?:(?:twenty|thirty|forty|fifty)[-\\s]five|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen"
+            + "|eighteen|twenty|thirty|forty|fifty|sixty|ninety)"
+        let part = #"(?:\s+and\s+a\s+(?:half|quarter)(?!\s+(?:of|cups?|tsp|tbsp|teaspoons?|tablespoons?|pounds?|lb)\b))"#
         let time = "(?i:"
             + [
+                // 1h30, 1h 30m and 2h
+                #"\d{1,2}\s?h(?:\s?[0-5]?\d\s?(?:minutes?|mins?|m)|[0-5]\d|\s[0-5]\d(?=\s*(?:$|[.,;:)])))?"#,
+                #"(?:half\s+an?|half|a\s+half|(?:a\s+)?quarter\s+(?:of\s+)?an|three[-\s]quarters\s+of\s+an)[-\s]hour"#,
+                #"(?:an?|\d{1,2}|\#(word))\s+(?:hour|minute)s?\#(part)"#,
+                #"(?:\d{1,2}|\#(word))\s+and\s+(?:a\s+)?(?:half|quarter)\s+\#(hours)"#,
+                "an?\\s+hour",
+                #"\#(word)\s+\#(hours)\#(and)\#(word)\s+\#(minutes)"#,
+                #"\#(word)(?:\#(to)\#(word))?[-\s]\#(gap)(?:\#(hours)|\#(minutes)|\#(seconds)|days?|weeks?|months?)"#,
                 "\(amount)\(gap)\(hours)\(and)\(number)\(gap)\(minutes)",
                 "\(amount)\(gap)\(minutes)\(and)\(number)\(gap)\(seconds)",
                 "\(amount)\(gap)(?:\(hours)|\(minutes)|\(seconds)|days?|weeks?|months?)"
@@ -314,20 +351,28 @@ enum RecipeMarkdownRichChips {
             "cloves?", "cans?", "tins?", "jars?", "bottles?", "packages?", "packets?", "pkgs?", "bags?", "box(?:es)?",
             "bunch(?:es)?", "heads?", "stalks?", "ribs?", "sprigs?", "stems?", "lea(?:f|ves)", "ears?", "knobs?",
             "sticks?", "slices?", "strips?", "pieces?", "sheets?", "wedges?", "fillets?",
-            "pinch(?:es)?", "dash(?:es)?", "drops?", "splash(?:es)?", "handfuls?", "scoops?"
+            "pinch(?:es)?", "dash(?:es)?", "drops?", "splash(?:es)?", "handfuls?", "scoops?", "doz", "dozens?"
         ].joined(separator: "|")
+        // a lone letter is a cup or a spoon only after a small amount, since 40 C could be either
+        let small = #"(?:\d\s+\#(fraction)|\#(fraction)|(?:\d\s?)?\#(vulgar)|\d(?:\.\d+)?)(?:\#(to)\d)?\s?"#
+        let pan = #"(?=\.?\s+(?!(?:the|an?|your)\b)(?:\p{L}+\s+){0,2}(?:pans?|dish(?:es)?|tins?|trays?|casserole|skillet|springform|square|round|sheet)\b)"#
         let measure = "(?i:"
             + [
+                #"\#(number)\s*[x×]\s*\#(number)\s*in\#(pan)"#,
+                #"(?<=\b(?:an?|the|your|lined|greased|buttered)\s)\d{1,2}\s+in\#(pan)"#,
                 #"\#(number)(?:\s*[x×]\s*\#(number)){1,2}\#(gap)(?:\#(units))"#,
                 #"\#(amount)\#(gap)\#(pounds)\#(and)\#(number)\#(gap)\#(ounces)"#,
                 "\(amount)\(gap)(?:\(units))",
-                // a lone c is a cup only after a small amount, since 40 C could be either
-                #"(?:\d\s+\#(fraction)|\#(fraction)|(?:\d\s?)?\#(vulgar)|\d(?:\.\d+)?)(?:\#(to)\d)?\s?c"#
+                small + "c"
             ].joined(separator: "|") + ")"
+            // T is a tablespoon and t a teaspoon
+            + "|" + small + "[Tt]"
+        let low = #"(?:(?<![^\s(])[-−])?\d{1,2}(?:\#(to)\d{1,2})?\s?C"#
+        let bare = #"\d{3}(?:\#(to)\d{3})?(?:\s*(?:degrees?|°|º|˚))?"#
 
         return try? NSRegularExpression(
             pattern: #"(?<![\p{L}\p{N}_])(?<!\d[.,/⁄])"#
-                + "(?:(?<temp>\(temperature))|(?<time>\(time))|(?<measure>\(measure)))"
+                + "(?:(?<temp>\(temperature))|(?<time>\(time))|(?<measure>\(measure))|(?<low>\(low))|(?<bare>\(bare)))"
                 + #"(?![\p{L}\p{N}_])"#
         )
     }()
@@ -419,7 +464,8 @@ enum RecipeMarkdownRichChips {
                 handler.postMessage({
                     kind: element.dataset.chipKind,
                     text: element.textContent.trim(),
-                    line: line.textContent.replace(/\\s+/g, ' ').trim()
+                    line: line.textContent.replace(/\\s+/g, ' ').trim(),
+                    page: element.dataset.chipKind === 'temp' ? document.body.innerText : ''
                 });
             });
         })();

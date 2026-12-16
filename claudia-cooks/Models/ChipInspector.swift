@@ -16,6 +16,8 @@ struct InspectedChip: Equatable {
     var text: String
     // the step or ingredient line the chip sits in, as plain text
     var line: String
+    // C or F from the rest of the recipe, for a temperature written without one
+    var scale: String?
 }
 
 //* one per window, the paper opens the chip modal by setting the inspected chip

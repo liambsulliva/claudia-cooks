@@ -1309,7 +1309,7 @@ enum RecipeMarkdownDocument {
                 if (!blocks.length) return;
                 var request = ++chipRequest;
                 var input = lastInput;
-                handler.postMessage(texts).then(function(found) {
+                handler.postMessage({ texts: texts, page: document.body.innerText }).then(function(found) {
                     // a later request covers every block this one would have changed
                     if (request !== chipRequest || !canPost()) return;
                     blocks.forEach(function(block, index) {

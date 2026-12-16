@@ -387,7 +387,11 @@ struct MarkdownRecipePreview: NSViewRepresentable {
                 guard let payload = message.body as? [String: String],
                       let kind = payload["kind"].flatMap(InspectedChip.Kind.init(rawValue:)),
                       let text = payload["text"], !text.isEmpty else { return }
-                onInspectChip?(InspectedChip(kind: kind, text: text, line: payload["line"] ?? text))
+                var chip = InspectedChip(kind: kind, text: text, line: payload["line"] ?? text)
+                if kind == .temp, !ChipTemperature.namesScale(text) {
+                    chip.scale = RecipeMarkdownChipRules.scale(in: payload["page"] ?? "")
+                }
+                onInspectChip?(chip)
             case "inspectIngredient":
                 guard let payload = message.body as? [String: String],
                       let name = payload["name"], !name.isEmpty else { return }
@@ -482,10 +486,12 @@ private final class ChipDetector: NSObject, WKScriptMessageHandlerWithReply {
         didReceive message: WKScriptMessage,
         replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
     ) {
-        let texts = message.body as? [String] ?? []
+        let payload = message.body as? [String: Any]
+        let texts = payload?["texts"] as? [String] ?? []
+        let page = payload?["page"] as? String
         replyHandler(
             texts.map { text in
-                RecipeMarkdownRichChips.chips(in: text).map { ["kind": $0.kind, "start": $0.start, "end": $0.end] }
+                RecipeMarkdownRichChips.chips(in: text, page: page).map { ["kind": $0.kind, "start": $0.start, "end": $0.end] }
             },
             nil
         )
