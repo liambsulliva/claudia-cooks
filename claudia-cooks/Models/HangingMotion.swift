@@ -3,6 +3,7 @@
 //  claudia-cooks
 //
 
+import CoreGraphics
 import Foundation
 
 //* a tag on a spring that hangs from its top edge, so every push to the side makes it swing
@@ -10,9 +11,9 @@ struct HangingMotion: Equatable {
     // how stiff the spring is, how fast the tag swings, and how soon each comes to rest
     private static let springRate = 9.0
     private static let springDamping = 0.7
-    private static let swingRate = 7.0
+    private static let swingRate = 8.0
     private static let swingDamping = 0.16
-    private static let swingPerPush = 0.00032
+    private static let swingPerPush = 0.0011
     private static let angleLimit = 0.4
     private static let longestStep = 1.0 / 240
     // a frame that took longer than this slows the motion down instead of making it jump

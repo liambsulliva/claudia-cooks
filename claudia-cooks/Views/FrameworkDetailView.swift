@@ -85,7 +85,7 @@ struct FrameworkDetailView: View {
             viewModel: viewModel,
             recipes: libraryStore.recipes,
             onOpenRecipe: selectRecipe,
-            onShowInGraph: screenMode == .graph ? nil : showGraph
+            onShowInGraph: graphOpener
         )
         .chipModalHost(timerClearHeight: timerClearHeight)
         .environment(\.ingredientContextRecipeID, editingRecipeID)
@@ -397,6 +397,12 @@ struct FrameworkDetailView: View {
                 screenMode = .editor
             }
         }
+    }
+
+    // nil while the graph is open, which hides the button that opens it
+    private var graphOpener: (() -> Void)? {
+        guard screenMode != .graph else { return nil }
+        return { showGraph() }
     }
 
     private func showGraph() {
