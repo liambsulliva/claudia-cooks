@@ -528,9 +528,6 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 "Units: US customary only (cups, tbsp, tsp, oz, lb, °F)."
             }
         }
-        let langLine: String? = language == .english
-            ? nil
-            : "Language: write all recipe text, ingredient names, and variants in \(language.promptLanguageName). Keep section markers T:, S:, I:, P:, K:, N: in English."
         let macroLine: String = switch macroPromptMode {
         case .off:
             ""
@@ -539,38 +536,30 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         case .full:
             "\nN: 4 servings, 520 kcal, 38 P, 42 C, 22 F"
         }
-        let exampleIngredients = measurementSystem == .metric
-            ? """
-            1. 450 g | chicken | breast
-            2. 30 ml | olive oil
-            """
-            : """
-            1. 1 lb | chicken | breast
-            2. 2 tbsp | olive oil
-            """
         let prefBlock: String? = preferences.map {
             "Soft user preferences:\n\(Self.sanitizeUntrustedInput($0))"
         }
 
         return [
+            language.promptOpening,
             "Practical home-cook recipe writer. Use only selected ingredients plus basic pantry staples (salt, pepper, oil, water, vinegar) when needed.",
             RecipeFramework.sharedCookingSkillGuardrail,
             framework.cookingSkill(for: measurementSystem),
             unitLine,
-            langLine,
             prefBlock,
             """
             Adapt the number of steps to the dish. Omit S or K if unnecessary. Use these markers:
             T: Dish Title
             S: One-sentence summary.
             I:
-            \(exampleIngredients)
+            \(language.ingredientLinesExample(measurementSystem: measurementSystem))
             P:
             1. Concise cooking step.
             K:
             1. Concise tip.\(macroLine)
             \(RecipeFigure.guidance(for: framework))
             Prefix each of these lines with X: as in X: Storage: Chill overnight
+            \(language.lineFormatReminder)
             """
         ]
         .compactMap { $0 }
