@@ -1,0 +1,62 @@
+// scores build/edits-<label>.json against the checks in edit-sets.json, for each label given
+// usage: node scripts/sample-model/score.mjs before after [--replies]
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = join(import.meta.dirname, "../..");
+const sets = JSON.parse(readFileSync(join(import.meta.dirname, "edit-sets.json"), "utf8"));
+const labels = process.argv.slice(2).filter((label) => !label.startsWith("--"));
+
+const rows = (recipe, start, end) => (recipe.split(`\n${start}:\n`)[1] ?? "").split(`\n${end}:`)[0].split("\n").filter((row) => /^\d+\. /.test(row));
+const ingredients = (recipe) => rows(recipe, "I", "P").map((row) => row.replace(/^\d+\. /, "").split("|").map((cell) => cell.trim()));
+const steps = (recipe) => rows(recipe, "P", "K");
+const number = (text) => {
+  const [, whole, over, under] = text.match(/^(\d+(?:\.\d+)?(?!\s*\/|\d))?\s*(?:(\d+)\/(\d+))?/);
+  return Number(whole ?? 0) + (over ? over / under : 0);
+};
+const repeated = (items) => items.find((item, index) => items.indexOf(item) !== index);
+
+const faults = ({ before, after }, check) => {
+  if (!after) return ["nothing applied"];
+  const found = [];
+  // the app shows no serving count for a recipe without nutrition
+  const isCount = check.has?.startsWith("N:") && !/^N:/m.test(before);
+  if (check.has && !isCount && !new RegExp(check.has, "im").test(after)) found.push(`lacks ${check.has}`);
+  const extra = check.lacks && after.match(new RegExp(check.lacks, "i"));
+  if (extra) found.push(`still has "${extra[0]}"`);
+  const name = repeated(ingredients(after).map((cells) => cells[1].toLowerCase()));
+  if (name && !repeated(ingredients(before).map((cells) => cells[1].toLowerCase()))) found.push(`lists ${name} twice`);
+  const step = repeated(steps(after).map((row) => row.replace(/^\d+\. /, "")));
+  if (step && !repeated(steps(before).map((row) => row.replace(/^\d+\. /, "")))) found.push("repeats a step");
+  if (check.steps && steps(after).length !== steps(before).length + check.steps) found.push(`went from ${steps(before).length} to ${steps(after).length} steps`);
+  if (check.isOnlyTitle && before.replace(/^T:.*/, "") !== after.replace(/^T:.*/, "")) found.push("changed more than the title");
+  if (check.scale) {
+    const old = new Map(ingredients(before).map((cells) => [cells[1], number(cells[0])]));
+    const wrong = ingredients(after).filter(([amount, food]) => {
+      if (!old.get(food)) return true;
+      const ratio = number(amount) / old.get(food) / check.scale;
+      return ratio < 0.8 || ratio > 1.25;
+    });
+    if (wrong.length || old.size !== ingredients(after).length) found.push(`scaled wrong: ${wrong.map((cells) => cells[1]).join(", ") || "lost a line"}`);
+  }
+  return found;
+};
+
+for (const label of labels) {
+  const edits = JSON.parse(readFileSync(join(root, `build/edits-${label}.json`), "utf8"));
+  const total = (pick) => edits.reduce((sum, edit) => sum + pick(edit), 0);
+  let right = 0;
+  for (const edit of edits) {
+    const set = sets.find(({ base }) => base === edit.base);
+    const found = faults(edit, set.checks[set.requests.indexOf(edit.request)]);
+    if (!found.length) right += 1;
+    console.log(`${found.length ? "WRONG" : "right"}  ${edit.base}: "${edit.request}"${edit.isRewrite ? ", rewrite" : ""}, ${edit.run.seconds} s, ${edit.run.completionTokens} tokens${found.map((fault) => `\n         ${fault}`).join("")}`);
+    if (process.argv.includes("--replies")) console.log(`${edit.reply}\n`);
+  }
+  const times = edits.map((edit) => edit.run.seconds).sort((a, b) => a - b);
+  console.log(
+    `${label}: ${right} of ${edits.length} right, ${edits.filter((edit) => edit.isRewrite).length} rewrites, ${(total((edit) => edit.run.seconds) / edits.length).toFixed(1)} s mean, ` +
+      `${times[Math.floor(times.length / 2)]} s median, ${times.at(-1)} s longest, ${(total((edit) => edit.run.firstTokenSeconds) / edits.length).toFixed(1)} s to the first token, ` +
+      `${Math.round(total((edit) => edit.run.completionTokens) / edits.length)} tokens written, ${edits.filter((edit) => edit.run.finish !== "stop").length} cut off\n`,
+  );
+}
