@@ -75,14 +75,22 @@ struct IngredientContextSubject: Equatable, Sendable {
         name.split(separator: "(").first.map(String.init) ?? name
     }
 
-    //* true when one name's words are all in the other's, as with "garlic" and "garlic cloves"
+    //* true when one name is a kind or a cut of the other, as with "garlic" and "garlic cloves", and not for "chicken" and "chicken broth"
     static func isSameIngredient(_ name: String, _ other: String) -> Bool {
-        let words = Set(IngredientNameKey.words(baseName(name)))
-        let otherWords = Set(IngredientNameKey.words(baseName(other)))
+        let words = IngredientNameKey.words(baseName(name))
+        let otherWords = IngredientNameKey.words(baseName(other))
         guard !words.isEmpty, !otherWords.isEmpty else {
             return false
         }
-        return words.isSubset(of: otherWords) || otherWords.isSubset(of: words)
+        let index = IngredientCatalogIndex.current
+        let key = index.key(for: baseName(name)).split(separator: " ").map(String.init)
+        let otherKey = index.key(for: baseName(other)).split(separator: " ").map(String.init)
+        guard key != otherKey, words != otherWords else {
+            return true
+        }
+        return [(words, otherWords), (key, otherKey)].contains { first, second in
+            IngredientSense.isKind(first, of: second) || IngredientSense.isKind(second, of: first)
+        }
     }
 
     static let maxSwapCandidates = 4
@@ -142,7 +150,7 @@ struct IngredientContextSubject: Equatable, Sendable {
            let category = IngredientCategory(rawValue: own.category) {
             return category
         }
-        return IngredientCategory.allCases.first { category in
+        return RecipeMarkdownIngredientsParser.catalogCategory(for: name) ?? IngredientCategory.allCases.first { category in
             IngredientCatalog.defaultOptionGroups(for: category).contains { group in
                 group.options.contains { Self.isSameIngredient($0, name) }
             }
@@ -285,10 +293,11 @@ nonisolated struct IngredientContextRequest: Equatable, Sendable {
 
 nonisolated enum IngredientContextText {
     static let maxLength = 480
+    private static let swapLabel = ModelPattern(#"\bswap(?:\s+(?:option|idea|suggestion|tip))?\s*[:：]"#)
 
     //* the model's reply as plain sentences, with the swap on its own line, or cut off when none was asked for
     static func clean(_ raw: String, allowsSwap: Bool = true) -> String {
-        var text = raw
+        var text = ModelText.cleaned(raw)
             .replacingOccurrences(of: "**", with: "")
             .replacingOccurrences(of: "`", with: "")
             .split(whereSeparator: \.isNewline)
@@ -302,7 +311,7 @@ nonisolated enum IngredientContextText {
             .filter { !$0.isEmpty }
             .joined(separator: " ")
 
-        if let swap = text.range(of: "Swap:", options: .caseInsensitive) {
+        if let swap = swapLabel.ranges(in: text).first {
             let role = text[..<swap.lowerBound].trimmingCharacters(in: .whitespaces)
             let offer = text[swap.upperBound...].trimmingCharacters(in: .whitespaces)
             text = offer.isEmpty || !allowsSwap ? role : (role.isEmpty ? "" : role + "\n") + "Swap: " + offer

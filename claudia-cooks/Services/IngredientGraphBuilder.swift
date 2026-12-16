@@ -264,7 +264,7 @@ enum IngredientGraphMarkdown {
         }
 
         let names = RecipeMarkdownIngredientsParser.ingredients(from: body)
-            .flatMap(RecipeMarkdownIngredientsParser.ingredientNames(inLine:))
+            .flatMap { RecipeMarkdownIngredientsParser.ingredientNames(inLine: $0) }
         return Page(modified: modified, size: size, names: names)
     }
 }
@@ -407,7 +407,7 @@ enum IngredientGraphBuilder {
 
     private static func entries(for recipe: SavedRecipe, liveNames: [String]) -> [IngredientGraphEntry] {
         let names = liveNames.isEmpty
-            ? recipe.ingredientEntries.flatMap { RecipeMarkdownIngredientsParser.ingredientNames(inLine: $0.name) }
+            ? recipe.ingredientEntries.flatMap { RecipeMarkdownIngredientsParser.ingredientNames(inLine: $0.name, amount: $0.quantity) }
             : liveNames
         let entries = names.map { entry(named: $0, recipeID: recipe.id) }
         return entries.isEmpty ? selectionEntries(for: recipe) : entries

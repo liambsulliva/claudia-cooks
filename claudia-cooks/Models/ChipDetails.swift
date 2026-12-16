@@ -486,6 +486,18 @@ struct ChipDuration: Equatable {
         ("month", 2_592_000), ("week", 604_800), ("day", 86_400), ("hour", 3600), ("minute", 60), ("second", 1)
     ]
 
+    private static let names = [
+        ["mo", "mos", "month", "months"], ["w", "wk", "wks", "week", "weeks"], ["d", "day", "days"], ["h", "hr", "hrs", "hour", "hours"],
+        ["m", "min", "mins", "minute", "minutes"], ["s", "sec", "secs", "second", "seconds"]
+    ]
+
+    //* the first word that names a unit, past words such as "more" and "full"
+    private static func unit(in text: String) -> (name: String, seconds: Double)? {
+        text.lowercased().split { !$0.isLetter }.lazy.compactMap { word in
+            names.firstIndex { $0.contains(String(word)) }.map { units[$0] }
+        }.first
+    }
+
     init?(_ text: String) {
         var total = 0.0
         var held: [Double] = []
@@ -496,8 +508,7 @@ struct ChipDuration: Equatable {
                 held.append(item.value)
                 continue
             }
-            let letters = item.following.drop { !$0.isLetter }
-            guard let unit = Self.units.first(where: { letters.hasPrefix($0.name.prefix($0.name == "month" ? 2 : 1)) }) else {
+            guard let unit = Self.unit(in: item.following) else {
                 return nil
             }
             // the first unit of a range covers both its ends, and a smaller unit after it belongs to the upper one

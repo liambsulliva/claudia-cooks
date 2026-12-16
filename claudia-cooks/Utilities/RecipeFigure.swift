@@ -10,11 +10,15 @@ enum RecipeFigure {
 
     //* the optional sections a model wrote, without a timing section or any table
     static func generated(_ extras: [String]) -> [String] {
-        extras.filter { line in
+        extras.compactMap { written in
+            var line = written
+            if let colon = line.firstIndex(of: "："), !line[..<colon].contains(":") { line.replaceSubrange(colon...colon, with: ": ") }
             let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
-            guard parts.count == 2 else { return true }
-            let isTable = parts[1].contains("|") && parts[1].contains(";")
-            return !isTable && !parts[0].localizedCaseInsensitiveContains("timing")
+            guard parts.count == 2 else { return line }
+            // a table has the same number of cells in every row, where "red wine | white wine" is only a choice
+            let rows = parts[1].split(separator: ";").map { $0.split(separator: "|", omittingEmptySubsequences: false).count }
+            let isTable = rows.count > 1 && rows[0] > 1 && rows.allSatisfy { $0 == rows[0] }
+            return isTable || parts[0].localizedCaseInsensitiveContains("timing") ? nil : line
         }
     }
 

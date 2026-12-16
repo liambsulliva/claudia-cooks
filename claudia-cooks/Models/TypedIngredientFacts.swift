@@ -66,7 +66,16 @@ enum TypedIngredientFactsText {
         var values: [Field: [String]] = [:]
         var current: Field?
 
-        for rawLine in raw.split(whereSeparator: \.isNewline) {
+        let cleaned = ModelText.cleaned(raw)
+        if let object = ModelValue.values(in: cleaned).first(where: { $0.members != nil }) {
+            for member in object.members ?? [] {
+                if let field = labelledField(in: "\(member.key):")?.field, let text = member.value.text { values[field, default: []].append(text) }
+            }
+        }
+        // all three can come on one line
+        let lines = values.isEmpty ? inlineLabel.replacing(in: cleaned, with: "\n$1") : ""
+
+        for rawLine in lines.split(whereSeparator: \.isNewline) {
             let line = cleanLine(String(rawLine))
             guard !line.isEmpty else {
                 continue
@@ -120,20 +129,19 @@ enum TypedIngredientFactsText {
     }
 
     private static func labelledField(in line: String) -> (field: Field, value: String)? {
-        let prefixes: [(String, Field)] = [
-            ("flavour:", .flavour),
-            ("flavor:", .flavour),
-            ("storage:", .storage),
-            ("prep:", .prep),
-            ("preparation:", .prep),
-        ]
-        let lower = line.lowercased()
-        for (prefix, field) in prefixes where lower.hasPrefix(prefix) {
-            let value = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-            return (field, value)
+        guard let groups = label.groups(in: line), let name = groups[1]?.lowercased() else {
+            return nil
         }
-        return nil
+        let field: Field = name.hasPrefix("stor") || name.hasPrefix("con") || name.hasPrefix("auf") ? .storage
+            : name.hasPrefix("pr") || name.hasPrefix("zub") ? .prep : .flavour
+        return (field, (groups[2] ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
     }
+
+    private static let names = "flavou?r(?: profile)?|taste|sabor|go[ûu]t|geschmack|sapore"
+        + "|storage|storing|store|conservaci[oó]n|conservation|conservazione|conserva[cç][aã]o|aufbewahrung"
+        + "|prep|preparation|preparing|preparaci[oó]n|pr[ée]paration|preparazione|preparo|zubereitung"
+    private static let label = ModelPattern("^(\(names))\\s*(?:[:：]|\\s[-–—]\\s)\\s*(.*)$")
+    private static let inlineLabel = ModelPattern("(?<=[.。!])\\s+((?:\\*\\*)?(?:\(names))(?:\\*\\*)?\\s*[:：])")
 
     private static func joined(_ parts: [String]?) -> String? {
         guard let parts, !parts.isEmpty else {

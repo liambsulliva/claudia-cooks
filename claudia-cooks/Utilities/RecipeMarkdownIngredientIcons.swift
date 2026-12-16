@@ -13,7 +13,7 @@ enum RecipeMarkdownIngredientIcons {
         var isBulleted = false
         return html.components(separatedBy: "\n").map { line in
             if line.hasPrefix("<h1") || line.hasPrefix("<h2") {
-                isIngredients = text(of: line).caseInsensitiveCompare("Ingredients") == .orderedSame
+                isIngredients = RecipeFieldLabel.section(named: text(of: line)) == .ingredients
             } else if line == "<ul>" || line == "<ol>" {
                 isBulleted = line == "<ul>"
             } else if isIngredients, isBulleted, line.hasPrefix("<li>") {

@@ -134,6 +134,13 @@ nonisolated struct RecipeFieldLabel: Equatable, Sendable {
         return isHeading ? mentioned(in: text) : nil
     }
 
+    //* the list or the nutrition that a heading on the paper opens, with "Method", "Zutaten:" and "Ingredients (serves 4)" among them
+    static func section(named heading: String) -> RecipeField? {
+        match(heading.trimmingCharacters(in: CharacterSet(charactersIn: "#*_ ")), isHeading: true).flatMap { label in
+            label.value.isEmpty && (label.field.isList || label.field == .nutrition) ? label.field : nil
+        }
+    }
+
     private static func named(_ name: String) -> RecipeField? {
         field(named: name) ?? field(named: note.replacing(in: name, with: " "))
     }

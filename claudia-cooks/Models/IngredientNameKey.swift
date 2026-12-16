@@ -18,9 +18,14 @@ enum IngredientNameKey {
             .map { singular(String($0)) }
     }
 
+    private static let irregular = [
+        "leaves": "leaf", "loaves": "loaf", "halves": "half", "calves": "calf", "knives": "knife", "molasses": "molasses",
+        "cookies": "cookie", "brownies": "brownie", "veggies": "veggie", "smoothies": "smoothie", "hoagies": "hoagie", "calories": "calorie"
+    ]
+
     private static func singular(_ word: String) -> String {
-        if word == "leaves" {
-            return "leaf"
+        if let known = irregular[word] {
+            return known
         }
         if word.hasSuffix("ies"), word.count > 4 {
             return word.dropLast(3) + "y"

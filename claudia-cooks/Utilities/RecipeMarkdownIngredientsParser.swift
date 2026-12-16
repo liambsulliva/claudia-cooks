@@ -6,8 +6,6 @@
 import Foundation
 
 enum RecipeMarkdownIngredientsParser {
-    private static let ingredientsSectionTitle = "Ingredients"
-    private static let stepsSectionTitle = "Steps"
     private static let placeholderLines: Set<String> = [
         "no ingredients generated yet.",
         "no selections yet."
@@ -46,7 +44,7 @@ enum RecipeMarkdownIngredientsParser {
 
             if !line.isEmpty {
                 if let heading = sectionTitle(from: line) {
-                    if heading.caseInsensitiveCompare(ingredientsSectionTitle) == .orderedSame {
+                    if RecipeFieldLabel.section(named: heading) == .ingredients {
                         inIngredientsSection = true
                     } else if inIngredientsSection {
                         break
@@ -77,13 +75,19 @@ enum RecipeMarkdownIngredientsParser {
     }
 
     //* the names on one ingredient line without amounts or notes, two of them for "Salt and pepper to taste"
-    static func ingredientNames(inLine line: String) -> [String] {
-        let phrase = IngredientCatalogIndex.mainPhrase(of: withoutAmount(line))
+    static func ingredientNames(inLine line: String, amount: String? = nil) -> [String] {
+        let rest = withoutAmount(line)
+        let phrase = IngredientCatalogIndex.mainPhrase(of: rest)
         if let joint = phrase.range(of: #"^(?:[a-z]+ )?salt\s+(?:and|&)\s+(?=\S)"#, options: [.regularExpression, .caseInsensitive]) {
             let salt = phrase[joint].split(separator: " ").dropLast().joined(separator: " ")
             return [salt, String(phrase[joint.upperBound...])]
         }
-        return phrase.isEmpty ? [] : [phrase]
+        guard !phrase.isEmpty else { return [] }
+        let written = line.trimmingCharacters(in: .whitespaces)
+        let notes = rest.range(of: phrase).map { rest[..<$0.lowerBound] + " " + rest[$0.upperBound...] } ?? ""
+        return [IngredientSense.resolved(
+            phrase, amount: amount ?? (written.hasSuffix(rest) ? String(written.dropLast(rest.count)) : ""), notes: String(notes)
+        )]
     }
 
     private static func withoutAmount(_ line: String) -> String {
@@ -134,7 +138,7 @@ enum RecipeMarkdownIngredientsParser {
         "bunch", "bunches", "head", "heads", "slice", "slices", "piece", "pieces", "pinch", "pinches", "dash", "dashes",
         "package", "packages", "pack", "packs", "stalk", "stalks", "sprig", "sprigs", "fillet", "fillets",
         "stick", "sticks", "bag", "bags", "handful", "handfuls", "knob", "splash", "drizzle", "heaping", "scant", "few",
-        "t", "floz", "pt", "qt", "gallon", "gallons", "dozen", "box", "boxes", "packet", "packets", "bottle", "bottles"
+        "grind", "grinds", "twist", "twists", "squeeze", "touch", "couple", "t", "floz", "pt", "qt", "gallon", "gallons", "dozen", "box", "boxes", "packet", "packets", "bottle", "bottles"
     ]
 
     private static func sectionTitle(from line: String) -> String? {
@@ -176,7 +180,7 @@ enum RecipeMarkdownIngredientsParser {
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
 
             if let heading = sectionTitle(from: line),
-               heading.caseInsensitiveCompare(stepsSectionTitle) == .orderedSame {
+               RecipeFieldLabel.section(named: heading) == .steps {
                 return lineStart
             }
 
@@ -302,6 +306,15 @@ struct IngredientCatalogIndex {
         }
     }
 
+    //* the catalogue items a name is a kind or a cut of, longest first, so "boneless chicken thighs" gives Chicken and "rice milk" nothing
+    func itemNames(for name: String) -> [String] {
+        let words = key(for: name).split(separator: " ").map(String.init)
+        return items
+            .filter { $0.words == words || IngredientSense.isKind(words, of: $0.words, includingParts: false) }
+            .sorted { $0.words.count > $1.words.count }
+            .map(\.name)
+    }
+
     func category(for name: String) -> IngredientCategory? {
         if let known = memo.categories[name] {
             return known
@@ -343,15 +356,16 @@ struct IngredientCatalogIndex {
         guard itemsByKey[originalKey] == nil else {
             return originalKey
         }
-        // "pepper" is the spice and "peppers" are the vegetable, which the singular key can't tell apart
-        if originalKey == "pepper" {
-            return phrase.lowercased().hasSuffix("s") ? "pepper" : "black pepper"
-        }
         if let synonym = Self.synonyms[originalKey] {
             return synonym
         }
 
         var words = Self.withoutPreparation(original)
+        // "pepper" is the spice and "peppers" are the vegetable, which the singular key can't tell apart
+        if words == ["pepper"] {
+            let sense = IngredientSense.resolved(phrase, amount: "")
+            return sense != phrase ? "bell pepper" : phrase.lowercased().hasSuffix("s") ? "pepper" : "black pepper"
+        }
         if words.first == "juice", words.count > 1 {
             words = Array(words.dropFirst()) + ["juice"]
         }
@@ -437,7 +451,7 @@ struct IngredientCatalogIndex {
 
     //* drops notes after the name, so "garlic, minced" gives "garlic" and "boneless, skinless thighs" gives "skinless thighs"
     static func mainPhrase(of name: String) -> String {
-        let segments = name
+        let segments = withSharedHead(name)
             .replacingOccurrences(of: notePattern, with: "\n", options: [.regularExpression, .caseInsensitive])
             .components(separatedBy: "\n")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -447,6 +461,22 @@ struct IngredientCatalogIndex {
             let words = withoutPreparation(spelledWords(segment))
             return words.contains { !preparations.contains($0) && !colours.contains($0) }
         } ?? segments.first ?? name
+    }
+
+    private static let choice = ModelPattern(#"^(.*?)\b(\S+)\s+or\s+(\S+)\s+(\S.*)$"#)
+    private static let describers = wordSet("red yellow green white black orange brown purple light dark sweet hot mild smoked regular plain")
+
+    //* "chicken broth" for "chicken or vegetable broth", where both foods share the last word, and "butter or olive oil" as it is
+    private static func withSharedHead(_ name: String) -> String {
+        guard name.range(of: " or ", options: .caseInsensitive) != nil, let groups = choice.groups(in: name),
+              let before = groups[1], let first = groups[2], let rest = groups[4] else {
+            return name
+        }
+        let head = rest.components(separatedBy: CharacterSet(charactersIn: ",;(")).first ?? rest
+        let joined = spelledWords("\(first) \(head)").joined(separator: " ")
+        let isKnown = current.itemsByKey[joined] != nil || synonyms[joined] != nil
+        guard isKnown || describers.contains(first.lowercased()) else { return name }
+        return "\(before)\(first) \(rest)"
     }
 
     private static func withoutPreparation(_ words: [String]) -> [String] {
@@ -473,7 +503,7 @@ struct IngredientCatalogIndex {
 
     private static let minimumFuzzyLength = 7
 
-    private static let notePattern = #"[,;:()\[\]]|\s[-–]\s|\s(?:for|plus|or|in|with|from|such as|cut into)\s|\s(?:to taste|as needed|divided|optional|at room temperature)(?=\s|$)"#
+    private static let notePattern = #"[,;:()\[\]]|\s[-–]\s|\s(?:for|plus|or|(?<!\bbone\s)in|with|from|such as|cut into)\s|\s(?:to taste|as needed|divided|optional|at room temperature)(?=\s|$)"#
 
     private static let spellings = [
         "chili": "chile", "chilli": "chile", "chily": "chile", "chilly": "chile",
@@ -555,7 +585,7 @@ struct IngredientCatalogIndex {
             "Eggplant": ["aubergine"],
             "Zucchini": ["courgette"],
             "Shrimp": ["prawn", "king prawn", "tiger prawn"],
-            "Bell Pepper": ["capsicum", "sweet pepper"],
+            "Bell Pepper": ["capsicum", "sweet pepper", "red pepper", "green pepper", "yellow pepper", "orange pepper"],
             "Celery Root": ["celeriac"],
             "Lemongrass": ["lemon grass"],
             "Ginger": ["ginger root", "root ginger"],
@@ -593,6 +623,13 @@ struct IngredientCatalogIndex {
         "green bean": .produce,
         "string bean": .produce,
         "water chestnut": .produce,
+        "french bean": .produce, "runner bean": .produce, "long bean": .produce, "wax bean": .produce, "snap bean": .produce,
+        "cauliflower rice": .produce, "zucchini noodle": .produce, "pepper": .produce,
+        "white pepper": .spices, "cayenne pepper": .spices, "cayenne": .spices, "lemon pepper": .spices, "ground red pepper": .spices,
+        "aleppo pepper": .spices, "sichuan pepper": .spices, "sichuan peppercorn": .spices, "szechuan peppercorn": .spices,
+        "white peppercorn": .spices, "pink peppercorn": .spices, "clove": .spices, "ground clove": .spices, "vanilla bean": .spices,
+        "poblano": .aromatics, "poblano pepper": .aromatics, "serrano": .aromatics, "serrano pepper": .aromatics,
+        "almond butter": .enhancers, "cashew butter": .enhancers,
     ]
 
     private static let categoriesByLastWord: [String: IngredientCategory] = [

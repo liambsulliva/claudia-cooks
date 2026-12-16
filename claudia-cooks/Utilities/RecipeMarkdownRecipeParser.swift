@@ -11,8 +11,8 @@ enum RecipeMarkdownRecipeParser {
         var extras: [String] = []
         var title = ""
         var summaryLines: [String] = []
-        var sections: [RecipeSection: [String]] = [:]
-        var activeSection: RecipeSection?
+        var sections: [RecipeField: [String]] = [:]
+        var activeSection: RecipeField?
         var foundFrameworkLabel = false
 
         for line in lines {
@@ -43,9 +43,9 @@ enum RecipeMarkdownRecipeParser {
                 continue
             }
 
-            if let section = RecipeSection(markdownHeading: trimmed) {
+            // a plain line such as "Method" is text, and a heading written twice adds to its section
+            if isHeading(trimmed), let section = RecipeFieldLabel.section(named: cleanText(trimmed)) {
                 activeSection = section
-                sections[section, default: []] = []
                 continue
             }
 
@@ -87,6 +87,10 @@ enum RecipeMarkdownRecipeParser {
 
         let labels = [framework.title] + framework.legacyTitles
         return labels.contains { line == $0.uppercased() }
+    }
+
+    private static func isHeading(_ line: String) -> Bool {
+        line.hasPrefix("##") || line.hasPrefix("**") && line.trimmingCharacters(in: CharacterSet(charactersIn: ": ")).hasSuffix("**")
     }
 
     private static func h1Title(from line: String) -> String? {
@@ -140,32 +144,5 @@ enum RecipeMarkdownRecipeParser {
             || normalized == "no steps generated yet."
             || normalized == "no tips generated yet."
             || normalized == "no nutrition generated yet."
-    }
-}
-
-private enum RecipeSection: String {
-    case nutrition
-    case ingredients
-    case steps
-    case tips
-
-    init?(markdownHeading: String) {
-        let normalized = MarkdownToHTML.strippingInlineMarkers(markdownHeading)
-            .replacingOccurrences(of: "#", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-
-        switch normalized {
-        case "nutrition (per serving)", "nutrition", "macros", "macro":
-            self = .nutrition
-        case "ingredients":
-            self = .ingredients
-        case "steps", "instructions", "method":
-            self = .steps
-        case "tips":
-            self = .tips
-        default:
-            return nil
-        }
     }
 }

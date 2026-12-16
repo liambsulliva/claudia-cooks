@@ -93,11 +93,11 @@ enum RecipeMacroCalculator {
         var totalFat = 0.0
 
         for entry in entries {
-            let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let quantityText = entry.quantity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let name = IngredientSense.resolved(entry.name.trimmingCharacters(in: .whitespacesAndNewlines), amount: quantityText)
             guard !name.isEmpty else {
                 continue
             }
-            let quantityText = entry.quantity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if isNegligiblePantryItem(name: name, quantity: quantityText) {
                 continue
             }
@@ -160,38 +160,13 @@ enum RecipeMacroCalculator {
         return Quantity(kind: measured.isWeight ? .grams(measured.value) : .cups(measured.value / RecipeUnit.cup.base))
     }
 
-    //* matches an ingredient name directly or by longest built-in catalog item name
+    //* the record of the name itself, or of the catalogue item it is a kind or a cut of, so almond butter never reads as butter
     static func facts(for name: String, in library: IngredientFactsLibrary) -> IngredientFacts? {
         if let direct = library.facts(for: name) {
             return direct
         }
-        let words = Set(IngredientNameKey.words(IngredientSelectionLabel.baseOption(from: name)))
-        guard !words.isEmpty else {
-            return nil
-        }
-
-        var best: (facts: IngredientFacts, wordCount: Int, length: Int)?
-        for category in IngredientCategory.allCases {
-            for group in IngredientCatalog.defaultOptionGroups(for: category) {
-                for option in group.options {
-                    let optionWords = Set(IngredientNameKey.words(option))
-                    guard !optionWords.isEmpty, optionWords.isSubset(of: words) else {
-                        continue
-                    }
-                    guard let candidate = library.facts(for: option) else {
-                        continue
-                    }
-                    let isBetter = best.map {
-                        optionWords.count > $0.wordCount
-                            || (optionWords.count == $0.wordCount && option.count > $0.length)
-                    } ?? true
-                    if isBetter {
-                        best = (candidate, optionWords.count, option.count)
-                    }
-                }
-            }
-        }
-        return best?.facts
+        return IngredientCatalogIndex.current.itemNames(for: IngredientSelectionLabel.baseOption(from: name))
+            .lazy.compactMap { library.facts(for: $0) }.first
     }
 
     private static func resolvedEntries(for recipe: GeneratedRecipe) -> [GeneratedIngredient] {

@@ -57,10 +57,16 @@ enum RecipeUnitConverter {
     }
 
     static func convertTemperatures(in text: String, to system: CookingMeasurementSystem) -> String {
-        let found = temperatures(in: text)
         let wantsCelsius = system == .metric
-        // text that gives a temperature both ways already shows the one asked for
-        guard !found.isEmpty, found.allSatisfy({ $0.isCelsius != wantsCelsius }) else {
+        let all = temperatures(in: text)
+        let shown = all.filter { $0.isCelsius == wantsCelsius }.compactMap { $0.numbers.first.flatMap { Double(text[$0]) } }
+        // a temperature given both ways already shows the one asked for, and the others in the text still convert
+        let found = all.filter { temperature in
+            guard temperature.isCelsius != wantsCelsius, let degrees = temperature.numbers.first.flatMap({ Double(text[$0]) }) else { return false }
+            let value = Double(wantsCelsius ? celsius(fromFahrenheit: degrees) : fahrenheit(fromCelsius: degrees))
+            return !shown.contains { abs($0 - value) <= (wantsCelsius ? 8 : 15) }
+        }
+        guard !found.isEmpty else {
             return text
         }
 

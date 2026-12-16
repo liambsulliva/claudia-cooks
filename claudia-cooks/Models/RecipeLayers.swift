@@ -24,11 +24,11 @@ enum RecipeLayers {
     //* the text after the label, or nil when the line is some other section
     static func body(of line: String) -> String? {
         let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let colon = trimmed.firstIndex(of: ":"),
-              trimmed[..<colon].trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(label) == .orderedSame else {
+        guard let colon = trimmed.firstIndex(where: { $0 == ":" || $0 == "：" }),
+              ["layers", "layer"].contains(ModelText.squashed(String(trimmed[..<colon]))) else {
             return nil
         }
-        return trimmed[trimmed.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        return trimmed[trimmed.index(after: colon)...].trimmingCharacters(in: CharacterSet(charactersIn: "* "))
     }
 
     static func line(body: String) -> String {
@@ -67,6 +67,8 @@ enum RecipeLayers {
         var text = body
             .replacingOccurrences(of: "→", with: ">")
             .replacingOccurrences(of: "->", with: ">")
+            .replacingOccurrences(of: "＞", with: ">")
+            .replacingOccurrences(of: "›", with: ">")
         guard text.count <= maximumLength else { return nil }
 
         //! a model sometimes writes a second label first, as in Stack: Bun > Patty
@@ -155,21 +157,15 @@ enum RecipeLayers {
         }
         return entries.map { entry in
             let variant = entry.variant?.trimmingCharacters(in: .whitespaces) ?? ""
-            let name = entry.name.trimmingCharacters(in: .whitespaces)
-            return variant.isEmpty || name.localizedCaseInsensitiveContains(variant) ? name : "\(variant) \(name)"
+            let name = IngredientSense.resolved(entry.name.trimmingCharacters(in: .whitespaces), amount: entry.quantity ?? "")
+            let isNamed = Set(words(in: variant)).isSubset(of: words(in: name))
+            return variant.isEmpty || isNamed ? name : "\(variant) \(name)"
         }
     }
 
-    //* lowercase words without a plural s, so Buns and bun compare equal
+    //* lowercase words without accents or a plural s, so Buns and bun compare equal
     private static func words(in name: String) -> [String] {
-        name.lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-            .map { word in
-                if word.count > 4, word.hasSuffix("oes") { return String(word.dropLast(2)) }
-                if word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss") { return String(word.dropLast()) }
-                return word
-            }
+        IngredientNameKey.words(name)
     }
 
     //* the ingredient that shares the most of the part's words, where one side's words all appear in the other

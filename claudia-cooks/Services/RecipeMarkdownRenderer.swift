@@ -50,8 +50,7 @@ enum RecipeMarkdownRenderer {
         let existingText = (recipe.steps + recipe.tips + recipe.extras)
             .joined(separator: " ")
             .lowercased()
-        let hasStorageGuidance = ["storage:", "store ", "refrigerat", "fridge", "leftover", "chill overnight"]
-            .contains { existingText.contains($0) }
+        let hasStorageGuidance = storageGuidance.matches(existingText)
 
         let entries = GeneratedIngredient.sanitized(recipe.ingredientEntries)
         let names = entries.isEmpty
@@ -95,6 +94,11 @@ enum RecipeMarkdownRenderer {
 
         return notes
     }
+
+    // "store-bought" and "store brand" say nothing about keeping food
+    private static let storageGuidance = ModelPattern(
+        #"\bstorage:|\bstor(?:e|es|ed|ing)\b(?![- ]?(?:bought|brand|cupboard))|refrigerat|fridge|leftover|chill overnight"#
+    )
 
     private static func renderDocument(
         framework: RecipeFramework,
