@@ -232,7 +232,7 @@ for outside in ["http", "src=", "href=", "url(", "@import"] {
 let trickyBody = "<p>O'Brien \"quote\" \\ </script>\nline\u{2028}sep\u{2029}end</p>"
 let updateJS = RecipeMarkdownDocument.updateBodyJavaScript(bodyHTML: trickyBody, isInteractive: true, scroll: .firstChange)!
 precondition(updateJS.contains("window.claudiaUpdateBody("))
-precondition(updateJS.contains(", true, \"change\")"))
+precondition(updateJS.contains(", true, \"change\", false)"))
 precondition(!updateJS.contains("\u{2028}") && !updateJS.contains("\u{2029}"))
 precondition(updateJS.contains("\\u2028") && updateJS.contains("\\u2029"))
 precondition(!updateJS.contains("</script>"))

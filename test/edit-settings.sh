@@ -141,12 +141,14 @@ for (recipe, servings, expected) in [(uncounted, nil, 4), (uncounted, 6, 6), (un
     Check.equal(RecipeMacroCalculator.finalMacros(for: recipe, includeMacros: true, servings: servings).servings, expected, "nutrition on")
 }
 
-// a review of a new count shows only the numbers, and a count that stays isn't listed
+// a review of a new count shows only the numbers, and a count that stays is hidden
 var countOnly = RecipeEditPendingDiff(recipe: counted)
-Check.that(!RecipeMarkdownDiffRenderer.body(pendingDiff: countOnly, framework: .bakes, isReviewEnabled: true).contains("Nutrition"), "a review lists a count that stays")
+let keptBody = RecipeMarkdownDiffRenderer.body(pendingDiff: countOnly, framework: .bakes, isReviewEnabled: true)
+Check.that(keptBody.contains("<figure class=\"macro-chart\" hidden ") && !keptBody.contains("macro-note") && !keptBody.contains("<h2>Nutrition"), "a review lists a count that stays")
 countOnly.merge(patch("set servings: 4", of: counted).changes)
 let countBody = RecipeMarkdownDiffRenderer.body(pendingDiff: countOnly, framework: .bakes, isReviewEnabled: true)
-Check.that(countBody.contains("<h2>Servings</h2>") && countBody.contains("<del>8</del> <ins>4</ins>") && !countBody.contains("Nutrition"), countBody)
+Check.that(countBody.contains("Servings <del>8</del><ins>4</ins>") && !countBody.contains("macro-chart\" hidden"), countBody)
+Check.that(!countBody.contains("macro-row") && !countBody.contains("macro-energy") && !countBody.contains("<h2>Nutrition"), "a review of a count shows nutrition")
 Check.equal(RecipeResponseParser.recipe(from: written.replacingOccurrences(of: ", 500 kcal, 40 P, 30 C, 20 F", with: ""))?.macros, RecipeMacros(servings: 4), "a reply with only a count")
 Check.that(RecipeLineFormatParser.formatRecipe(counted4).hasSuffix("\nN: 4 servings"), RecipeLineFormatParser.formatRecipe(counted4))
 Check.that(RecipeLineFormatParser.formatRecipe(base).hasSuffix("\nN: 4 servings, 500 kcal, 40 P, 30 C, 20 F"), RecipeLineFormatParser.formatRecipe(base))
