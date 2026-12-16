@@ -161,9 +161,10 @@ must(!(await press("ArrowUp")), "the up arrow left the text from its last line")
 
 // a title backspaced away one letter at a time ends as the title it was, not as its last letter
 await caret("h1")
-for _ in 0..<"Chicken Bowl Deluxe".count {
+for letter in 0..<"Chicken Bowl Deluxe".count {
     await backspace()
-    try? await Task.sleep(for: .milliseconds(300))
+    // a long pause part way doesn't make the letters left the title to go back to
+    try? await Task.sleep(for: .milliseconds(letter == 15 ? 1200 : 300))
 }
 expect(await text("document.querySelector('h1').textContent"), "", "the emptied title")
 try? await Task.sleep(for: .milliseconds(400))
@@ -185,11 +186,10 @@ expect(await text("document.querySelector('h1').textContent + '|' + window.getSe
 must(!(await isTrue("window.claudiaRestoreTitle()")), "a title with text took an undo")
 for _ in 0..<4 { await backspace() }
 _ = await saved()
-// a title deleted after a pause ends as the text it had at the pause, not a name deleted before it
+// a title deleted as a selection ends as the text it had then, not a name deleted before it
 await type(" X")
 for _ in 0..<3 { await backspace() }
 must((await saved()).contains(">Chicken Bowl Delux</h1>"), posts.last!)
-try? await Task.sleep(for: .milliseconds(1100))
 await run("var title = document.querySelector('h1'); window.getSelection().selectAllChildren(title); document.execCommand('delete');")
 try? await Task.sleep(for: .milliseconds(400))
 must(posts.last!.contains(">Chicken Bowl Delux</h1>"), posts.last!)
@@ -351,6 +351,23 @@ await show(prepped)
 await caret("ol li:nth-child(2)", atEnd: false)
 await show(paper)
 expect(await text(caretLine), "Heat the oil.|", "the caret after an undo took the step above it")
+// and so does a caret that was in the new step
+await show(prepped)
+await caret("ol li:first-child")
+await show(paper)
+expect(await text(caretLine), "Heat the oil.|", "the caret after an undo took a new first step it was in")
+// a line emptied and brought back by undo gets the caret at the end of its text, not on the line under it
+await run("var step = document.querySelector('ol li'); document.querySelector('.recipe-body').focus(); window.getSelection().selectAllChildren(step); document.execCommand('delete');")
+try? await Task.sleep(for: .milliseconds(400))
+must(await isTrue("document.querySelectorAll('ol li').length === 2 && !document.querySelector('ol li').textContent"), "the step was not left empty")
+await show(paper)
+expect(await text(caretLine), "Heat the oil.|Heat the oil.", "the caret after an undo filled an emptied step")
+await run("var item = document.querySelector('ul li:last-child'); item.innerHTML = '<br>'; document.querySelector('.recipe-body').focus(); window.getSelection().collapse(item, 0);")
+await show(paper)
+expect(await text(caretLine), "1 lb chicken| chicken", "the caret after an undo filled an emptied ingredient")
+await run("var first = document.querySelector('.recipe-body p'); first.innerHTML = ''; document.querySelector('.recipe-body').focus(); window.getSelection().collapse(first, 0);")
+await show(paper)
+expect(await text(caretLine), "A quick dinner.|A quick dinner.", "the caret after an undo filled an emptied paragraph")
 // a title that comes back whole keeps the caret in the title
 await show(paper)
 await caret("h1")

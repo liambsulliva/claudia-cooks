@@ -468,10 +468,9 @@ enum RecipeMarkdownDocument {
 
             document.body.addEventListener('beforeinput', function(event) {
                 var isDelete = event.inputType.indexOf('delete') === 0;
-                // a run of deletions starts after typing, after a pause, or with a selection
-                var isRunStart = !lastInput.isDelete || event.timeStamp - lastInput.time > 1000 || !window.getSelection().isCollapsed;
-                if (isDelete && isRunStart) rememberTitle();
-                lastInput = { isDelete: isDelete, hitsChip: isDelete && deleteHitsChip(/Forward/.test(event.inputType)), time: event.timeStamp };
+                // a run of deletions starts after typing or with a selection
+                if (isDelete && (!lastInput.isDelete || !window.getSelection().isCollapsed)) rememberTitle();
+                lastInput = { isDelete: isDelete, hitsChip: isDelete && deleteHitsChip(/Forward/.test(event.inputType)) };
                 //! backspace at the start of the heading would delete the chart beside it, and the Nutrition section with it
                 var chart = document.querySelector('.macro-chart');
                 if (!chart || event.inputType.indexOf('delete') !== 0 || !window.getSelection().isCollapsed) return;
@@ -786,7 +785,7 @@ enum RecipeMarkdownDocument {
             var LINES = 'li, p, div, h1, h2, h3, h4, .framework-label';
             var chipRequest = 0;
             // whether the last edit was a deletion, and whether it took a letter from a chip
-            var lastInput = { isDelete: false, hitsChip: false, time: 0 };
+            var lastInput = { isDelete: false, hitsChip: false };
 
             function titleElement() { return root.querySelector(':scope > h1'); }
             function bodyHost() { return root.querySelector(':scope > .recipe-body'); }
@@ -1089,11 +1088,30 @@ enum RecipeMarkdownDocument {
                 var selection = window.getSelection();
                 var hasCaret = selection.rangeCount && root.contains(selection.focusNode);
                 var page = hasCaret ? readPage(selection.focusNode, selection.focusOffset) : readPage(null, 0);
-                return { text: page.text, offset: page.caret };
+                // a caret on a line with no text reads as the start of the next line, which it is not on
+                var block = hasCaret ? enclosing(selection.focusNode, LINES) : null;
+                var isOnEmptyLine = !!block && !block.textContent.trim();
+                return { text: page.text, offset: page.caret, kinds: lineKinds(page), isOnEmptyLine: isOnEmptyLine };
             };
 
+            // the tag of each line's block, which tells a list item from a heading after the page has gone
+            function lineKinds(page) {
+                var kinds = [];
+                var start = 0;
+                page.text.split('\n').forEach(function(line) {
+                    var block = line && page.nodes[start] ? enclosing(page.nodes[start], LINES) : null;
+                    kinds.push(block ? block.tagName : '');
+                    start += line.length + 1;
+                });
+                return kinds;
+            }
+
+            function lineAt(text, offset) { return text.slice(0, offset).split('\n').length - 1; }
+
             //* a whole line put in or taken out can read as ending part way into the next line, so the caret goes before that line's own break
-            function lineEnd(text, old, start, end, oldEnd, caret, nodes) {
+            function lineEnd(page, before, start, end, oldEnd) {
+                var text = page.text;
+                var old = before.text;
                 var added = text.slice(start, end);
                 var removed = old.slice(start, oldEnd);
                 var size = (added || removed).length;
@@ -1116,10 +1134,17 @@ enum RecipeMarkdownDocument {
                 var next = end - slide;
                 if (text[next - 1] !== '\n') return next;
                 // a caret that sat at the start of the next line stays there
-                if (caret === (added ? start : oldEnd) - slide) return next;
-                // the line above a line that went can be the title or the label, which the caret stays out of
-                var above = nodes[next - 2];
-                if (!added && above && !enclosing(above, '.recipe-body')) return next;
+                if (!before.isOnEmptyLine && before.offset === (added ? start : oldEnd) - slide) return next;
+                if (!added) {
+                    // a line taken from the top of a list or a run of paragraphs leaves the caret on the line after it
+                    var kinds = lineKinds(page);
+                    var gone = before.kinds[lineAt(old, start - slide)];
+                    var line = lineAt(text, next - 1);
+                    if (gone !== kinds[line] && gone === kinds[line + 1]) return next;
+                    // the line above a line that went can be the title or the label, which the caret stays out of
+                    var above = page.nodes[next - 2];
+                    if (above && !enclosing(above, '.recipe-body')) return next;
+                }
                 return next - 1;
             }
 
@@ -1138,7 +1163,7 @@ enum RecipeMarkdownDocument {
                     while (suffix < limit - prefix
                         && text[text.length - 1 - suffix] === before.text[before.text.length - 1 - suffix]) suffix++;
                     offset = text.length - suffix;
-                    offset = lineEnd(text, before.text, prefix, offset, before.text.length - suffix, before.offset, page.nodes);
+                    offset = lineEnd(page, before, prefix, offset, before.text.length - suffix);
                 }
                 var range = null;
                 if (offset !== null && text.length) {
