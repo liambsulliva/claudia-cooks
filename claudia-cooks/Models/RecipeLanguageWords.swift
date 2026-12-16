@@ -91,9 +91,10 @@ nonisolated enum RecipeLanguageWords {
             "onzas", "onza", "onces", "oncia", "unze", "unzen", "onças", "onça", "オンス", "온스", "盎司", "uncja", "uncje", "uncji", "unssi",
             "unssia", "uncia", "uncii", "ουγγιά", "ουγγιές", "унция", "унции", "унций", "унція", "унції", "унцій", "ออนซ์", "औंस"
         ],
+        .metricPound: ["pfund", "pfunde", "pond", "ponden", "pund", "livres", "livre"],
         .pound: [
-            "libras", "libra", "livres", "livre", "pfund", "libbre", "libbra", "ポンド", "파운드", "磅", "pond", "funt", "funty", "funtów",
-            "pund", "pauna", "paunaa", "libry", "liber", "λίβρα", "λίβρες", "фунт", "фунта", "фунтов", "фунти", "фунтів", "ปอนด์", "पाउंड"
+            "libras", "libra", "libbre", "libbra", "ポンド", "파운드", "磅", "funt", "funty", "funtów",
+            "pauna", "paunaa", "libry", "liber", "λίβρα", "λίβρες", "фунт", "фунта", "фунтов", "фунти", "фунтів", "ปอนด์", "पाउंड"
         ],
         .teaspoon: [
             "c. à thé", "小匙", "łyżeczka", "łyżeczki", "łyżeczek", "tsk", "tesked", "teskedar", "teskefuld", "teskefulde", "teskeer", "ts",

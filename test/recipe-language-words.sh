@@ -81,6 +81,21 @@ for (line, amount, name) in [
     let parsed = IngredientLineParser.parse(line)
     check(parsed.amount == amount && parsed.name == name, "\(line) reads \(parsed)")
 }
+// a Pfund, pond, pund or livre is 500 g, while a funt and an English pound are 453.592 g
+for (line, customary) in [
+    ("2 Pfund Kartoffeln", "2 1/4 lb Kartoffeln"), ("1 Pfund Mehl", "1 lb Mehl"), ("1/2 Pfund Butter", "9 oz Butter"), ("2 pond aardappelen", "2 1/4 lb aardappelen"),
+    ("2 pund kartofler", "2 1/4 lb kartofler"), ("2 livres de pommes", "2 1/4 lb de pommes")
+] {
+    check(RecipeUnitConverter.convertAmount(in: line, to: .usCustomary) == customary, "\(line) becomes \(RecipeUnitConverter.convertAmount(in: line, to: .usCustomary))")
+    check(RecipeUnitConverter.convertAmount(in: line, to: .metric) == line, "\(line) becomes \(RecipeUnitConverter.convertAmount(in: line, to: .metric))")
+    let doubled = RecipeServingsScaler.scaleLine(line, by: 2)
+    check(RecipeAmount.leading(doubled[...])?.unit?.unit == .metricPound && RecipeAmount.leading(doubled[...])?.value == RecipeAmount.leading(line[...])!.value * 2, "\(line) doubles to \(doubled)")
+}
+for line in ["2 funty ziemniaków", "2 pounds potatoes", "2 lb potatoes"] {
+    check(RecipeUnitConverter.convertAmount(in: line, to: .metric).hasPrefix("900 g "), "\(line) becomes \(RecipeUnitConverter.convertAmount(in: line, to: .metric))")
+    check(RecipeUnitConverter.convertAmount(in: line, to: .usCustomary) == line, "\(line) changes in US units")
+}
+
 check(RecipeAmount.measured("200ミリ") == nil, "200ミリ reads as a measure")
 
 // English labels and lines that look like a label elsewhere

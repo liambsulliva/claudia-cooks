@@ -121,6 +121,14 @@ struct RecipeLineReader {
     //* a line with any list mark, quote mark or heading mark taken off its front
     static func unmarked(_ raw: String) -> String { dressed(raw, inSteps: false, keepsStepWord: true).text }
 
+    //* the text of a line with the number it has in a list taken off its front, where "1.5 cups" keeps its amount
+    static func unnumbered(_ text: String, inSteps: Bool) -> String {
+        var rest = number.replacing(in: text, with: "")
+        if inSteps, rest == text { rest = spacedNumber.replacing(in: stepWord.replacing(in: text, with: ""), with: "") }
+        rest = rest.trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty || rest.hasPrefix("|") ? text : rest
+    }
+
     //* whether a heading names an optional section, such as storage or equipment
     static func namesExtra(_ heading: String) -> Bool { extraNames.matches(heading) }
 
