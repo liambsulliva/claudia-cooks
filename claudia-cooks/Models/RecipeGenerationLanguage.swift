@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import NaturalLanguage
 
 //! raw values are saved in the settings, so a renamed case loses the user's choice
 enum RecipeGenerationLanguage: String, CaseIterable, Codable, Identifiable, Sendable {
@@ -65,6 +66,7 @@ enum RecipeGenerationLanguage: String, CaseIterable, Codable, Identifiable, Send
 
     var nativeName: String { details.nativeName }
     var promptLanguageName: String { details.englishName }
+    var recognizerLanguage: NLLanguage { NLLanguage(rawValue: details.code) }
 
     // MARK: - Settings
 
@@ -137,7 +139,14 @@ enum RecipeGenerationLanguage: String, CaseIterable, Codable, Identifiable, Send
             "(?<!\\p{L})\(asked)(?=\\s*(?:$|[.,;:!?)]|please|bitte|por favor|s'il|per favore|and\\s|und\\s))",
             "(?<!\\p{L})(?:writ|schreib|escrib|escrev|écri|scriv|skriv|schrijf)\\p{L}*\\s[^.\\n]{0,24}?\(asked)",
             "(\(names))(?:で(?!す)|으로|로)",
-            "用\\s?(\(names))"
+            "用\\s?(\(names))",
+            // "translate it to Spanish", where an ending can follow the name as in "ins Spanische"
+            "(?<!\\p{L})(?:translat|übersetz|tradu[czi]|vertaal|przetłumacz|översätt|oversæt|oversett|käännä|přelož|tradu|перевед|переклад|terjemah|dịch)\\p{L}*\\s[^.\\n]{0,48}?"
+                + "(?<!\\p{L})(?:to|into|in|al|a|en|em|para|au|ins|na|do|till|til|naar het|naar|în|на|ke|ke bahasa|ke dalam|sang)\\s+(?:l['’]|o\\s)?(\(names))\\p{L}{0,3}(?!\\p{L})",
+            "(?<!\\p{L})(?:ins|in das|al|naar het|naar)\\s+(\(names))\\p{L}{0,3}\\s+(?:übersetz|vertal|tradu)",
+            "(?<!\\p{L})(?:change|switch|convert|turn)\\s(?:it|this|everything|the\\s(?:whole\\s)?(?:recipe|language)|the\\stext)\\s(?:in)?to\\s(\(names))(?=\\s*(?:$|[.,;:!?)]))",
+            "(\(names))(?:に|へ)\\s?(?:翻訳|訳)",
+            "(?:翻译|翻譯|译|譯|改)(?:成|为|為)\\s?(\(names))"
         ].map { ModelPattern($0) }
     }()
 

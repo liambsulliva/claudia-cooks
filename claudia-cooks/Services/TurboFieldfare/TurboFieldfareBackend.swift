@@ -323,7 +323,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         }
 
         let baseURL = try await serverController.ensureRunning()
-        let language = RecipeGenerationLanguagePreferenceStore.preferredLanguage
+        let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
         let sanitizedEdit = Self.sanitizeUntrustedInput(editPrompt)

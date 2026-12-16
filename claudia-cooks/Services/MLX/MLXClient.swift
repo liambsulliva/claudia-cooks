@@ -257,7 +257,9 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
 
         let session = ChatSession(
             container,
-            instructions: recipeEditSystemPrompt,
+            instructions: recipeEditSystemPrompt(
+                language: RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
+            ),
             generateParameters: GenerateParameters(
                 maxTokens: 700,
                 temperature: 0.1,
@@ -423,10 +425,6 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         return "\n\(preferredMeasurementSystem.systemPromptInstruction)"
     }
 
-    private var preferredGenerationLanguage: RecipeGenerationLanguage {
-        RecipeGenerationLanguagePreferenceStore.preferredLanguage
-    }
-
     private func ingredientTranslationSuffix(_ language: RecipeGenerationLanguage) -> String {
         language.ingredientTranslationNote.map { "\n\($0)" } ?? ""
     }
@@ -507,9 +505,9 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         """
     }
 
-    private var recipeEditSystemPrompt: String {
+    private func recipeEditSystemPrompt(language: RecipeGenerationLanguage) -> String {
         """
-        \(preferredGenerationLanguage.promptOpening)
+        \(language.promptOpening)
         You edit generated recipes by calling recipe patch tools.
         Use tool calls only. Do not reply with a full rewritten recipe, markdown, commentary, or thinking tags.
 
@@ -525,8 +523,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         For additions and replacements, include the new text in "to".
         Optional sections have no index or "from". Name each one by its "heading".
         To change only the serving count or the unit system, call scale_servings or set_units alone. The app recalculates every amount.
-        Return only the smallest set of tool calls needed to satisfy the user's edit request.\(ingredientTranslationSuffix(preferredGenerationLanguage))\(measurementSystemPromptSuffix)
-        \(preferredGenerationLanguage.jsonReminder)
+        Return only the smallest set of tool calls needed to satisfy the user's edit request.\(ingredientTranslationSuffix(language))\(measurementSystemPromptSuffix)
+        \(language.jsonReminder)
         """
     }
 
