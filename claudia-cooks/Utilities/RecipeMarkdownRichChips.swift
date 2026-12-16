@@ -70,6 +70,20 @@ enum RecipeMarkdownRichChips {
         return String(decoding: output, as: UTF8.self)
     }
 
+    //* the chips in one run of plain text, in UTF-16 offsets, for text typed on the paper
+    static func chips(in text: String) -> [(kind: String, start: Int, end: Int)] {
+        matches(in: text).map { ($0.kind.rawValue, $0.range.location, $0.range.location + $0.range.length) }
+    }
+
+    private static func matches(in text: String) -> [(kind: Kind, range: NSRange)] {
+        guard let pattern else { return [] }
+        return pattern.matches(in: text, range: NSRange(location: 0, length: text.utf16.count)).map { match in
+            let kind: Kind = match.range(withName: "temp").location != NSNotFound ? .temp
+                : match.range(withName: "time").location != NSNotFound ? .time : .measure
+            return (kind, match.range)
+        }
+    }
+
     // MARK: - Markup
 
     private static let inlineTags: Set<String> = [
@@ -222,16 +236,13 @@ enum RecipeMarkdownRichChips {
         }
 
         func chips() -> [(kind: Kind, start: Int, end: Int)] {
-            guard let pattern = RecipeMarkdownRichChips.pattern, !units.isEmpty else { return [] }
-            let text = String(decoding: units, as: UTF16.self)
-            return pattern.matches(in: text, range: NSRange(location: 0, length: units.count)).compactMap { match in
+            guard !units.isEmpty else { return [] }
+            return RecipeMarkdownRichChips.matches(in: String(decoding: units, as: UTF16.self)).compactMap { match in
                 let first = match.range.location
                 let last = first + match.range.length - 1
                 // a gap in the source is a tag, which a span can't cross
                 guard (first..<last).allSatisfy({ ends[$0] == starts[$0 + 1] }) else { return nil }
-                let kind: Kind = match.range(withName: "temp").location != NSNotFound ? .temp
-                    : match.range(withName: "time").location != NSNotFound ? .time : .measure
-                return (kind, starts[first], ends[last])
+                return (match.kind, starts[first], ends[last])
             }
         }
     }
@@ -328,17 +339,17 @@ enum RecipeMarkdownRichChips {
             position: relative;
             display: inline-block;
             max-width: 100%;
-            padding: 0 .42em 0 .34em;
-            border: 1px solid color-mix(in srgb, var(--chip-color) 24%, transparent);
-            border-radius: .5em;
-            background: color-mix(in srgb, var(--chip-color) 8%, transparent);
+            padding: 0 .3em;
+            border-radius: .45em;
             color: var(--chip-color);
+            cursor: pointer;
             font-size: .92em;
             font-weight: 500;
             font-variant-numeric: tabular-nums;
             line-height: 1.28;
             vertical-align: baseline;
         }
+        .rich-chip:hover { background: color-mix(in srgb, var(--chip-color) 10%, transparent); }
         .rich-chip::before {
             content: "";
             display: inline-block;
@@ -361,7 +372,7 @@ enum RecipeMarkdownRichChips {
         .rich-chip.is-updating::after {
             content: "";
             position: absolute;
-            inset: .2em .42em .2em 1.48em; /* 1.48em clears the icon */
+            inset: .2em .3em .2em 1.44em; /* 1.44em clears the icon */
             border-radius: .3em;
             background: linear-gradient(
                 100deg,
@@ -387,6 +398,30 @@ enum RecipeMarkdownRichChips {
         \(rule(.time, color: "#2a5598", glyph: #"<circle cx="8" cy="8" r="6.2"/><path d="M8 4.4V8l2.5 1.6"/>"#))
         \(rule(.temp, color: "#9c3f12", glyph: #"<path d="M6 9.1V3.4a2 2 0 0 1 4 0v5.7a3.4 3.4 0 1 1-4 0Z"/><path d="M8 6.4v5.4"/>"#))
         \(rule(.measure, color: "#5d4a86", glyph: #"<rect x="1.4" y="4.6" width="13.2" height="6.8" rx="1.4"/><path d="M4.7 4.6v2.8M8 4.6v3.8M11.3 4.6v2.8"/>"#))
+        """
+
+    //* a click on a chip opens its modal, and leaves the caret where it was
+    static let script = """
+        (function() {
+            function chip(event) {
+                return event.target.closest ? event.target.closest('.rich-chip') : null;
+            }
+            document.addEventListener('mousedown', function(event) {
+                if (event.button === 0 && chip(event)) event.preventDefault();
+            });
+            document.addEventListener('click', function(event) {
+                var element = chip(event);
+                var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.inspectChip;
+                if (!element || !handler) return;
+                event.preventDefault();
+                var line = element.closest('li, p') || element;
+                handler.postMessage({
+                    kind: element.dataset.chipKind,
+                    text: element.textContent.trim(),
+                    line: line.textContent.replace(/\\s+/g, ' ').trim()
+                });
+            });
+        })();
         """
 
     private static func rule(_ kind: Kind, color: String, glyph: String) -> String {

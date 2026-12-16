@@ -286,7 +286,65 @@ model.acceptAllPendingRecipeEditChanges()
 expect(saved.last!.steps, ["Heat the oil.", "Cook the tofu.", "Serve over the rice."], "steps after the review")
 expect(saved.last!.macros, base.macros, "nutrition after Accept All")
 
-print("Typed ingredients, Accept All after denials, and typing around a review pass")
+
+// MARK: - Undo for typing
+
+// each typed change is one step back and one step forward, and the saved recipe follows
+func settle() async { try? await Task.sleep(for: .milliseconds(60)) }
+open()
+await settle()
+let undo = model.recipeEditUndoManagerForPreview
+precondition(!undo.canUndo && !undo.canRedo)
+let once = paper.replacingOccurrences(of: "Heat the oil.", with: "Heat the oil well.")
+let twiceTyped = once.replacingOccurrences(of: "2 cups rice", with: "3 cups rice")
+model.typeRecipeMarkdown(once)
+await settle()
+model.typeRecipeMarkdown(twiceTyped)
+await settle()
+// the same text again, as a page reports after a format button changes nothing, adds no step
+model.typeRecipeMarkdown(twiceTyped)
+await settle()
+expect(model.currentRecipe!.ingredients[1], "3 cups rice", "the typed amount")
+let revision = model.recipeEditReviewUndoRevision
+undo.undo()
+precondition(model.recipeMarkdown == once && model.recipeEditReviewUndoRevision == revision + 1)
+expect(saved.last!.steps[0], "Heat the oil well.", "the saved step after one undo")
+expect(model.currentRecipe!.ingredientEntries, base.ingredientEntries, "the entries after one undo")
+undo.undo()
+precondition(model.recipeMarkdown == paper && !undo.canUndo && undo.canRedo)
+undo.redo()
+undo.redo()
+precondition(model.recipeMarkdown == twiceTyped && !undo.canRedo)
+// typing after an undo drops the steps forward
+undo.undo()
+model.typeRecipeMarkdown(once.replacingOccurrences(of: "Cook the chicken.", with: "Sear the chicken."))
+await settle()
+precondition(!undo.canRedo && undo.canUndo)
+undo.undo()
+precondition(model.recipeMarkdown == once)
+
+// a typed change and a unit switch undo in the order they were made
+open()
+await settle()
+model.typeRecipeMarkdown(once)
+await settle()
+model.switchRecipeUnits(to: .metric)
+await settle()
+let converted = model.recipeMarkdown
+precondition(converted != once && converted.contains("Heat the oil well."))
+undo.undo()
+precondition(model.recipeMarkdown == once)
+undo.undo()
+precondition(model.recipeMarkdown == paper && !undo.canUndo)
+undo.redo()
+undo.redo()
+precondition(model.recipeMarkdown == converted)
+
+// text from disk is not typing, so it still drops the steps
+model.updateRecipeMarkdown(paper)
+precondition(!undo.canUndo && !undo.canRedo)
+
+print("Typed ingredients, Accept All after denials, typing around a review and undo for typing pass")
 SWIFT
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift) Utilities/MarkdownToHTML.swift \

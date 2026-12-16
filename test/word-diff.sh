@@ -96,7 +96,7 @@ for change in review.changes { precondition(body.contains("data-change-id=\"\(ch
 // the buttons are disabled while the queue runs, and the page is never editable in review
 let locked = RecipeMarkdownDiffRenderer.html(pendingDiff: review, framework: .bowls, isReviewEnabled: false)
 precondition(count(" disabled>", in: locked) == 8 && !body.contains(" disabled>"))
-precondition(locked.contains("contenteditable=\"false\"") && !locked.contains("contenteditable=\"true\""))
+precondition(!locked.contains("contenteditable=\"true\"") && !locked.contains("claudiaArrange = "))
 precondition(locked.contains("data-scroll=\"change\"") && !locked.contains("markdownChange"))
 print("Word marks, line tints, numbering, macros and review buttons pass")
 SWIFT

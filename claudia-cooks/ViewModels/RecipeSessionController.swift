@@ -264,7 +264,7 @@ final class RecipeSessionController {
             return
         }
 
-        builder?.updateRecipeMarkdown(markdown)
+        builder?.typeRecipeMarkdown(markdown)
         libraryStore.scheduleMarkdownSave(
             markdown,
             for: recipeID,

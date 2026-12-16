@@ -40,6 +40,7 @@ struct StackedPaperPreview: View {
     var formattingBarLeadingClearance: CGFloat = 0
 
     @Environment(IngredientInspector.self) private var ingredientInspector: IngredientInspector?
+    @Environment(ChipInspector.self) private var chipInspector: ChipInspector?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(RecipeAnimationsPreferenceStore.userDefaultsKey) private var showsRecipeAnimations = true
     @State private var hasRaisedStack = false
@@ -197,6 +198,7 @@ struct StackedPaperPreview: View {
                     recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
                     scene: scene(isActive: isActive),
                     onInspectIngredient: ingredientInspector?.inspect,
+                    onInspectChip: chipInspector?.inspect,
                     formatter: isActive ? formatter : nil
                 )
             } else if isActive, let pendingDiff, pendingDiff.hasChanges {
@@ -229,16 +231,6 @@ struct StackedPaperPreview: View {
                     lineWidth: 0.5
                 )
                 .allowsHitTesting(false)
-        }
-        .overlay(alignment: .topTrailing) {
-            if isActive {
-                Circle()
-                    .fill(sheet.framework.accentColor)
-                    .frame(width: 8, height: 8)
-                    .padding(18)
-                    .transition(.scale.combined(with: .opacity))
-                    .allowsHitTesting(false)
-            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))

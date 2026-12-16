@@ -1,0 +1,239 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../claudia-cooks"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+cat > "$out/main.swift" <<'SWIFT'
+import AppKit
+import SwiftUI
+import WebKit
+
+func expect<Value: Equatable>(_ value: Value, _ expected: Value, _ what: String) {
+    precondition(value == expected, "\(what) gave \(value), not \(expected)")
+}
+
+// a check whose condition waits on the page, which precondition can't take
+func must(_ condition: Bool, _ what: String = "a check on the page failed", line: Int = #line) {
+    precondition(condition, "line \(line): \(what)")
+}
+
+let title = "<h1 class=\"recipe-title\" style=\"color: \(RecipeFramework.bowls.htmlAccentHex)\">Chicken Bowl</h1>"
+let paper = """
+<p class="framework-label">BOWLS</p>
+
+\(title)
+
+A quick dinner.
+
+## Ingredients
+
+- 2 cups rice
+- 1 lb chicken
+
+## Steps
+
+1. Heat the oil.
+2. Cook the chicken.
+"""
+
+// a page that never answers fails the test
+DispatchQueue.global().asyncAfter(deadline: .now() + 90) { fatalError("the page took too long") }
+_ = NSApplication.shared
+var posts: [String] = []
+var chips: [InspectedChip] = []
+let coordinator = MarkdownRecipePreview.Coordinator(
+    onMarkdownChange: { posts.append($0) }, onAcceptPendingChange: nil, onDenyPendingChange: nil, onInspectIngredient: nil
+)
+coordinator.onInspectChip = { chips.append($0) }
+let view = RecipePreviewWebView(messageHandler: coordinator)
+coordinator.webView = view
+view.frame = CGRect(x: 0, y: 0, width: 400, height: 300)
+view.navigationDelegate = coordinator
+let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+window.contentView = NSView(frame: view.frame)
+window.contentView!.addSubview(view)
+
+func until(_ what: String, _ condition: () async -> Bool) async {
+    for _ in 0..<300 {
+        if await condition() { return }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    preconditionFailure("\(what), with \(posts.last ?? "no post")")
+}
+@discardableResult
+func run(_ script: String) async -> Any? {
+    do { return try await view.evaluateJavaScript("(function() { \(script)\n return true; })()") } catch { fatalError("\(script) threw \(error)") }
+}
+func text(_ script: String) async -> String { await run("return String(\(script));") as? String ?? "" }
+func isTrue(_ script: String) async -> Bool { await run("return !!(\(script));") as? Bool == true }
+func show(_ markdown: String, isInteractive: Bool = true) async {
+    let html = RecipeMarkdownDocument.bodyHTML(markdown: markdown, framework: .bowls)
+    let script = RecipeMarkdownDocument.updateBodyJavaScript(bodyHTML: html, isInteractive: isInteractive, scroll: .top)!
+    let applied = try? await view.evaluateJavaScript(script) as? Bool
+    precondition(applied == true, "the page did not take the new body")
+}
+//* puts the caret at the end of the element, or at its start
+func caret(_ selector: String, atEnd: Bool = true) async {
+    await run("""
+        var element = document.querySelector('\(selector)');
+        element.closest('[contenteditable]').focus();
+        var range = document.createRange();
+        range.selectNodeContents(element);
+        range.collapse(\(atEnd ? "false" : "true"));
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+        """)
+}
+func type(_ text: String) async { await run("document.execCommand('insertText', false, '\(text)');") }
+func backspace() async { await run("document.execCommand('delete');") }
+func saved() async -> String {
+    let count = posts.count
+    await until("a change saves") { posts.count > count }
+    return posts.last!
+}
+func chipTexts() async -> String {
+    await text("Array.from(document.querySelectorAll('.rich-chip')).map(chip => chip.dataset.chipKind + '[' + chip.textContent + ']').join(' ')")
+}
+let pageText = "document.getElementById('claudia-content').innerText"
+
+view.loadHTMLString(RecipeMarkdownDocument.html(markdown: paper, framework: .bowls), baseURL: nil)
+await until("the page loads") { coordinator.isDocumentLoaded }
+await run("document.body.spellcheck = false;")
+
+// MARK: - The label, the title and the text
+
+// the label can't be typed in, the title is plain text, and the rest is one editable block
+expect(await text("Array.from(document.getElementById('claudia-content').children).map(child => child.className).join(' ')"),
+       "framework-label recipe-title recipe-body", "the page's blocks")
+must(await isTrue("!document.body.isContentEditable && !document.querySelector('.framework-label').isContentEditable"))
+expect(await text("document.querySelector('h1').contentEditable + ' ' + document.querySelector('.recipe-body').contentEditable"),
+       "plaintext-only true", "the editable blocks")
+expect(await text("getComputedStyle(document.querySelector('.framework-label')).webkitUserSelect"), "none", "selecting the label")
+await run("document.body.dispatchEvent(new Event('input'));")
+expect(await saved(), paper, "the page as saved")
+
+// a backspace at the top of the text leaves the title and the text alone
+await caret(".recipe-body p", atEnd: false)
+let before = await text(pageText)
+await backspace()
+expect(await text(pageText), before, "the page after a backspace at the top")
+
+// the title takes letters and no formats, and Return leaves it for the text
+await caret("h1")
+await run("document.execCommand('bold'); document.execCommand('insertUnorderedList');")
+await type(" Deluxe")
+expect(await saved(), paper.replacingOccurrences(of: "Chicken Bowl<", with: "Chicken Bowl Deluxe<"), "a typed title")
+must(await isTrue("!document.querySelector('h1').firstElementChild"), "the title took markup")
+func press(_ key: String) async -> Bool {
+    await isTrue("!document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: '\(key)', bubbles: true, cancelable: true }))")
+}
+must(await press("Enter"), "Return in the title was left to the page")
+must(await isTrue("document.activeElement.matches('.recipe-body') && document.querySelector('.recipe-body').contains(window.getSelection().focusNode)"))
+expect(await text("document.querySelector('h1').textContent"), "Chicken Bowl Deluxe", "the title after Return")
+must(await press("ArrowUp"), "the up arrow on the first line stayed in the text")
+must(await isTrue("document.activeElement.matches('h1')"))
+must(await press("ArrowDown"), "the down arrow stayed in the title")
+must(await isTrue("document.activeElement.matches('.recipe-body')"))
+await caret("ol li:last-child")
+must(!(await press("ArrowUp")), "the up arrow left the text from its last line")
+
+// an emptied title saves its last text, and gets it back when the caret leaves
+await run("var title = document.querySelector('h1'); title.focus(); window.getSelection().selectAllChildren(title); document.execCommand('delete');")
+expect(await text("document.querySelector('h1').textContent"), "", "the emptied title")
+must((await saved()).contains(">Chicken Bowl Deluxe</h1>"), posts.last!)
+await caret(".recipe-body p")
+expect(await text("document.querySelector('h1').textContent"), "Chicken Bowl Deluxe", "the title after the caret left")
+
+// selecting everything in the text and deleting it leaves the label and the title
+await run("document.querySelector('.recipe-body').focus(); document.execCommand('selectAll'); document.execCommand('delete');")
+let emptied = await saved()
+precondition(emptied.contains("BOWLS") && emptied.contains("Chicken Bowl Deluxe") && !emptied.contains("Heat"), emptied)
+
+// MARK: - Chips from typing
+
+await show(paper)
+expect(await chipTexts(), "measure[2 cups] measure[1 lb]", "chips on a drawn page")
+let chipStyle = "getComputedStyle(document.querySelector('.rich-chip'))"
+expect(await text("\(chipStyle).borderTopWidth + ' ' + \(chipStyle).backgroundColor + ' ' + \(chipStyle).cursor"),
+       "0px rgba(0, 0, 0, 0) pointer", "a chip at rest")
+
+// typed text becomes a chip as soon as it reads as one, and the caret stays at the end of the line
+await caret("ol li:last-child")
+await type(" Rest 10 minutes")
+await until("the typed time is a chip") { await chipTexts() == "measure[2 cups] measure[1 lb] time[10 minutes]" }
+await type("!")
+await until("the chip ends before the mark") { await text("document.querySelector('ol li:last-child').innerHTML").hasSuffix("</span>!") }
+must((await saved()).hasSuffix("2. Cook the chicken. Rest 10 minutes!"), posts.last!)
+
+// a backspace after the chip leaves it, and one on the chip takes one letter and the chip's look
+await backspace()
+try? await Task.sleep(for: .milliseconds(150))
+expect(await chipTexts(), "measure[2 cups] measure[1 lb] time[10 minutes]", "chips after a backspace beside one")
+await backspace()
+await until("the shortened time is plain text") { await chipTexts() == "measure[2 cups] measure[1 lb]" }
+expect(await text("document.querySelector('ol li:last-child').textContent"), "Cook the chicken. Rest 10 minute", "the line after one backspace")
+// more backspaces never draw it again, and typing does
+for _ in 0..<3 { await backspace() }
+try? await Task.sleep(for: .milliseconds(150))
+expect(await text("document.querySelector('ol li:last-child').innerHTML"), "Cook the chicken. Rest 10 min", "the line after four backspaces")
+await type("s")
+await until("typing draws the chip again") { await chipTexts() == "measure[2 cups] measure[1 lb] time[10 mins]" }
+// a letter typed into a chip that ends it as an amount takes the chip away
+await caret("ul li:first-child .rich-chip")
+await type("board")
+await until("a cupboard is no amount") { await chipTexts() == "measure[1 lb] time[10 mins]" }
+must((await saved()).contains("- 2 cupsboard rice"), posts.last!)
+
+// a click on a chip opens it and leaves the caret alone
+await run("document.querySelector('ol .rich-chip').click();")
+await until("the click reaches the app") { chips.count == 1 }
+expect(chips[0], InspectedChip(kind: .time, text: "10 mins", line: "Cook the chicken. Rest 10 mins"), "the clicked chip")
+
+// MARK: - The caret across a swap
+
+// text that changes under the caret, as it does on undo, leaves the caret at the end of the change
+await show(paper)
+await caret("ol li:first-child")
+await show(paper.replacingOccurrences(of: "Heat the oil.", with: "Heat the oil well, then wait."))
+must(await isTrue("document.activeElement.matches('.recipe-body')"), "the text lost the keyboard")
+expect(await text("(function() { var s = window.getSelection(); return s.focusNode.data.slice(0, s.focusOffset); })()"),
+       "Heat the oil well, then wait", "the text before the caret")
+// the same text keeps the caret where it was
+await show(paper.replacingOccurrences(of: "Heat the oil.", with: "Heat the oil well, then wait."))
+expect(await text("(function() { var s = window.getSelection(); return s.focusNode.data.slice(0, s.focusOffset); })()"),
+       "Heat the oil well, then wait", "the caret after the same page again")
+
+// MARK: - Undo
+
+// typing never reaches the recipe's undo steps on its own, and a step taken first takes in text not yet posted
+let manager = UndoManager()
+var steps = 0
+var flushed: [String] = []
+view.recipeEditUndoManager = manager
+view.onTypedMarkdown = { flushed.append($0) }
+await show(paper)
+await caret("ol li:first-child")
+await type(" Now.")
+_ = await saved()
+precondition(!manager.canUndo && view.undoManager?.canUndo == false, "the page's own typing became an undo step")
+manager.registerUndo(withTarget: coordinator) { _ in steps += 1 }
+precondition(view.undoManager?.canUndo == true && view.undoManager !== manager)
+await type(" Go.")
+let count = posts.count
+// the Edit menu's Undo comes in through the manager the web view offers
+view.undoManager?.undo()
+await until("the step back runs") { steps == 1 }
+precondition(flushed.count == 1 && flushed[0].contains("1. Heat the oil. Now. Go."), "\(flushed)")
+try? await Task.sleep(for: .milliseconds(400))
+expect(posts.count, count, "posts after the text was handed over")
+expect(await text("window.claudiaFlushPendingEdit()"), "null", "a second hand-over")
+
+print("The label, the title, typed chips, the caret across a swap and undo steps pass")
+SWIFT
+sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift)
+swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
+    $sources Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeWordDiff.swift \
+    Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
+    Views/FrameworkBuildScreenLayout.swift Views/MarkdownRecipePreview.swift \
+    "$out/main.swift" -o "$out/test"
+"$out/test"

@@ -138,6 +138,9 @@ enum RecipeMarkdownDocument {
         <style>
         \(stylesheet(framework: framework, includesDiffStyles: true))
         #claudia-content { display: block; margin: 0; padding: 0; }
+        .recipe-body, h1.recipe-title { outline: none; }
+        h1.recipe-title { min-height: 1.2em; }
+        h1.recipe-title:empty::before { content: attr(data-title); opacity: .35; }
         figure[data-recipe] { margin: 1em 0; overflow-x: auto; }
         figure table { width: 100%; border-collapse: collapse; }
         figure :is(th, td) { text-align: start; padding: .45em .7em; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); }
@@ -151,7 +154,6 @@ enum RecipeMarkdownDocument {
         <body
             data-interactive="\(isInteractive ? "true" : "false")"
             data-scroll="\(scroll.attribute)"
-            contenteditable="\(isInteractive ? "true" : "false")"
             spellcheck="true"
         >
         <main id="claudia-content">\(body)</main>
@@ -164,6 +166,7 @@ enum RecipeMarkdownDocument {
         };
         window.claudiaInitScene();
         \(RecipeMarkdownIngredientIcons.script)
+        \(RecipeMarkdownRichChips.script)
         \(motionScript)
         \(updateBodyScript)
         </script>
@@ -187,12 +190,16 @@ enum RecipeMarkdownDocument {
             //* lists the paragraphs and list items with their place under a heading and the parts they hold
             function readLines(root) {
                 var section = '';
-                var blocks = 0;
+                var count = 0;
                 var lines = [];
+                var blocks = [];
                 Array.from(root.children).forEach(function(block) {
+                    blocks = blocks.concat(block.matches('.recipe-body') ? Array.from(block.children) : [block]);
+                });
+                blocks.forEach(function(block) {
                     if (block.matches('h1, h2')) {
                         section = block.textContent;
-                        blocks = 0;
+                        count = 0;
                         return;
                     }
                     if (block.matches('figure, .scene, .macro-anchor')) return;
@@ -205,9 +212,9 @@ enum RecipeMarkdownDocument {
                             counts[kind] = (counts[kind] || 0) + 1;
                             parts[kind + counts[kind]] = element;
                         });
-                        lines.push({ section: section, place: blocks + '.' + index, text: item.textContent, parts: parts });
+                        lines.push({ section: section, place: count + '.' + index, text: item.textContent, parts: parts });
                     });
-                    blocks += 1;
+                    count += 1;
                 });
                 return lines;
             }
@@ -335,18 +342,23 @@ enum RecipeMarkdownDocument {
                 if (window.claudiaCancelPendingEdit) {
                     window.claudiaCancelPendingEdit();
                 }
+                var caret = window.claudiaReadCaret ? window.claudiaReadCaret() : null;
                 window.claudiaMotion.remember(root);
                 root.innerHTML = html;
-                window.claudiaMotion.play(root);
-                var interactive = isInteractive ? 'true' : 'false';
-                document.body.dataset.interactive = interactive;
-                document.body.setAttribute('contenteditable', interactive);
+                document.body.dataset.interactive = isInteractive ? 'true' : 'false';
                 document.body.dataset.scroll = scrollTarget || '';
+                if (window.claudiaArrange) {
+                    window.claudiaArrange();
+                }
+                window.claudiaMotion.play(root);
                 if (window.claudiaInitScene) {
                     window.claudiaInitScene();
                 }
                 if (window.claudiaApplyScroll) {
                     window.claudiaApplyScroll();
+                }
+                if (window.claudiaRestoreCaret) {
+                    window.claudiaRestoreCaret(caret);
                 }
                 if (window.claudiaReportFormat) {
                     window.claudiaReportFormat();
@@ -408,10 +420,20 @@ enum RecipeMarkdownDocument {
     private static func editScript(framework: RecipeFramework) -> String {
         """
         (function() {
-            var pendingPost;
+            var pendingPost = null;
 
             window.claudiaCancelPendingEdit = function() {
                 window.clearTimeout(pendingPost);
+                pendingPost = null;
+            };
+
+            //* hands over text typed since the last post, for an undo that comes before it was sent
+            window.claudiaFlushPendingEdit = function() {
+                if (pendingPost === null) {
+                    return null;
+                }
+                window.claudiaCancelPendingEdit();
+                return canPost() ? serializeMarkdown() : null;
             };
 
             \(serializeScript(framework: framework))
@@ -428,6 +450,7 @@ enum RecipeMarkdownDocument {
                 }
                 window.clearTimeout(pendingPost);
                 pendingPost = window.setTimeout(function() {
+                    pendingPost = null;
                     if (!canPost()) {
                         return;
                     }
@@ -435,10 +458,17 @@ enum RecipeMarkdownDocument {
                 }, 250);
             }
 
-            document.body.addEventListener('input', postMarkdownChange);
+            document.body.addEventListener('input', function(event) {
+                keepTitle();
+                postMarkdownChange();
+                if (!event.isComposing) refreshChips();
+            });
+            document.body.addEventListener('compositionend', function() { refreshChips(); });
 
-            //! backspace at the start of the heading would delete the chart beside it, and the Nutrition section with it
             document.body.addEventListener('beforeinput', function(event) {
+                var isDelete = event.inputType.indexOf('delete') === 0;
+                lastInput = { isDelete: isDelete, hitsChip: isDelete && deleteHitsChip(/Forward/.test(event.inputType)) };
+                //! backspace at the start of the heading would delete the chart beside it, and the Nutrition section with it
                 var chart = document.querySelector('.macro-chart');
                 if (!chart || event.inputType.indexOf('delete') !== 0 || !window.getSelection().isCollapsed) return;
                 var isHit = event.getTargetRanges().some(function(target) {
@@ -450,6 +480,7 @@ enum RecipeMarkdownDocument {
                 if (isHit) event.preventDefault();
             });
             \(formatScript)
+            \(paperScript)
         })();
         """
     }
@@ -589,16 +620,24 @@ enum RecipeMarkdownDocument {
                         if (node.matches('.macro-anchor')) blocks.push(node);
                         return;
                     }
+                    if (node.classList.contains('recipe-body')) {
+                        blocks = blocks.concat(serializeBlocks(node.childNodes));
+                        return;
+                    }
                     var lines = readLines([node]);
+                    if (tag === 'h1') {
+                        var title = lines.map(plainText).join(' ') || node.dataset.title || '';
+                        if (title) {
+                            blocks.push('<h1 class="recipe-title" style="color: \#(framework.htmlAccentHex)">' + escapeHTML(title) + '</h1>');
+                        }
+                        return;
+                    }
                     if (!lines.length) return;
 
                     if (tag === 'figure' && node.dataset.recipe) {
                         blocks.push(node.outerHTML);
                     } else if (node.classList.contains('framework-label')) {
                         blocks.push('<p class="framework-label">' + escapeHTML(lines.map(plainText).join(' ')) + '</p>');
-                    } else if (tag === 'h1') {
-                        blocks.push('<h1 class="recipe-title" style="color: \#(framework.htmlAccentHex)">'
-                            + escapeHTML(lines.map(plainText).join(' ')) + '</h1>');
                     } else if (tag === 'h2' || tag === 'h3') {
                         blocks.push((tag === 'h2' ? '## ' : '### ') + lines.map(inlineMarkdown).join('\n'));
                     } else if (tag === 'ul' || tag === 'ol') {
@@ -688,7 +727,8 @@ enum RecipeMarkdownDocument {
                 var scrollTop = document.body.scrollTop;
                 if (range && range.startContainer.isConnected) {
                     range = range.cloneRange();
-                    document.body.focus({ preventScroll: true });
+                    var host = enclosing(range.startContainer, '.recipe-body, h1');
+                    if (host) host.focus({ preventScroll: true });
                     var current = contentRange();
                     // putting the same caret back would drop a format chosen for the next typed letter
                     if (!current || current.compareBoundaryPoints(Range.START_TO_START, range) !== 0
@@ -731,6 +771,399 @@ enum RecipeMarkdownDocument {
                 if (range) savedRange = range.cloneRange();
                 window.claudiaReportFormat();
             });
+        """#
+
+    //* runs inside the edit script: the title and the text under it are separate editable blocks, and typed chips
+    private static let paperScript = #"""
+        var root = document.getElementById('claudia-content');
+            var BREAK = '￼';
+            var CHIP_SKIPS = 'button, figure, svg, ul, ol, p, .scene, .macro-chart';
+            var chipRequest = 0;
+            // whether the last edit was a deletion, and whether it took a letter from a chip
+            var lastInput = { isDelete: false, hitsChip: false };
+
+            function titleElement() { return root.querySelector(':scope > h1'); }
+            function bodyHost() { return root.querySelector(':scope > .recipe-body'); }
+            function isInteractive() { return document.body.dataset.interactive === 'true'; }
+
+            //* puts everything under the label and the title in one editable block, so neither can be typed into the other
+            window.claudiaArrange = function() {
+                var host = bodyHost();
+                if (!host) {
+                    host = document.createElement('div');
+                    host.className = 'recipe-body';
+                    var nodes = Array.from(root.childNodes);
+                    var lead = 0;
+                    var hasTitle = false;
+                    for (; lead < nodes.length; lead++) {
+                        var node = nodes[lead];
+                        if (node.nodeType === Node.TEXT_NODE && !node.data.trim()) continue;
+                        if (hasTitle || node.nodeType !== Node.ELEMENT_NODE || !node.matches('h1, .framework-label')) break;
+                        hasTitle = node.tagName === 'H1';
+                    }
+                    nodes.slice(lead).forEach(function(node) { host.appendChild(node); });
+                    root.appendChild(host);
+                }
+                host.setAttribute('contenteditable', isInteractive() ? 'true' : 'false');
+                var title = titleElement();
+                if (title) {
+                    // plain text keeps bold, lists and pasted markup out of the title
+                    title.setAttribute('contenteditable', isInteractive() ? 'plaintext-only' : 'false');
+                    title.dataset.title = title.textContent.trim();
+                }
+                chipBlocks().forEach(function(block) { block.claudiaChipText = readBlock(block).text; });
+            };
+
+            // an emptied title shows its last text as a placeholder, which a stray br would hide
+            function keepTitle() {
+                var title = titleElement();
+                if (!title) return;
+                var text = title.textContent.trim();
+                if (text) {
+                    title.dataset.title = text;
+                } else if (title.firstChild) {
+                    title.textContent = '';
+                }
+            }
+
+            function placeCaret(host, range) {
+                host.focus({ preventScroll: true });
+                var selection = window.getSelection();
+                selection.removeAllRanges();
+                selection.addRange(range);
+            }
+
+            // the caret goes into the first or last text, where it has a line to stand on
+            function placeCaretAtEdge(host, isEnd) {
+                var walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+                var node = null;
+                var next;
+                while ((next = walker.nextNode())) {
+                    if (!next.data.trim() || next.parentElement.closest('[contenteditable="false"]')) continue;
+                    node = next;
+                    if (!isEnd) break;
+                }
+                var range = document.createRange();
+                if (node) {
+                    range.setStart(node, isEnd ? node.length : 0);
+                } else {
+                    range.selectNodeContents(host);
+                    range.collapse(!isEnd);
+                }
+                placeCaret(host, range);
+            }
+
+            function caretBox() {
+                var selection = window.getSelection();
+                var box = selection.getRangeAt(0).getClientRects()[0];
+                if (box && box.height) return box;
+                // a caret between blocks has no box of its own, so the block beside it stands in
+                var node = selection.focusNode;
+                if (node.nodeType === Node.ELEMENT_NODE) {
+                    node = node.childNodes[Math.min(selection.focusOffset, node.childNodes.length - 1)] || node;
+                }
+                var probe = document.createRange();
+                probe.selectNodeContents(node);
+                box = probe.getClientRects()[0];
+                return box && box.height ? box : null;
+            }
+
+            function isOnEdgeLine(host, isFirst) {
+                var selection = window.getSelection();
+                if (!selection.isCollapsed || !selection.rangeCount) return false;
+                var caret = caretBox();
+                if (!caret) return !host.textContent.trim();
+                var box = host.getBoundingClientRect();
+                return isFirst ? caret.top - box.top < caret.height : box.bottom - caret.bottom < caret.height;
+            }
+
+            root.addEventListener('keydown', function(event) {
+                var title = titleElement();
+                var host = bodyHost();
+                if (!title || !host || !isInteractive() || event.isComposing) return;
+                if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                if (document.activeElement === title) {
+                    if (event.key === 'Enter' || (event.key === 'ArrowDown' && isOnEdgeLine(title, false))) {
+                        event.preventDefault();
+                        placeCaretAtEdge(host, false);
+                    }
+                } else if (document.activeElement === host && event.key === 'ArrowUp' && isOnEdgeLine(host, true)) {
+                    event.preventDefault();
+                    placeCaretAtEdge(title, true);
+                }
+            });
+
+            root.addEventListener('focusout', function(event) {
+                var title = titleElement();
+                if (title && event.target === title && !title.textContent.trim()) {
+                    title.textContent = title.dataset.title || '';
+                }
+            });
+
+            // a click on the page's margin lands on the nearest text, as it would if the whole page were editable
+            document.addEventListener('mousedown', function(event) {
+                var host = bodyHost();
+                if (!host || !isInteractive() || event.button !== 0) return;
+                if (event.target !== document.body && event.target !== document.documentElement && event.target !== root) return;
+                event.preventDefault();
+                var box = root.getBoundingClientRect();
+                var range = document.caretRangeFromPoint(
+                    Math.min(Math.max(event.clientX, box.left + 1), box.right - 1),
+                    Math.min(Math.max(event.clientY, box.top + 1), box.bottom - 1)
+                );
+                var target = range && enclosing(range.startContainer, '.recipe-body, h1');
+                if (target && target.getAttribute('contenteditable') !== 'false') {
+                    placeCaret(target, range);
+                } else {
+                    placeCaretAtEdge(host, true);
+                }
+            });
+
+            // MARK: the caret across a swap
+
+            function caretTexts() {
+                var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+                var nodes = [];
+                var node;
+                while ((node = walker.nextNode())) {
+                    // the gaps between blocks differ between a typed page and a drawn one
+                    if (!node.data.trim() && node.parentElement.matches('#claudia-content, .recipe-body, ul, ol')) continue;
+                    nodes.push(node);
+                }
+                return nodes;
+            }
+
+            function joined(nodes) {
+                return nodes.map(function(node) { return node.data; }).join('');
+            }
+
+            //* the page's text and where the caret is in it, or null when the page has no focus
+            window.claudiaReadCaret = function() {
+                var active = document.activeElement;
+                if (!active || active === document.body || !root.contains(active)) return null;
+                var nodes = caretTexts();
+                var selection = window.getSelection();
+                var offset = null;
+                if (selection.rangeCount && root.contains(selection.focusNode)) {
+                    var caret = document.createRange();
+                    caret.setStart(selection.focusNode, selection.focusOffset);
+                    offset = 0;
+                    for (var index = 0; index < nodes.length; index++) {
+                        if (nodes[index] === selection.focusNode) {
+                            offset += selection.focusOffset;
+                            break;
+                        }
+                        if (caret.comparePoint(nodes[index], 0) >= 0) break;
+                        offset += nodes[index].length;
+                    }
+                }
+                return { text: joined(nodes), offset: offset };
+            };
+
+            //* puts the caret back after a swap, at the end of what changed when the text is different
+            window.claudiaRestoreCaret = function(before) {
+                var host = bodyHost();
+                if (!before || !host || !isInteractive()) return;
+                var nodes = caretTexts();
+                var text = joined(nodes);
+                var offset = before.offset;
+                if (text !== before.text) {
+                    var limit = Math.min(text.length, before.text.length);
+                    var prefix = 0;
+                    while (prefix < limit && text[prefix] === before.text[prefix]) prefix++;
+                    var suffix = 0;
+                    while (suffix < limit - prefix
+                        && text[text.length - 1 - suffix] === before.text[before.text.length - 1 - suffix]) suffix++;
+                    offset = text.length - suffix;
+                }
+                var range = null;
+                for (var index = 0; offset !== null && index < nodes.length; index++) {
+                    var node = nodes[index];
+                    var editable = enclosing(node, '.recipe-body, h1');
+                    if (editable && (offset < node.length || offset === node.length)) {
+                        range = document.createRange();
+                        range.setStart(node, offset);
+                        host = editable;
+                        break;
+                    }
+                    offset -= node.length;
+                    if (offset < 0) break;
+                }
+                if (!range) {
+                    placeCaretAtEdge(host, false);
+                    return;
+                }
+                placeCaret(host, range);
+                var box = range.getClientRects()[0] || range.startContainer.parentElement.getBoundingClientRect();
+                if (box.top < 0 || box.bottom > window.innerHeight) {
+                    document.body.scrollTop += box.top - window.innerHeight / 2;
+                }
+            };
+
+            // MARK: chips
+
+            function chipBlocks() {
+                var host = bodyHost();
+                return !host ? [] : Array.from(host.querySelectorAll('li, p')).filter(function(block) {
+                    return !block.closest('figure, .scene, .macro-chart, .macro-anchor, [data-diff], [data-change-id]');
+                });
+            }
+
+            //* the block's text as the chip finder reads it, each text node's place in it, and the runs a chip can't leave
+            function readBlock(block) {
+                var text = '';
+                var parts = [];
+                var runs = [];
+                var run = null;
+                (function add(node) {
+                    node.childNodes.forEach(function(child) {
+                        if (child.nodeType === Node.TEXT_NODE) {
+                            if (!child.length) return;
+                            if (!run) {
+                                run = { start: text.length, end: text.length };
+                                runs.push(run);
+                            }
+                            parts.push({ node: child, start: text.length });
+                            text += child.data;
+                            run.end = text.length;
+                        } else if (child.nodeType === Node.ELEMENT_NODE) {
+                            // a chip is drawn over one run of text, so it doesn't end the run
+                            var isChip = child.matches('.rich-chip') && !child.firstElementChild;
+                            if (!isChip) run = null;
+                            if (child.tagName === 'BR' || child.matches(CHIP_SKIPS)) {
+                                text += BREAK;
+                            } else {
+                                add(child);
+                            }
+                            if (!isChip) run = null;
+                        }
+                    });
+                })(block);
+                return { text: text, parts: parts, runs: runs };
+            }
+
+            function caretOffset(block, parts, length) {
+                var selection = window.getSelection();
+                if (!selection.rangeCount || !selection.isCollapsed || !block.contains(selection.focusNode)) return null;
+                var caret = document.createRange();
+                caret.setStart(selection.focusNode, selection.focusOffset);
+                for (var index = 0; index < parts.length; index++) {
+                    if (parts[index].node === selection.focusNode) return parts[index].start + selection.focusOffset;
+                    if (caret.comparePoint(parts[index].node, 0) >= 0) return parts[index].start;
+                }
+                return length;
+            }
+
+            function setChips(block, chips, input) {
+                var read = readBlock(block);
+                var caret = caretOffset(block, read.parts, read.text.length);
+                var starts = [];
+                var drawn = Array.from(block.querySelectorAll('.rich-chip')).map(function(element) {
+                    var part = read.parts.find(function(part) { return element.contains(part.node); });
+                    if (part) starts.push(part.start);
+                    return element.dataset.chipKind + ':' + (part ? part.start + ':' + (part.start + element.textContent.length) : '');
+                });
+                var wanted = chips.filter(function(chip) {
+                    // a deletion takes the chip off the text it shortens, and never draws a new one under the caret
+                    var isAtCaret = caret !== null && chip.start <= caret && caret <= chip.end;
+                    if (input.isDelete && isAtCaret && (input.hitsChip || starts.indexOf(chip.start) < 0)) return false;
+                    return read.runs.some(function(run) { return run.start <= chip.start && chip.end <= run.end; });
+                });
+                block.claudiaChipText = read.text;
+                if (drawn.join() === wanted.map(function(chip) { return chip.kind + ':' + chip.start + ':' + chip.end; }).join()) return;
+
+                block.querySelectorAll('.rich-chip').forEach(function(element) {
+                    element.replaceWith.apply(element, Array.from(element.childNodes));
+                });
+                block.normalize();
+                var parts = readBlock(block).parts;
+                // from the last chip to the first, so a split never moves text that is still to be wrapped
+                wanted.slice().reverse().forEach(function(chip) {
+                    var part = parts.find(function(part) {
+                        return part.start <= chip.start && chip.end <= part.start + part.node.length;
+                    });
+                    if (!part) return;
+                    var range = document.createRange();
+                    range.setStart(part.node, chip.start - part.start);
+                    range.setEnd(part.node, chip.end - part.start);
+                    var element = document.createElement('span');
+                    element.className = 'rich-chip rich-chip--' + chip.kind;
+                    element.dataset.chipKind = chip.kind;
+                    range.surroundContents(element);
+                });
+                if (caret === null) return;
+                var place = readBlock(block).parts.find(function(part) {
+                    return part.start <= caret && caret <= part.start + part.node.length;
+                });
+                if (place) {
+                    var selection = window.getSelection();
+                    var range = document.createRange();
+                    range.setStart(place.node, caret - place.start);
+                    selection.removeAllRanges();
+                    selection.addRange(range);
+                }
+            }
+
+            //* asks the app which typed text is a time, a temperature or an amount, so typing and drawing agree
+            function refreshChips() {
+                var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.detectChips;
+                if (!handler || !canPost()) return;
+                var blocks = [];
+                var texts = [];
+                chipBlocks().forEach(function(block) {
+                    var text = readBlock(block).text;
+                    if (block.claudiaChipText === text) return;
+                    blocks.push(block);
+                    texts.push(text);
+                });
+                if (!blocks.length) return;
+                var request = ++chipRequest;
+                var input = lastInput;
+                handler.postMessage(texts).then(function(found) {
+                    // a later request covers every block this one would have changed
+                    if (request !== chipRequest || !canPost()) return;
+                    blocks.forEach(function(block, index) {
+                        if (block.isConnected && readBlock(block).text === texts[index]) setChips(block, found[index] || [], input);
+                    });
+                    window.claudiaReportFormat();
+                }, function() {});
+            }
+
+            //* true when a deletion takes text from a chip, which then goes back to plain text
+            function deleteHitsChip(isForward) {
+                var selection = window.getSelection();
+                if (!selection.rangeCount) return false;
+                if (selection.isCollapsed) return !!chipBeside(!isForward);
+                var range = selection.getRangeAt(0);
+                return Array.from(root.querySelectorAll('.rich-chip')).some(function(chip) { return range.intersectsNode(chip); });
+            }
+
+            function chipBeside(isBackward) {
+                var selection = window.getSelection();
+                var node = selection.focusNode;
+                var offset = selection.focusOffset;
+                var inside = enclosing(node, '.rich-chip');
+                if (inside) {
+                    var range = document.createRange();
+                    range.selectNodeContents(inside);
+                    if (isBackward) range.setEnd(node, offset); else range.setStart(node, offset);
+                    // at the chip's far edge the key acts on the text beside it
+                    return range.toString().length ? inside : null;
+                }
+                var next;
+                if (node.nodeType === Node.TEXT_NODE) {
+                    if (isBackward ? offset > 0 : offset < node.length) return null;
+                    next = isBackward ? node.previousSibling : node.nextSibling;
+                } else {
+                    next = node.childNodes[isBackward ? offset - 1 : offset];
+                }
+                while (next && next.nodeType === Node.TEXT_NODE && !next.length) {
+                    next = isBackward ? next.previousSibling : next.nextSibling;
+                }
+                return next && next.nodeType === Node.ELEMENT_NODE && next.matches('.rich-chip') ? next : null;
+            }
+
+            window.claudiaArrange();
         """#
 
     private static func stylesheet(framework: RecipeFramework, includesDiffStyles: Bool = false) -> String {
@@ -776,6 +1209,9 @@ enum RecipeMarkdownDocument {
             font-weight: 600;
             letter-spacing: 0.08em;
             color: var(--accent);
+            cursor: default;
+            -webkit-user-select: none;
+            user-select: none;
         }
         h1.recipe-title {
             margin: 0 0 8px;

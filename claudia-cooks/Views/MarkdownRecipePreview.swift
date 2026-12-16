@@ -89,6 +89,7 @@ struct FramedMarkdownPreview: View {
     var recipeEditReviewUndoRevision: Int = 0
     var scene: RecipeSceneMode = .off
     var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
+    var onInspectChip: ((InspectedChip) -> Void)? = nil
     var formatter: RecipeTextFormatter? = nil
 
     var body: some View {
@@ -105,6 +106,7 @@ struct FramedMarkdownPreview: View {
             recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
             scene: scene,
             onInspectIngredient: onInspectIngredient,
+            onInspectChip: onInspectChip,
             formatter: formatter
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -132,6 +134,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     var recipeEditReviewUndoRevision: Int = 0
     var scene: RecipeSceneMode = .off
     var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
+    var onInspectChip: ((InspectedChip) -> Void)? = nil
     var formatter: RecipeTextFormatter? = nil
 
     func makeCoordinator() -> Coordinator {
@@ -147,7 +150,9 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         let webView = RecipePreviewWebView(messageHandler: context.coordinator)
         webView.recipeEditUndoManager = recipeEditUndoManager
         webView.navigationDelegate = context.coordinator
+        webView.onTypedMarkdown = { [weak coordinator = context.coordinator] in coordinator?.receiveTypedMarkdown($0) }
         context.coordinator.webView = webView
+        context.coordinator.onInspectChip = onInspectChip
         context.coordinator.formatter = formatter
         formatter?.attach(to: webView)
         load(into: webView, coordinator: context.coordinator)
@@ -159,6 +164,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         context.coordinator.onAcceptPendingChange = onAcceptPendingChange
         context.coordinator.onDenyPendingChange = onDenyPendingChange
         context.coordinator.onInspectIngredient = onInspectIngredient
+        context.coordinator.onInspectChip = onInspectChip
         context.coordinator.formatter = formatter
         formatter?.attach(to: webView)
         webView.recipeEditUndoManager = recipeEditUndoManager
@@ -316,6 +322,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         var onAcceptPendingChange: ((UUID) -> Void)?
         var onDenyPendingChange: ((UUID) -> Void)?
         var onInspectIngredient: ((String, IngredientCategory?) -> Void)?
+        var onInspectChip: ((InspectedChip) -> Void)?
 
         init(
             onMarkdownChange: ((String) -> Void)?,
@@ -365,11 +372,22 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             }
         }
 
+        //* text typed on the paper, which the page already shows
+        func receiveTypedMarkdown(_ markdown: String) {
+            lastMarkdown = markdown
+            onMarkdownChange?(markdown)
+        }
+
         func userContentController(
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
         ) {
             switch message.name {
+            case "inspectChip":
+                guard let payload = message.body as? [String: String],
+                      let kind = payload["kind"].flatMap(InspectedChip.Kind.init(rawValue:)),
+                      let text = payload["text"], !text.isEmpty else { return }
+                onInspectChip?(InspectedChip(kind: kind, text: text, line: payload["line"] ?? text))
             case "inspectIngredient":
                 guard let payload = message.body as? [String: String],
                       let name = payload["name"], !name.isEmpty else { return }
@@ -381,8 +399,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
                     return
                 }
 
-                lastMarkdown = payload
-                onMarkdownChange?(payload)
+                receiveTypedMarkdown(payload)
             case "scrollChange":
                 if let offset = message.body as? NSNumber {
                     scrollOffset = offset.doubleValue
@@ -434,6 +451,47 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     }
 }
 
+//* the manager the paper's web view sees: undo and redo go to the recipe's steps, and the web view's own typing steps never run
+private final class PaperUndoManager: UndoManager {
+    weak var view: RecipePreviewWebView?
+
+    override init() {
+        super.init()
+        // the web view registers every typed letter here, and one is all this keeps
+        levelsOfUndo = 1
+    }
+
+    override var canUndo: Bool { view?.recipeEditUndoManager?.canUndo ?? false }
+    override var canRedo: Bool { view?.recipeEditUndoManager?.canRedo ?? false }
+    override var undoMenuItemTitle: String { view?.recipeEditUndoManager?.undoMenuItemTitle ?? super.undoMenuItemTitle }
+    override var redoMenuItemTitle: String { view?.recipeEditUndoManager?.redoMenuItemTitle ?? super.redoMenuItemTitle }
+
+    override func undo() {
+        view?.stepRecipeEdit(isRedo: false)
+    }
+
+    override func redo() {
+        view?.stepRecipeEdit(isRedo: true)
+    }
+}
+
+//* answers the page's question of which typed text is a time, a temperature or an amount
+private final class ChipDetector: NSObject, WKScriptMessageHandlerWithReply {
+    func userContentController(
+        _ userContentController: WKUserContentController,
+        didReceive message: WKScriptMessage,
+        replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
+    ) {
+        let texts = message.body as? [String] ?? []
+        replyHandler(
+            texts.map { text in
+                RecipeMarkdownRichChips.chips(in: text).map { ["kind": $0.kind, "start": $0.start, "end": $0.end] }
+            },
+            nil
+        )
+    }
+}
+
 /// WKWebView that scrolls recipe pages inside the paper frame with viewport-aware type.
 final class RecipePreviewWebView: WKWebView {
     private static let typographyReferenceWidth: CGFloat = 320
@@ -442,21 +500,28 @@ final class RecipePreviewWebView: WKWebView {
     private static let baseRootFontPoints: CGFloat = 10
 
     weak var recipeEditUndoManager: UndoManager?
+    //* takes text the page had typed but not yet posted when an undo arrived
+    var onTypedMarkdown: ((String) -> Void)?
+    private let chipDetector = ChipDetector()
+    private let paperUndoManager = PaperUndoManager()
 
     override var undoManager: UndoManager? {
-        recipeEditUndoManager ?? super.undoManager
+        recipeEditUndoManager == nil ? super.undoManager : paperUndoManager
     }
 
     init(messageHandler: WKScriptMessageHandler) {
         let configuration = WKWebViewConfiguration()
         configuration.suppressesIncrementalRendering = false
         configuration.userContentController.add(messageHandler, name: "inspectIngredient")
+        configuration.userContentController.add(messageHandler, name: "inspectChip")
+        configuration.userContentController.addScriptMessageHandler(chipDetector, contentWorld: .page, name: "detectChips")
         configuration.userContentController.add(messageHandler, name: "formatState")
         configuration.userContentController.add(messageHandler, name: "markdownChange")
         configuration.userContentController.add(messageHandler, name: "scrollChange")
         configuration.userContentController.add(messageHandler, name: "acceptChange")
         configuration.userContentController.add(messageHandler, name: "denyChange")
         super.init(frame: .zero, configuration: configuration)
+        paperUndoManager.view = self
         configure()
     }
 
@@ -476,34 +541,35 @@ final class RecipePreviewWebView: WKWebView {
         return super.performKeyEquivalent(with: event)
     }
 
-    @discardableResult
-    private func performRecipeEditUndo() -> Bool {
-        guard let recipeEditUndoManager, recipeEditUndoManager.canUndo else {
-            return false
+    //* undoes or redoes one step on the recipe, after taking in any text the page hasn't posted yet
+    func stepRecipeEdit(isRedo: Bool) {
+        evaluateJavaScript("window.claudiaFlushPendingEdit ? window.claudiaFlushPendingEdit() : null") { [weak self] result, _ in
+            guard let self, let manager = recipeEditUndoManager else { return }
+            if let markdown = result as? String {
+                onTypedMarkdown?(markdown)
+            }
+            if isRedo, manager.canRedo {
+                manager.redo()
+            } else if !isRedo, manager.canUndo {
+                manager.undo()
+            }
         }
-        recipeEditUndoManager.undo()
-        return true
-    }
-
-    @discardableResult
-    private func performRecipeEditRedo() -> Bool {
-        guard let recipeEditUndoManager, recipeEditUndoManager.canRedo else {
-            return false
-        }
-        recipeEditUndoManager.redo()
-        return true
     }
 
     private func handleRecipeEditUndoKeyEquivalent(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.contains(.command),
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard event.type == .keyDown, recipeEditUndoManager != nil,
+              flags == .command || flags == [.command, .shift],
               event.charactersIgnoringModifiers?.lowercased() == "z" else {
             return false
         }
-
-        if event.modifierFlags.contains(.shift) {
-            return performRecipeEditRedo()
+        // a text field outside the paper keeps its own undo
+        if let field = window?.firstResponder as? NSText, !field.isDescendant(of: self) {
+            return false
         }
-        return performRecipeEditUndo()
+
+        stepRecipeEdit(isRedo: flags.contains(.shift))
+        return true
     }
 
     override func layout() {

@@ -135,7 +135,11 @@ final class RecipeBuilderViewModel {
     //* false while another recipe is on screen, when only the model work already asked for goes on
     @ObservationIgnored private var isOpen = true
     @ObservationIgnored private var shownAvailabilityMessage: String?
-    @ObservationIgnored private let recipeEditUndoManager = UndoManager()
+    @ObservationIgnored private let recipeEditUndoManager: UndoManager = {
+        let manager = UndoManager()
+        manager.levelsOfUndo = 200
+        return manager
+    }()
 
     var usesExplicitGenerateTrigger: Bool {
         generationService.usesExplicitGenerateTrigger
@@ -707,7 +711,7 @@ final class RecipeBuilderViewModel {
         onRecipeMarkdownChanged?(recipeMarkdown)
     }
 
-    private func registerRecipeEditUndo(restoring snapshot: RecipeEditUndoSnapshot) {
+    private func registerRecipeEditUndo(restoring snapshot: RecipeEditUndoSnapshot, named name: String = "Review Recipe Change") {
         recipeEditUndoManager.registerUndo(withTarget: self) { viewModel in
             let currentSnapshot = viewModel.captureRecipeEditSnapshot()
             viewModel.restoreRecipeEditSnapshot(snapshot)
@@ -715,9 +719,9 @@ final class RecipeBuilderViewModel {
             if let recipe = snapshot.currentRecipe, snapshot.recipeMarkdown != currentSnapshot.recipeMarkdown {
                 viewModel.onRecipeGenerated?(recipe, snapshot.recipeMarkdown)
             }
-            viewModel.registerRecipeEditUndo(restoring: currentSnapshot)
+            viewModel.registerRecipeEditUndo(restoring: currentSnapshot, named: name)
         }
-        recipeEditUndoManager.setActionName("Review Recipe Change")
+        recipeEditUndoManager.setActionName(name)
     }
 
     private func persistSelectionsAndRefreshPreview() {
@@ -1035,9 +1039,22 @@ final class RecipeBuilderViewModel {
         }
     }
 
+    //* text typed on the paper, which one undo takes back
+    func typeRecipeMarkdown(_ markdown: String) {
+        guard !hasPendingRecipeEdit, !isOnPaper(markdown) else {
+            updateRecipeMarkdown(markdown)
+            return
+        }
+
+        let snapshot = captureRecipeEditSnapshot()
+        updateRecipeMarkdown(markdown, keepsUndoSteps: true)
+        registerRecipeEditUndo(restoring: snapshot, named: "Typing")
+    }
+
     func updateRecipeMarkdown(
         _ markdown: String,
-        preservedIngredientEntries: [GeneratedIngredient] = []
+        preservedIngredientEntries: [GeneratedIngredient] = [],
+        keepsUndoSteps: Bool = false
     ) {
         //! text that arrives during a review is the diff, not the recipe
         guard !hasPendingRecipeEdit else {
@@ -1045,7 +1062,9 @@ final class RecipeBuilderViewModel {
         }
 
         if !isGenerating { generationRestorePoint = nil }
-        if !isOnPaper(markdown) {
+        if keepsUndoSteps {
+            adjustment = nil
+        } else if !isOnPaper(markdown) {
             dropRecipeHistory()
         }
         recipeMarkdown = markdown
