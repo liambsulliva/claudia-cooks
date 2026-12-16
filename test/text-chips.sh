@@ -105,6 +105,39 @@ text("Use a 9 x 13 in baking dish", "Use a measure[9 x 13 in] baking dish")
 text("Butter a 9 in pan", "Butter a measure[9 in] pan")
 plain(["Place 6 in baking dish", "1 in the pan", "Put a 9x13 in the oven"])
 
+// MARK: - Inches before a cut
+
+text("2 large 1 in cubes sweet potato", "2 large measure[1 in] cubes sweet potato")
+text("2 medium 1/2 in slices zucchini", "2 medium measure[1/2 in] slices zucchini")
+for cut in ["cubes", "cube", "slices", "pieces", "strips", "rounds", "chunks", "dice", "wedges", "lengths", "thick", "thick slices", "long strips", "long", "apart"] {
+    text("Cut into 1 in \(cut)", "Cut into measure[1 in] \(cut)")
+}
+text("Cut into 1 in. cubes", "Cut into measure[1 in]. cubes")
+text("Cut into 1in cubes", "Cut into measure[1in] cubes")
+text("Cut into 1-in cubes", "Cut into measure[1-in] cubes")
+text("Cut into 1 1/2 to 2 in pieces", "Cut into measure[1 1/2 to 2 in] pieces")
+text("Cut into 2 x 1 in strips", "Cut into measure[2 x 1 in] strips")
+text("Roll it ½ in thick, then rest", "Roll it measure[½ in] thick, then rest")
+plain([
+    "Place 6 in round pan", "Put 2 in wide bowls", "Fry 4 in long batches", "Serve 4 in bowls", "Dip 1 in the cubes", "Set 2 in a piece of foil",
+    "Repeat step 1 in pieces", "Fry 1 in slicester"
+])
+
+// MARK: - Chinese, Japanese and Korean beside a unit
+
+text("닭가슴살은 74°C가 되면", "닭가슴살은 temp[74°C]가 되면")
+text("오븐을 180℃로 예열", "오븐을 temp[180℃]로 예열")
+text("설탕 200g을 넣고 10 min간 끓인다", "설탕 measure[200g]을 넣고 time[10 min]간 끓인다")
+text("2 cups를 붓고 1h 30m동안", "measure[2 cups]를 붓고 time[1h 30m]동안")
+text("烤箱预热至180°C，烤20 min后取出", "烤箱预热至temp[180°C]，烤time[20 min]后取出")
+text("加入200g面粉和2 tbsp油", "加入measure[200g]面粉和measure[2 tbsp]油")
+text("鶏肉は74°Cになるまで", "鶏肉はtemp[74°C]になるまで")
+text("バター50gを加え、2 cupsカレー", "バターmeasure[50g]を加え、measure[2 cups]カレー")
+text("180-200°C로 굽기", "temp[180-200°C]로 굽기")
+plain([
+    "200gx", "74°Cx", "2 cupsboard", "10 minx", "200gé", "74°Cя", "200gｘ", "200g_1", "200g5", "x200g", "é200g", "350가 되면", "Bake at 350가"
+])
+
 // MARK: - Times in words
 
 for (time, seconds) in [
