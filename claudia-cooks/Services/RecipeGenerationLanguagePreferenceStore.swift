@@ -14,4 +14,10 @@ enum RecipeGenerationLanguagePreferenceStore: Sendable {
     }
 
     static var preferredLanguage: RecipeGenerationLanguage { choice.language }
+
+    //* the language for one new recipe, which its typed request can change
+    static func language(for selections: RecipeSelections?) -> RecipeGenerationLanguage {
+        let preferred = preferredLanguage
+        return selections.flatMap { preferred.requested(in: $0.normalizedCustomPrompt) } ?? preferred
+    }
 }

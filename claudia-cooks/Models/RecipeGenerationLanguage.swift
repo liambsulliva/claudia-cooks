@@ -8,7 +8,7 @@ import Foundation
 //! raw values are saved in the settings, so a renamed case loses the user's choice
 enum RecipeGenerationLanguage: String, CaseIterable, Codable, Identifiable, Sendable {
     case english, spanish, french, german, italian, portuguese, japanese, korean, simplifiedChinese, dutch
-    case traditionalChinese, polish, swedish, danish, norwegian, finnish, czech, hungarian, romanian, greek, turkish
+    case traditionalChinese, polish, swedish, danish, norwegian, finnish, czech, romanian, turkish
     case russian, ukrainian, indonesian, vietnamese, thai, hindi
 
     var id: String { rawValue }
@@ -52,9 +52,7 @@ enum RecipeGenerationLanguage: String, CaseIterable, Codable, Identifiable, Send
         case .norwegian: details("nb", "Norsk", "Norwegian", "kylling", "bryst", "hvitløk", "fedd", "olivenolje", "1 ss")
         case .finnish: details("fi", "Suomi", "Finnish", "kana", "rintafilee", "valkosipuli", "kynsi", "oliiviöljy", "1 rkl")
         case .czech: details("cs", "Čeština", "Czech", "kuře", "prsa", "česnek", "stroužek", "olivový olej", "1 lžíce")
-        case .hungarian: details("hu", "Magyar", "Hungarian", "csirke", "mell", "fokhagyma", "gerezd", "olívaolaj", "1 evőkanál")
         case .romanian: details("ro", "Română", "Romanian", "pui", "piept", "usturoi", "cățel", "ulei de măsline", "1 lingură")
-        case .greek: details("el", "Ελληνικά", "Greek", "κοτόπουλο", "στήθος", "σκόρδο", "σκελίδα", "ελαιόλαδο", "1 κ.σ.")
         case .turkish: details("tr", "Türkçe", "Turkish", "tavuk", "göğüs", "sarımsak", "diş", "zeytinyağı", "1 yemek kaşığı")
         case .russian: details("ru", "Русский", "Russian", "курица", "грудка", "чеснок", "зубчик", "оливковое масло", "1 ст. л.")
         case .ukrainian: details("uk", "Українська", "Ukrainian", "курка", "грудка", "часник", "зубчик", "оливкова олія", "1 ст. л.")
@@ -102,6 +100,47 @@ enum RecipeGenerationLanguage: String, CaseIterable, Codable, Identifiable, Send
         self = language
     }
 
+    // MARK: - Requests
+
+    //* the language a request asks to be answered in, as in "lentil soup, write it in French"
+    //! the model ignores such a request or mixes two languages, so the prompt has to name the language itself
+    func requested(in request: String) -> RecipeGenerationLanguage? {
+        let found = Self.requestPatterns.lazy.compactMap { $0.groups(in: request)?.last ?? nil }.first
+        guard let name = found?.lowercased(), let language = Self.namesInAllLanguages[name] else { return nil }
+        // plain "Chinese" leaves the script to the settings
+        return language == .simplifiedChinese && self == .traditionalChinese && !name.contains("simplified") && !name.contains("简体") ? self : language
+    }
+
+    //* each language's name as every other one writes it
+    private static let namesInAllLanguages: [String: RecipeGenerationLanguage] = {
+        var names: [String: RecipeGenerationLanguage] = [:]
+        for language in allCases {
+            names[language.promptLanguageName.lowercased()] = language
+            names[language.nativeName.lowercased()] = language
+        }
+        for speaker in allCases {
+            let locale = Locale(identifier: speaker.details.code)
+            for language in allCases {
+                let code = language == .norwegian ? "no" : String(language.details.code.prefix(2))
+                guard let name = locale.localizedString(forLanguageCode: code)?.lowercased(), names[name] == nil else { continue }
+                names[name] = language
+            }
+        }
+        return names
+    }()
+
+    private static let requestPatterns: [ModelPattern] = {
+        let names = namesInAllLanguages.keys.sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:)).joined(separator: "|")
+        let asked = "(?:in|en|em|auf|op|in het|på|pe|dalam|bằng)\\s+(\(names))(?!\\p{L})"
+        return [
+            // "in French" ends its clause, where "in French butter" goes on
+            "(?<!\\p{L})\(asked)(?=\\s*(?:$|[.,;:!?)]|please|bitte|por favor|s'il|per favore|and\\s|und\\s))",
+            "(?<!\\p{L})(?:writ|schreib|escrib|escrev|écri|scriv|skriv|schrijf)\\p{L}*\\s[^.\\n]{0,24}?\(asked)",
+            "(\(names))(?:で(?!す)|으로|로)",
+            "用\\s?(\(names))"
+        ].map { ModelPattern($0) }
+    }()
+
     // MARK: - Prompts
 
     //* the first line of every system prompt that writes a recipe
@@ -133,15 +172,47 @@ enum RecipeGenerationLanguage: String, CaseIterable, Codable, Identifiable, Send
 
     // MARK: - Prompt examples
 
+    //* one optional section, whose heading the model copies in whatever language it stands here
+    var sectionExample: String {
+        switch self {
+        case .english: "Storage: Chill overnight"
+        case .spanish: "Conservación: Refrigerar toda la noche"
+        case .french: "Conservation: Réfrigérer une nuit"
+        case .german: "Aufbewahrung: Über Nacht kalt stellen"
+        case .italian: "Conservazione: In frigo per una notte"
+        case .portuguese: "Conservação: Refrigerar durante a noite"
+        case .japanese: "保存方法: 冷蔵庫で一晩置く"
+        case .korean: "보관: 하룻밤 냉장 보관"
+        case .simplifiedChinese: "保存: 冷藏过夜"
+        case .traditionalChinese: "保存: 冷藏過夜"
+        case .dutch: "Bewaren: Een nacht in de koelkast"
+        case .polish: "Przechowywanie: Na noc do lodówki"
+        case .swedish: "Förvaring: Kyl över natten"
+        case .danish: "Opbevaring: På køl natten over"
+        case .norwegian: "Oppbevaring: Kjøles over natten"
+        case .finnish: "Säilytys: Jääkaapissa yön yli"
+        case .czech: "Uchovávání: Přes noc v lednici"
+        case .romanian: "Păstrare: La frigider peste noapte"
+        case .turkish: "Saklama: Bir gece buzdolabında"
+        case .russian: "Хранение: Ночь в холодильнике"
+        case .ukrainian: "Зберігання: Ніч у холодильнику"
+        case .indonesian: "Penyimpanan: Dinginkan semalaman"
+        case .vietnamese: "Bảo quản: Để tủ lạnh qua đêm"
+        case .thai: "การเก็บรักษา: แช่เย็นข้ามคืน"
+        case .hindi: "भंडारण: रात भर फ्रिज में रखें"
+        }
+    }
+
     var ingredientNameFieldExample: String { details.chicken }
     var ingredientVariantFieldExample: String { details.breast }
 
+    //! the model copies a main ingredient from here into recipes that never asked for it
     func ingredientLinesExample(measurementSystem: CookingMeasurementSystem?) -> String {
         let words = details
         let isMetric = measurementSystem == .metric
         return """
-        1. \(isMetric ? "450 g" : "1 lb") | \(words.chicken) | \(words.breast)
-        2. \(isMetric ? "30 ml" : words.spoonful) | \(words.oil)
+        1. \(isMetric ? "30 ml" : words.spoonful) | \(words.oil)
+        2. \(isMetric ? "10 g" : words.spoonful) | \(words.garlic) | \(words.clove)
         """
     }
 

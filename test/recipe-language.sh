@@ -6,7 +6,7 @@ trap 'rm -rf "$out"' EXIT
 
 # the MLX client needs its package to compile, so only count the prompts that name the language at both ends
 for name in promptOpening jsonReminder; do
-    found=$(awk "/preferredGenerationLanguage.$name/ { count++ } END { print count + 0 }" Services/MLX/MLXClient.swift)
+    found=$(awk "/anguage.$name/ { count++ } END { print count + 0 }" Services/MLX/MLXClient.swift)
     [ "$found" -eq 4 ] || { echo "expected 4 MLX prompts with $name, found $found"; exit 1; }
 done
 
@@ -103,7 +103,7 @@ precondition(Language.following(["ca-ES", "es-ES", "en-US"]) == .spanish)
 precondition(Language.following(["ca-ES"]) == .english && Language.following([]) == .english)
 
 // the picker lists each language once and finds it by either name, with or without accents
-precondition(Language.allCases.count >= 27 && Set(Language.allCases.map(\.nativeName)).count == Language.allCases.count)
+precondition(Language.allCases.count >= 25 && Set(Language.allCases.map(\.nativeName)).count == Language.allCases.count)
 precondition(Set(Language.menuOrder) == Set(Language.allCases))
 precondition(Language.menuOrder.first == .indonesian, "\(Language.menuOrder.map(\.nativeName))")
 func found(_ query: String) -> Set<Language> { Set(Language.allCases.filter { $0.matches(query) }) }
@@ -136,6 +136,21 @@ for language in Language.allCases {
     precondition(language.promptOpening.contains(language.promptLanguageName) && language.lineFormatReminder.contains(language.promptLanguageName))
     for marker in ["\nT: ", "\nS: ", "\nI:", "\nP:", "\nK:", "\nN: "] { precondition(prompt.contains(marker), marker) }
     precondition((language.promptOpening + language.lineFormatReminder).count < 240)
+}
+
+// a request can name the language to write in, and one that only names a cuisine does not
+let asked: [(Language, String, Language?)] = [
+    (.german, "lentil soup, write it in French", .french), (.english, "shrimp tacos filling, in Spanish please", .spanish),
+    (.english, "write this in Italian with short steps", .italian), (.english, "Linsensuppe auf Deutsch", .german),
+    (.german, "Suppe, bitte auf Französisch", .french), (.english, "sopa de lentejas en español", .spanish), (.english, "soupe en français", .french),
+    (.japanese, "レンズ豆のスープ、フランス語で", .french), (.korean, "프랑스어로 써줘, 수프", .french), (.simplifiedChinese, "用法语写一个汤", .french),
+    (.english, "dumplings in Chinese", .simplifiedChinese), (.traditionalChinese, "dumplings in Chinese", .traditionalChinese),
+    (.traditionalChinese, "dumplings in Simplified Chinese", .simplifiedChinese), (.english, "fish soup in Norwegian", .norwegian),
+    (.english, "French onion soup", nil), (.english, "chicken in Italian tomato sauce", nil), (.english, "beef stew in Dutch oven", nil),
+    (.german, "Spanish omelette", nil), (.english, "Swedish meatballs in gravy", nil), (.english, "something Thai", nil), (.english, "", nil)
+]
+for (language, request, wanted) in asked {
+    precondition(language.requested(in: request) == wanted, "\(request) asks for \(String(describing: language.requested(in: request)))")
 }
 
 // warming up and the real request build the same prompt in every language

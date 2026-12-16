@@ -1,10 +1,10 @@
 import Foundation
 
 enum RecipeFigure {
-    static func guidance(for framework: RecipeFramework) -> String {
+    static func guidance(for framework: RecipeFramework, example: String = "Storage: Chill overnight") -> String {
         """
         Add optional sections only when useful for this dish or request. Give each a specific heading.
-        Use one line per section, like "Storage: Chill overnight". Use plain text, with no tables.
+        Use one line per section, like "\(example)". Use plain text, with no tables.
         """
     }
 
