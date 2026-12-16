@@ -102,12 +102,12 @@ enum ThemeCatalog {
         id: "espresso",
         name: "Espresso",
         light: ThemePalette(
-            background: .hex(0xEEEEEE),
-            surface: .hex(0xF8F8F8),
-            inset: .hex(0xFDFDFD),
-            raised: .hex(0xF2F2F2),
-            sidebarTint: .hex(0xE6E6E6, alpha: 0.6),
-            dock: .hex(0xF5F5F5),
+            background: .hex(0xF3E5DC),
+            surface: .hex(0xFBF5F1),
+            inset: .hex(0xFEFCFA),
+            raised: .hex(0xF7ECE5),
+            sidebarTint: .hex(0xE9D3C5, alpha: 0.6),
+            dock: .hex(0xF9F1EC),
             secondaryText: .lightSecondaryText
         ),
         dark: ThemePalette(
@@ -171,12 +171,12 @@ enum ThemeCatalog {
         id: "ink",
         name: "Ink",
         light: ThemePalette(
-            background: .hex(0xF2F2F2),
-            surface: .hex(0xFFFFFF),
-            inset: .hex(0xFFFFFF),
-            raised: .hex(0xF8F8F8),
-            sidebarTint: .hex(0xE8E8E8, alpha: 0.6),
-            dock: .hex(0xFFFFFF),
+            background: .hex(0xDDEDF1),
+            surface: .hex(0xF3F9FB),
+            inset: .hex(0xFCFEFF),
+            raised: .hex(0xE7F2F5),
+            sidebarTint: .hex(0xC9E4EB, alpha: 0.6),
+            dock: .hex(0xEEF6F8),
             secondaryText: .lightSecondaryText
         ),
         dark: ThemePalette(

@@ -134,6 +134,15 @@ for theme in themes {
             precondition(palette.secondaryText == ThemeColor(red: 1, green: 1, blue: 1, alpha: 0.55), "\(label) secondary text moved")
             lowestDarkSecondary = min(lowestDarkSecondary, secondary.ratio)
         } else {
+            // a theme other than the default has a colour of its own, and only espresso's is brown
+            let background = resolved(palette.background)
+            let channels = [background.red, background.green, background.blue]
+            precondition(theme == ThemeCatalog.standard || channels.max()! - channels.min()! > 0.02, "\(label) looks grey")
+            if theme == ThemeCatalog.espresso {
+                precondition(surfaces(palette).allSatisfy { isWarm($0.color) }, "\(label) is not brown")
+                lowestLightSecondary = min(lowestLightSecondary, secondary.ratio)
+                continue
+            }
             for surface in surfaces(palette) {
                 precondition(!isWarm(surface.color), "\(label) \(surface.name) is warm")
             }
