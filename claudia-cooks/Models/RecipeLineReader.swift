@@ -110,6 +110,9 @@ struct RecipeLineReader {
     //* a line with any list mark, quote mark or heading mark taken off its front
     static func unmarked(_ raw: String) -> String { dressed(raw, inSteps: false, keepsStepWord: true).text }
 
+    //* whether a heading names an optional section, such as storage or equipment
+    static func namesExtra(_ heading: String) -> Bool { extraNames.matches(heading) }
+
     //* whether the last line of a reply still streaming in is too short to tell what it is
     static func isUndecided(_ raw: String) -> Bool {
         let text = raw.trimmingCharacters(in: .whitespaces)
@@ -206,6 +209,7 @@ struct RecipeLineReader {
                 return true
             }
             report.note(.label, raw)
+            if !summary.isEmpty { report.note(.duplicate, summary) }
             summary = label.value
             isSummaryImplied = false
             open(.summary, level: line.level)
@@ -240,7 +244,10 @@ struct RecipeLineReader {
 
     private mutating func setTitle(_ text: String) {
         let clean = ModelText.withoutQuotes(ModelText.withoutEmphasis(text))
-        if !clean.isEmpty { title = clean }
+        guard !clean.isEmpty else { return }
+        title = clean
+        report.unplaced += preface
+        preface = []
     }
 
     //* a heading that names no known part: the title, a group inside a list, or an optional section
@@ -389,17 +396,30 @@ struct RecipeLineReader {
 
     // MARK: - Result
 
+    //* the title and summary, out of the lines before any label when none was marked, and the lines left over
+    private var opening: (title: String?, summary: String, rest: [String]) {
+        guard title == nil, !entries.isEmpty || steps.contains(where: { !$0.isEmpty }),
+              let first = preface.firstIndex(where: { $0.count <= 80 && !$0.hasSuffix(".") && !$0.hasSuffix(":") }) else {
+            return (title, summary, preface)
+        }
+        let name = ModelText.withoutQuotes(ModelText.withoutEmphasis(preface[first]))
+        let (before, after) = (Array(preface[..<first]), Array(preface[(first + 1)...]))
+        return summary.isEmpty ? (name, after.joined(separator: " "), before) : (name, summary, before + after)
+    }
+
+    //* the report, with any line the recipe has no place for
+    var wholeReport: RecipeLineFormatParser.Report {
+        var whole = report
+        whole.unplaced += opening.rest
+        return whole
+    }
+
     func recipe(isComplete: Bool) -> GeneratedRecipe? {
-        var title = title
-        var summary = summary
+        let (title, summary, _) = opening
         let steps = steps.filter { !$0.isEmpty }
         let tips = tips.filter { !$0.isEmpty }
         let entries = GeneratedIngredient.sanitized(entries)
         let hasLists = !entries.isEmpty || !steps.isEmpty
-        if title == nil, hasLists, let first = preface.firstIndex(where: { $0.count <= 80 && !$0.hasSuffix(".") && !$0.hasSuffix(":") }) {
-            title = ModelText.withoutQuotes(ModelText.withoutEmphasis(preface[first]))
-            if summary.isEmpty { summary = preface[(first + 1)...].joined(separator: " ") }
-        }
 
         var macros = nutrition.isEmpty ? nil : RecipeLineFormatParser.parseMacrosLine(nutrition.joined(separator: "\n"), isComplete: isComplete)
         // a serving count alone would draw a nutrition section with nothing in it while the rest streams in

@@ -33,11 +33,16 @@ enum RecipeLineFormatParser {
         var reader = RecipeLineReader(expecting: expecting)
         var lines = ModelText.cleaned(text, keepsOpenThinking: isComplete).components(separatedBy: "\n")
         if !isComplete, let last = lines.last, RecipeLineReader.isUndecided(last) { lines.removeLast() }
-        for line in lines {
+        var rest: [String] = []
+        for (index, line) in lines.enumerated() {
             reader.read(line)
-            if reader.isFinished { break }
+            guard reader.isFinished else { continue }
+            rest = lines[index...].filter { !$0.allSatisfy(\.isWhitespace) }
+            break
         }
-        return (reader.recipe(isComplete: isComplete), reader.report)
+        var report = reader.wholeReport
+        report.unplaced += rest
+        return (reader.recipe(isComplete: isComplete), report)
     }
 
     //* formats a GeneratedRecipe into compact numbered Arm D text for fresh-edit fallback
