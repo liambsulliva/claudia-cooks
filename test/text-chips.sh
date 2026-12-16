@@ -83,6 +83,16 @@ text("Bake at gas mark 6 for 1h30", "Bake at temp[gas mark 6] for time[1h30]")
 text("350°F/180°C/Gas 4", "temp[350°F]/temp[180°C]/temp[Gas 4]")
 plain(["Light the gas", "Mark 6 circles", "gas mark 12"])
 
+// the Metric and US toggle reads a bare temperature the same way
+for (line, metric) in [
+    ("Bake at 350 for 20 minutes", "Bake at 180°C for 20 minutes"), ("Bake at 350 degrees.", "Bake at 180°C."), ("Roast at 375-400", "Roast at 190-200°C"),
+    ("Heat the oven to 350, then lower to 325°F", "Heat the oven to 180°C, then lower to 160°C"), ("Bake at 350/180°C", "Bake at 350/180°C"), ("Bake at 350°F/180°C", "Bake at 350°F/180°C"), ("1/2 C milk", "1/2 C milk"),
+    ("Bake 300 cookies", "Bake 300 cookies"), ("350 for 20", "350 for 20"), ("Bake at 200", "Bake at 200"), ("Bake at 350–375°F", "Bake at 180–190°C")
+] { Check.equal(RecipeUnitConverter.convertTemperatures(in: line, to: .metric), metric, "\(line) in metric") }
+Check.equal(RecipeUnitConverter.convertTemperatures(in: "Bake at 350", to: .usCustomary), "Bake at 350", "a bare 350 in US units")
+Check.equal(RecipeUnitConverter.convertTemperatures(in: "Bake at 180", to: .usCustomary, scale: "C"), "Bake at 350°F", "a bare 180 in a Celsius recipe")
+Check.equal(RecipeUnitConverter.convertTemperatures(in: "Bake at 180", to: .usCustomary), "Bake at 180", "a bare 180 with no scale")
+
 // MARK: - Spoons, dozens and pans
 
 text("2 T butter", "measure[2 T] butter")
