@@ -241,7 +241,7 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Utilities/AppPalette.swift Utilities/ThemeStore.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/IngredientGraphBuilder.swift \
     Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
-    Utilities/RecipeLibraryFileNaming.swift ViewModels/RecipeBuilderViewModel.swift \
+    Utilities/RecipeLibraryFileNaming.swift Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift \
     Views/IngredientBentoGrid.swift Views/IngredientCategorySection.swift Views/IngredientOptionChip.swift \
     Views/IngredientVariantMenu*.swift Views/IngredientIconView.swift Views/IngredientCategory+Style.swift \
     Views/ClickablePointer.swift "$out/main.swift" -o "$out/test"

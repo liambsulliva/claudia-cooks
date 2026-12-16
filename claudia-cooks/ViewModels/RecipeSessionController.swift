@@ -138,6 +138,7 @@ final class RecipeSessionController {
         let saved = libraryStore.recipe(for: recipeID)
         let builder = RecipeBuilderViewModel(
             framework: framework,
+            recipeID: recipeID,
             initialSelections: RecipeSelections(stored: saved?.selections ?? StoredRecipeSelections()),
             hadPersistedGeneratedRecipe: saved.map(isGenerated) ?? false,
             generationService: generationService,
@@ -277,7 +278,8 @@ final class RecipeSessionController {
 
     //* puts nutrition on a saved page, unless the recipe is in use or its text has moved on since
     func addNutrition(page: String, replacing original: String, for recipeID: UUID) -> Bool {
-        guard let recipe = libraryStore.recipe(for: recipeID), libraryStore.recipeMarkdown(for: recipe) == original else {
+        guard MacroCalculationsPreferenceStore.isEnabled,
+              let recipe = libraryStore.recipe(for: recipeID), libraryStore.recipeMarkdown(for: recipe) == original else {
             return false
         }
         let builder = builders[recipeID]

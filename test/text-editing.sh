@@ -460,6 +460,6 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift) Utilities/MarkdownToHTML.swift \
     Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeWordDiff.swift \
     Services/Inference/RecipeLineFormatParser.swift \
-    Services/RecipeMarkdownRenderer.swift ViewModels/RecipeBuilderViewModel.swift \
+    Services/RecipeMarkdownRenderer.swift Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift \
     "$out/main.swift" -o "$out/test"
 "$out/test"

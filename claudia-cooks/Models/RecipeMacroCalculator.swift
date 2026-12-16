@@ -237,3 +237,10 @@ enum RecipeMacroCalculator {
         return false
     }
 }
+
+extension RecipeMacros {
+    var nutrition: RecipeMacros? {
+        guard hasNutrition else { return nil }
+        return RecipeMacros(calories: calories, proteinGrams: proteinGrams, carbsGrams: carbsGrams, fatGrams: fatGrams)
+    }
+}
