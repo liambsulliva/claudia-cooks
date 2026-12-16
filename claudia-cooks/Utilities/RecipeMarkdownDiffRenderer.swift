@@ -24,7 +24,8 @@ enum RecipeMarkdownDiffRenderer {
         pendingDiff: RecipeEditPendingDiff,
         framework: RecipeFramework,
         isReviewEnabled: Bool,
-        showsScene: Bool = false
+        showsScene: Bool = false,
+        markdown: String? = nil
     ) -> String {
         let actions = actionsHTML(isEnabled: isReviewEnabled)
         //* the scene stays on the accepted recipe, and a changed Layers line reads as text under it until it is accepted
@@ -39,7 +40,10 @@ enum RecipeMarkdownDiffRenderer {
         let layersChange = !layers.isChanged ? "" : "<p data-diff=\"replaced\" data-change-id=\"\(layers.id.uuidString)\">"
             + "<span class=\"diff-text\">\(RecipeLayers.label): \(markedHTML(from: layers.base, to: layers.proposed))</span>\(actions)</p>"
 
-        let words = pendingDiff.acceptedRecipe.language.pageWords
+        let accepted = pendingDiff.acceptedRecipe
+        let words = accepted.language.pageWords
+        let original = markdown ?? RecipeMarkdownRenderer.render(recipe: accepted, framework: framework)
+        let prose = Prose(markdown: original)
         var blocks = [
             "<p class=\"framework-label\">\(MarkdownToHTML.escapeHTML(framework.title.uppercased()))</p>",
             scalarHTML(
@@ -48,39 +52,75 @@ enum RecipeMarkdownDiffRenderer {
                 attributes: " class=\"recipe-title\" style=\"color: \(framework.htmlAccentHex)\"",
                 actions: actions
             ),
-            scalarHTML(pendingDiff.summary, tag: "p", attributes: "", actions: actions),
+            scalarHTML(pendingDiff.summary, tag: "p", attributes: "", actions: actions, original: prose.summary),
             scene,
             layersChange,
+            RecipeMarkdownMacroChart.review(pendingDiff.macros, words: words, actions: actions),
             heading(words.ingredients),
-            listHTML(pendingDiff.ingredients, isOrdered: false, emptyMessage: words.noIngredients, actions: actions),
+            listHTML(pendingDiff.ingredients, original: prose.ingredients, isIngredient: true, isOrdered: false, emptyMessage: words.noIngredients, actions: actions),
             heading(words.steps),
-            listHTML(pendingDiff.steps, isOrdered: true, emptyMessage: words.noSteps, actions: actions)
+            listHTML(pendingDiff.steps, original: prose.steps, isOrdered: true, emptyMessage: words.noSteps, actions: actions)
         ]
 
         if !pendingDiff.tips.isEmpty {
             blocks.append(heading(words.tips))
-            blocks.append(listHTML(pendingDiff.tips, isOrdered: false, emptyMessage: nil, actions: actions))
+            blocks.append(listHTML(pendingDiff.tips, original: prose.tips, isOrdered: false, emptyMessage: nil, actions: actions))
         }
 
         blocks += pendingDiff.extras.map { sectionHTML($0, actions: actions) }
-        blocks.append(nutritionHTML(pendingDiff.macros, words: words, actions: actions))
 
         return blocks
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
     }
 
-    static func markedHTML(from old: String, to new: String) -> String {
+    private struct Prose {
+        var summary: String?
+        var ingredients: [String] = []
+        var steps: [String] = []
+        var tips: [String] = []
+
+        init(markdown: String) {
+            let page = MarkdownToHTML.convert(RecipeMarkdownFrontmatter.renderableBody(markdown))
+            var section: RecipeField?
+            for line in RecipeMarkdownRichChips.annotate(page).components(separatedBy: "\n") {
+                if line.hasPrefix("<h2>") {
+                    section = RecipeFieldLabel.section(named: MarkdownToHTML.plainText(ofHTML: line))
+                } else if line.hasPrefix("<p>"), line.hasSuffix("</p>"), summary == nil, section == nil {
+                    summary = String(line.dropFirst(3).dropLast(4))
+                } else if line.hasPrefix("<li>"), line.hasSuffix("</li>") {
+                    let item = String(line.dropFirst(4).dropLast(5))
+                    switch section {
+                    case .ingredients: ingredients.append(item)
+                    case .steps: steps.append(item)
+                    case .tips: tips.append(item)
+                    default: break
+                    }
+                }
+            }
+        }
+    }
+
+    private static func richHTML(_ text: String, original: String? = nil) -> String {
+        if let original, MarkdownToHTML.plainText(ofHTML: original) == text { return original }
+        let html = RecipeMarkdownRichChips.annotate("<p>\(MarkdownToHTML.escapeHTML(text))</p>")
+        return String(html.dropFirst(3).dropLast(4))
+    }
+
+    static func markedHTML(from old: String, to new: String, rich: Bool = true) -> String {
         var html = ""
         var previous: RecipeWordDiff.Segment.Kind?
 
-        for segment in RecipeWordDiff.segments(from: old, to: new) {
+        let segments = rich
+            ? RecipeWordDiff.richSegments(from: richHTML(old), to: richHTML(new))
+            : RecipeWordDiff.segments(from: old, to: new)
+        for segment in segments {
             let followsRemoval = previous == .removed && segment.kind == .added
             if previous != nil, segment.hasSpaceBefore || followsRemoval {
                 html += " "
             }
 
-            let text = MarkdownToHTML.escapeHTML(segment.text)
+            let text = rich ? segment.text : MarkdownToHTML.escapeHTML(segment.text)
             switch segment.kind {
             case .same: html += text
             case .removed: html += "<del>\(text)</del>"
@@ -113,19 +153,22 @@ enum RecipeMarkdownDiffRenderer {
         _ value: RecipeEditPendingDiff.Text,
         tag: String,
         attributes: String,
-        actions: String
+        actions: String,
+        original: String? = nil
     ) -> String {
         guard value.isChanged else {
-            return value.base.isEmpty ? "" : "<\(tag)\(attributes)>\(MarkdownToHTML.escapeHTML(value.base))</\(tag)>"
+            return value.base.isEmpty ? "" : "<\(tag)\(attributes)>\(tag == "p" ? richHTML(value.base, original: original) : MarkdownToHTML.escapeHTML(value.base))</\(tag)>"
         }
 
-        let marked = markedHTML(from: value.base, to: value.proposed)
+        let marked = markedHTML(from: value.base, to: value.proposed, rich: tag == "p")
         return "<\(tag)\(attributes) data-diff=\"replaced\" data-change-id=\"\(value.id.uuidString)\">"
             + "<span class=\"diff-text\">\(marked)</span>\(actions)</\(tag)>"
     }
 
     private static func listHTML(
         _ lines: [RecipeEditPendingDiff.Line],
+        original: [String],
+        isIngredient: Bool = false,
         isOrdered: Bool,
         emptyMessage: String?,
         actions: String
@@ -134,14 +177,17 @@ enum RecipeMarkdownDiffRenderer {
             return emptyMessage.map { "<p>\(MarkdownToHTML.escapeHTML($0))</p>" } ?? ""
         }
 
+        var originals = original.makeIterator()
         var number = 0
         let items = lines.map { line -> String in
             if line.proposed != nil { number += 1 }
             let marker = isOrdered ? (line.proposed == nil ? "" : "\(number).") : "•"
             return lineHTML(
                 before: line.base,
+                original: line.base == nil ? nil : originals.next(),
                 after: line.proposed,
                 marker: marker,
+                icon: isIngredient ? RecipeMarkdownIngredientIcons.button(forLine: line.proposed ?? line.base ?? "") : "",
                 changeID: line.isChanged ? line.id : nil,
                 actions: actions
             )
@@ -153,26 +199,28 @@ enum RecipeMarkdownDiffRenderer {
 
     private static func lineHTML(
         before: String?,
+        original: String?,
         after: String?,
         marker: String,
+        icon: String,
         changeID: UUID?,
         actions: String
     ) -> String {
-        let markerHTML = "<span class=\"diff-marker\">\(marker)</span>"
+        let markerHTML = "<span class=\"diff-marker\">\(marker)</span>" + icon
         let change = changeID.map { " data-change-id=\"\($0.uuidString)\"" } ?? ""
 
         switch (before, after) {
         case (.some(let before), .some(let after)) where before == after:
-            return "<li>\(markerHTML)\(MarkdownToHTML.escapeHTML(after))</li>"
+            return "<li>\(markerHTML)\(richHTML(after, original: original))</li>"
         case (.some(let before), .some(let after)):
             return "<li data-diff=\"replaced\"\(change)>\(markerHTML)"
                 + "<span class=\"diff-text\">\(markedHTML(from: before, to: after))</span>\(actions)</li>"
         case (.none, .some(let after)):
             return "<li data-diff=\"added\"\(change)>\(markerHTML)"
-                + "<span class=\"diff-text\">\(MarkdownToHTML.escapeHTML(after))</span>\(actions)</li>"
+                + "<span class=\"diff-text\">\(richHTML(after))</span>\(actions)</li>"
         case (.some(let before), .none):
             return "<li data-diff=\"removed\"\(change)>\(markerHTML)"
-                + "<span class=\"diff-text\">\(MarkdownToHTML.escapeHTML(before))</span>\(actions)</li>"
+                + "<span class=\"diff-text\">\(richHTML(before, original: original))</span>\(actions)</li>"
         case (.none, .none):
             return ""
         }
@@ -189,43 +237,10 @@ enum RecipeMarkdownDiffRenderer {
         switch (before, after) {
         case (.some(let before), .some(let after)):
             text = isRenamed ? markedHTML(from: line.base ?? "", to: line.proposed ?? "") : markedHTML(from: before.body, to: after.body)
-        default: text = MarkdownToHTML.escapeHTML((after ?? before)?.body ?? "")
+        default: text = richHTML((after ?? before)?.body ?? "")
         }
         let kind = before == nil ? "added" : after == nil ? "removed" : "replaced"
         return (title.isEmpty || isRenamed ? "" : heading(title) + "\n")
             + "<p data-diff=\"\(kind)\" data-change-id=\"\(line.id.uuidString)\"><span class=\"diff-text\">\(text)</span>\(actions)</p>"
-    }
-
-    private static func nutritionHTML(
-        _ macros: RecipeEditPendingDiff.Macros,
-        words: RecipePageWords,
-        actions: String
-    ) -> String {
-        let fields: [(label: String, unit: String, value: KeyPath<RecipeMacros, Int?>)] = [
-            (words.servings, "", \.servings), (words.calories, " kcal", \.calories), (words.protein, " g", \.proteinGrams),
-            (words.carbs, " g", \.carbsGrams), (words.fat, " g", \.fatGrams)
-        ]
-        // an edit prompt only ever sets the five numbers, so the other lines stay
-        let others = (macros.proposed ?? macros.base)?.others ?? []
-        let isOnlyCount = others.isEmpty && ![macros.base, macros.proposed].contains { $0?.hasNutrition == true }
-        let title = heading(isOnlyCount ? words.servings : words.nutrition)
-        let numbers = fields.compactMap { field -> String? in
-            let old = macros.base?[keyPath: field.value], new = macros.proposed?[keyPath: field.value]
-            // the servings menu shows the count, so it's only here while a change to it is in review
-            guard old != nil || new != nil, field.value != \.servings || old != new else { return nil }
-            let lines = [old, new].map { number in number.map { isOnlyCount ? "\($0)" : "\(field.label): \($0)\(field.unit)" } }
-            return lineHTML(before: lines[0], after: lines[1], marker: "•", changeID: nil, actions: "")
-        }
-        let items = numbers + others.map { lineHTML(before: $0, after: $0, marker: "•", changeID: nil, actions: "") }
-        guard !items.isEmpty else {
-            return ""
-        }
-
-        let list = "<ul class=\"diff-list\">\n\(items.joined(separator: "\n"))\n</ul>"
-        guard macros.isChanged else {
-            return "\(title)\n\(list)"
-        }
-
-        return "\(title)\n<div data-diff=\"block\" data-change-id=\"\(macros.id.uuidString)\">\n\(list)\n\(actions)</div>"
     }
 }

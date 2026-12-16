@@ -33,7 +33,7 @@ enum RecipeMarkdownIngredientIcons {
             .trimmingCharacters(in: .whitespaces)
     }
 
-    private static func button(forLine line: String) -> String {
+    static func button(forLine line: String) -> String {
         guard let ingredient = RecipeMarkdownIngredientsParser.ingredientNames(inLine: line).first, !ingredient.isEmpty else { return "" }
         let name = MarkdownToHTML.escapeHTML(ingredient.prefix(1).uppercased() + ingredient.dropFirst())
         let category = RecipeMarkdownIngredientsParser.catalogCategory(for: ingredient)

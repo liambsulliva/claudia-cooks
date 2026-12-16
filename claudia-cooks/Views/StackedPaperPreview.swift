@@ -196,6 +196,8 @@ struct StackedPaperPreview: View {
                     recipeEditUndoManager: isActive ? recipeEditUndoManager : nil,
                     recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
                     scene: scene(isActive: isActive),
+                    introRevision: isActive ? sceneIntroRevision : 0,
+                    consumeIntro: isActive ? onConsumeSceneIntro : nil,
                     onInspectIngredient: ingredientInspector?.inspect,
                     onInspectChip: chipInspector?.inspect,
                     formatter: isActive ? formatter : nil

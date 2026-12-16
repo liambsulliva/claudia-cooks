@@ -35,7 +35,8 @@ enum RecipeMarkdownDocument {
         framework: RecipeFramework,
         isInteractive: Bool = true,
         scroll: RecipePageScroll = .top,
-        scene: RecipeSceneMode = .off
+        scene: RecipeSceneMode = .off,
+        drawChart: Bool = false
     ) -> String {
         let body = bodyHTML(markdown: markdown, framework: framework, scene: scene)
         return documentHTML(
@@ -43,6 +44,7 @@ enum RecipeMarkdownDocument {
             framework: framework,
             isInteractive: isInteractive,
             includesEditScript: true,
+            drawChart: drawChart,
             scroll: scroll
         )
     }
@@ -65,13 +67,14 @@ enum RecipeMarkdownDocument {
     static func updateBodyJavaScript(
         bodyHTML: String,
         isInteractive: Bool,
-        scroll: RecipePageScroll
+        scroll: RecipePageScroll,
+        drawChart: Bool = false
     ) -> String? {
         guard let encodedHTML = jsStringLiteral(bodyHTML),
               let encodedScroll = jsStringLiteral(scroll.attribute) else {
             return nil
         }
-        return "window.claudiaUpdateBody ? window.claudiaUpdateBody(\(encodedHTML), \(isInteractive ? "true" : "false"), \(encodedScroll)) : false;"
+        return "window.claudiaUpdateBody ? window.claudiaUpdateBody(\(encodedHTML), \(isInteractive ? "true" : "false"), \(encodedScroll), \(drawChart)) : false;"
     }
 
     private static func jsStringLiteral(_ value: String) -> String? {
@@ -138,6 +141,7 @@ enum RecipeMarkdownDocument {
         framework: RecipeFramework,
         isInteractive: Bool,
         includesEditScript: Bool,
+        drawChart: Bool = false,
         scroll: RecipePageScroll
     ) -> String {
         """
@@ -180,6 +184,7 @@ enum RecipeMarkdownDocument {
         \(RecipeMarkdownRichChips.script)
         \(motionScript)
         \(updateBodyScript)
+        \(drawChart ? "window.claudiaMotion.play(document.getElementById('claudia-content'), true);" : "")
         </script>
         </body>
         </html>
@@ -193,6 +198,21 @@ enum RecipeMarkdownDocument {
             var ENTER = 220, UPDATE = 300, CHART_ENTER = 800, CHART_UPDATE = 500;
             // the last page that wasn't a review, which is null until there is one
             var shown = null;
+            var lastChart = null;
+            var targets = '.macro-row, .macro-slice, .macro-previous';
+            function isolate(event) {
+                var chart = event.target.closest?.('.macro-chart');
+                if (!chart) return;
+                var target = event.type === 'pointerout' ? event.relatedTarget : event.target;
+                var part = target?.closest?.(targets);
+                var name = part && chart.contains(part) ? part.dataset.macro : null;
+                chart.querySelectorAll(targets).forEach(function(item) {
+                    item.classList.toggle('is-dimmed', !!name && item.dataset.macro !== name);
+                    item.classList.toggle('is-focused', item.dataset.macro === name);
+                });
+            }
+            document.addEventListener('pointerover', isolate);
+            document.addEventListener('pointerout', isolate);
 
             function readPart(element) {
                 return { text: element.textContent, motion: element.claudiaMotion };
@@ -230,6 +250,12 @@ enum RecipeMarkdownDocument {
                 return lines;
             }
 
+            function chartLayout(chart) {
+                return Array.from(chart.querySelectorAll('.macro-slice'), function(slice) {
+                    return [slice.dataset.macro, slice.style.getPropertyValue('--start'), slice.style.getPropertyValue('--share')].join(':');
+                }).join('|');
+            }
+
             function readChart(root) {
                 var chart = root.querySelector('.macro-chart');
                 if (!chart) return null;
@@ -245,7 +271,7 @@ enum RecipeMarkdownDocument {
                         fromStart: slice.style.getPropertyValue('--from-start'), fromShare: slice.style.getPropertyValue('--from-share')
                     };
                 });
-                return { nutrition: chart.dataset.nutrition, motion: chart.claudiaMotion, values: values, slices: slices };
+                return { layout: chartLayout(chart), motion: chart.claudiaMotion, values: values, slices: slices };
             }
 
             function isRunning(motion) {
@@ -298,19 +324,20 @@ enum RecipeMarkdownDocument {
                 });
             }
 
-            function playChart(root) {
+            function playChart(root, drawChart) {
                 var chart = root.querySelector('.macro-chart');
-                var old = shown.chart;
+                var old = lastChart;
                 if (!chart) return;
-                if (!old) {
+                if (drawChart) {
                     begin(chart, 'entering', CHART_ENTER);
                     return;
                 }
-                var isSame = old.nutrition === chart.dataset.nutrition;
+                if (!old) return;
+                var isSame = old.layout === chartLayout(chart);
                 var running = isRunning(old.motion) && (isSame || old.motion.mode === 'entering') ? old.motion : null;
                 chart.querySelectorAll('.macro-value').forEach(function(element) {
                     var value = old.values[element.dataset.macro];
-                    if (value) compare(element, value, false);
+                    if (value && !element.querySelector("ins, del")) compare(element, value, false);
                 });
                 if (!running && isSame) return;
                 chart.querySelectorAll('.macro-slice').forEach(function(slice) {
@@ -323,21 +350,20 @@ enum RecipeMarkdownDocument {
 
             window.claudiaMotion = {
                 remember: function(root) {
+                    lastChart = readChart(root);
                     if (root.querySelector('.diff-list, [data-change-id]')) return;
                     shown = {
                         isStreaming: document.body.dataset.interactive !== 'true',
-                        chart: readChart(root),
                         lines: readLines(root).map(function(line) {
                             Object.keys(line.parts).forEach(function(key) { line.parts[key] = readPart(line.parts[key]); });
                             return line;
                         })
                     };
                 },
-                play: function(root) {
-                    if (!shown || root.querySelector('.diff-list, [data-change-id]')) return;
+                play: function(root, drawChart) {
                     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-                    playLines(root);
-                    playChart(root);
+                    if (shown && !root.querySelector('.diff-list, [data-change-id]')) playLines(root);
+                    playChart(root, drawChart);
                 }
             };
         })();
@@ -345,7 +371,7 @@ enum RecipeMarkdownDocument {
 
     private static let updateBodyScript = """
         (function() {
-            window.claudiaUpdateBody = function(html, isInteractive, scrollTarget) {
+            window.claudiaUpdateBody = function(html, isInteractive, scrollTarget, drawChart) {
                 var root = document.getElementById('claudia-content');
                 if (!root) {
                     return false;
@@ -361,7 +387,7 @@ enum RecipeMarkdownDocument {
                 if (window.claudiaArrange) {
                     window.claudiaArrange();
                 }
-                window.claudiaMotion.play(root);
+                window.claudiaMotion.play(root, drawChart);
                 if (window.claudiaInitScene) {
                     window.claudiaInitScene();
                 }
@@ -1870,6 +1896,7 @@ enum RecipeMarkdownDocument {
             rules += """
 
         .diff-list {
+            display: flow-root;
             list-style: none;
             padding-left: 0;
         }
@@ -1922,6 +1949,8 @@ enum RecipeMarkdownDocument {
             text-decoration: line-through;
             text-decoration-color: currentColor;
         }
+        del .rich-chip, [data-diff="removed"] .rich-chip { text-decoration: line-through; }
+        :is(ins, del) .rich-chip { color: inherit; background: none; }
         ins, del {
             padding: 0 2px;
             border-radius: 3px;

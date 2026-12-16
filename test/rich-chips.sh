@@ -76,12 +76,14 @@ for html in [
     "<div class=\"scene\" data-mode=\"settled\"><p>\(line)</p><button data-name=\"2 cups\">\(line)</button></div>",
     "<div class='wide macro-chart'><ul><li>\(line)</li></ul></div>", RecipeFigure.html("Storage: \(line)"),
     "<figure><div><p>\(line)</p></div><ul><li>\(line)</li></ul></figure>",
-    "<li data-diff=\"added\" data-change-id=\"A\"><span class=\"diff-text\">\(line) <ins>3 cups</ins></span></li>",
-    "<p data-change-id=\"A\">\(line)</p>", "<div data-diff=\"block\"><ul><li>\(line)</li></ul></div>",
     "<p title=\"2 cups > 1 cup\" data-x='20 minutes'>Plain</p>", "<p>Cut <img alt=\"2 cups\"> here</p>"
 ] {
     untouched(html)
 }
+let review = RecipeMarkdownDiffRenderer.markedHTML(from: "2 cups rice", to: "3 cups rice")
+precondition(marked(review) == "<del>measure[2 cups]</del> <ins>measure[3 cups]</ins> rice", review)
+let wrapped = "<li data-diff=\"replaced\" data-change-id=\"A\">\(review)</li>"
+precondition(RecipeMarkdownRichChips.annotate(wrapped) == wrapped)
 let chips = "Bake measure[2 cups] at temp[400°F] for time[20 minutes]"
 precondition(marked(RecipeMarkdownRichChips.annotate("<h2>\(line)</h2>\n<ol>\n<li>\(line)</li>\n</ol><figure>\(line)</figure><p>\(line)</p>"))
     == "<h2>\(line)</h2>\n<ol>\n<li>\(chips)</li>\n</ol><figure>\(line)</figure><p>\(chips)</p>")
@@ -285,7 +287,7 @@ precondition(extended.contains("- 12 oz wild salmon, in 1-inch pieces"), extende
 let deleted = try await saved(after: caret("2 C", "0, node, 3") + "document.execCommand('delete')")
 precondition(deleted.contains("- stock\n"), deleted)
 
-print("Times, temperatures and amounts each become one chip, and headings, scripts, scenes, figures and diffs get none")
+print("Times, temperatures and amounts each become one chip, and reviews keep their chips")
 print("WebKit saves the same markdown with chips as without, at three paper widths and after typing in them")
 print("One pass over a \(plain.utf8.count) byte body took \(spent) without optimization")
 SWIFT
