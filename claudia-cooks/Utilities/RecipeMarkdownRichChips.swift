@@ -339,8 +339,9 @@ enum RecipeMarkdownRichChips {
             position: relative;
             display: inline-block;
             max-width: 100%;
-            padding: 0 .3em;
-            border-radius: .45em;
+            padding: 0 .42em 0 .34em;
+            border-radius: .5em;
+            background: color-mix(in srgb, var(--chip-color) 8%, transparent);
             color: var(--chip-color);
             cursor: pointer;
             font-size: .92em;
@@ -349,7 +350,7 @@ enum RecipeMarkdownRichChips {
             line-height: 1.28;
             vertical-align: baseline;
         }
-        .rich-chip:hover { background: color-mix(in srgb, var(--chip-color) 10%, transparent); }
+        .rich-chip:hover { background: color-mix(in srgb, var(--chip-color) 16%, transparent); }
         .rich-chip::before {
             content: "";
             display: inline-block;

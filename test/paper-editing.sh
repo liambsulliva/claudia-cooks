@@ -224,8 +224,8 @@ precondition(emptied.contains("BOWLS") && emptied.contains("Chicken Bowl Deluxe"
 await show(paper)
 expect(await chipTexts(), "measure[2 cups] measure[1 lb]", "chips on a drawn page")
 let chipStyle = "getComputedStyle(document.querySelector('.rich-chip'))"
-expect(await text("\(chipStyle).borderTopWidth + ' ' + \(chipStyle).backgroundColor + ' ' + \(chipStyle).cursor"),
-       "0px rgba(0, 0, 0, 0) pointer", "a chip at rest")
+expect(await text("\(chipStyle).borderTopWidth + ' ' + (\(chipStyle).backgroundColor !== 'rgba(0, 0, 0, 0)') + ' ' + \(chipStyle).cursor"),
+       "0px true pointer", "a chip at rest, filled and with no border")
 
 // typed text becomes a chip as soon as it reads as one, and the caret stays at the end of the line
 await caret("ol li:last-child")
