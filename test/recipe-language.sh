@@ -118,8 +118,9 @@ precondition(found("") == Set(Language.allCases))
 // every language's example parses, and the first ten kept theirs
 for language in Language.allCases {
     for system in [CookingMeasurementSystem.metric, .usCustomary, nil] {
-        let json = try JSONSerialization.jsonObject(with: Data(language.ingredientJSONExample(measurementSystem: system).utf8)) as! [String: [[String: String]]]
-        precondition(json["ingredients"]!.count == 3 && json["ingredients"]!.allSatisfy { $0.values.allSatisfy { !$0.isEmpty } })
+        let json = try JSONSerialization.jsonObject(with: Data(language.ingredientJSONExample(measurementSystem: system).utf8)) as! [String: Any]
+        let ingredients = json["ingredients"] as! [[String: String]]
+        precondition(json["servings"] as? Int == 4 && ingredients.count == 3 && ingredients.allSatisfy { $0.values.allSatisfy { !$0.isEmpty } })
     }
 }
 precondition(Language.french.ingredientJSONExample(measurementSystem: nil)
