@@ -253,6 +253,8 @@ private struct InteractiveIngredientGraphCanvas: View {
     @State private var press: IngredientGraphPress?
     @State private var positions: [String: CGPoint] = [:]
     @State private var velocities: [String: CGVector] = [:]
+    @State private var layout = IngredientGraphLayout.empty
+    @State private var isSettled = false
     @State private var draggingNodeID: String?
     @State private var hoveredNodeID: String?
     @State private var hoverViewportPoint: CGPoint?
@@ -273,7 +275,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             )
             let viewport = currentViewport(in: visible)
 
-            TimelineView(.animation(minimumInterval: 1 / 60)) { timeline in
+            TimelineView(.animation(minimumInterval: 1 / 60, paused: isSettled)) { timeline in
                 ZStack(alignment: .topLeading) {
                     Color.clear
                         .contentShape(Rectangle())
@@ -311,7 +313,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                     }
                 }
                 .onAppear {
-                    seedPhysics(in: visible.size, preservingExisting: false)
+                    seedNodes(in: visible.size, preservingExisting: false)
                     lastFrameDate = timeline.date
                     if focusedNodeID != nil {
                         pendingFocusCenter = true
@@ -319,7 +321,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                     }
                 }
                 .onChange(of: timeline.date) { _, date in
-                    stepPhysics(at: date, canvasSize: visible.size)
+                    stepPhysics(at: date)
                     refreshHoveredNode(visible: visible)
                 }
                 .onChange(of: visible) { previous, visible in
@@ -328,13 +330,13 @@ private struct InteractiveIngredientGraphCanvas: View {
                     }
                     let shift = currentViewport(in: visible).positionShift(from: previous)
                     positions = positions.mapValues { CGPoint(x: $0.x + shift.dx, y: $0.y + shift.dy) }
-                    seedPhysics(in: visible.size, preservingExisting: true)
+                    seedNodes(in: visible.size, preservingExisting: true)
                     if pendingFocusCenter {
                         centerOnFocusedNode(in: visible, animated: false)
                     }
                 }
                 .onChange(of: graph.layoutKey) { _, _ in
-                    seedPhysics(in: visible.size, preservingExisting: true)
+                    seedNodes(in: visible.size, preservingExisting: true)
                     hoveredNodeID = nil
                     if pendingFocusCenter {
                         centerOnFocusedNode(in: visible, animated: false)
@@ -362,19 +364,21 @@ private struct InteractiveIngredientGraphCanvas: View {
             .allowsHitTesting(false)
 
             ForEach(graph.nodes) { node in
-                let radius = graph.radius(for: node)
                 let center = positions[node.id] ?? CGPoint(x: visible.width / 2, y: visible.height / 2)
                 let highlight = highlight(for: node, hoveredNeighborNodeIDs: neighborNodeIDs)
 
                 IngredientGraphNodeBubble(
                     node: node,
-                    radius: radius,
+                    radius: graph.radius(for: node),
                     isDragging: draggingNodeID == node.id,
                     highlight: highlight
                 )
+                .scaleEffect(layout.scale)
                 .position(center)
                 .gesture(nodeDragGesture(node: node, visible: visible))
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(node.name)
+                .accessibilityValue(node.occurrenceCount == 1 ? "In 1 recipe" : "In \(node.occurrenceCount) recipes")
                 .accessibilityAddTraits(onNodeClick == nil ? [] : .isButton)
                 .accessibilityAction {
                     onNodeClick?(node)
@@ -478,9 +482,9 @@ private struct InteractiveIngredientGraphCanvas: View {
                 let targetNode = nodeByID[edge.targetID],
                 let endpoints = edgeEndpoints(
                     from: sourceCenter,
-                    sourceRadius: graph.radius(for: sourceNode),
+                    sourceRadius: radius(for: sourceNode),
                     to: targetCenter,
-                    targetRadius: graph.radius(for: targetNode)
+                    targetRadius: radius(for: targetNode)
                 )
             else {
                 continue
@@ -490,7 +494,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             path.move(to: endpoints.start)
             path.addLine(to: endpoints.end)
 
-            var opacity = min(0.16 + CGFloat(edge.recipeCount) * 0.08, 0.58)
+            var opacity = min(0.05 + CGFloat(edge.recipeCount) * 0.06, 0.4)
             var strokeColor = Color.secondary
 
             if let highlightedNodeIDs {
@@ -501,7 +505,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                 let isIncidentToFocusedNode = edge.sourceID == focusNodeID || edge.targetID == focusNodeID
                 if isIncidentToFocusedNode {
                     strokeColor = focusedNode.category?.accentColor ?? .gray
-                    opacity = min(opacity * 1.45, 0.9)
+                    opacity = min(0.35 + opacity, 0.9)
                 } else {
                     opacity *= 0.12
                 }
@@ -534,7 +538,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                 return nil
             }
 
-            let radius = graph.radius(for: node)
+            let radius = radius(for: node)
             let deltaX = graphPoint.x - center.x
             let deltaY = graphPoint.y - center.y
             let distanceSquared = deltaX * deltaX + deltaY * deltaY
@@ -576,7 +580,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                     let pinned = held.isDrag
                         ? currentViewport(in: visible).dragPoint(
                             for: value.location,
-                            radius: graph.radius(for: node)
+                            radius: radius(for: node)
                         )
                         : dragTarget ?? positions[node.id] ?? .zero
                     draggingNodeID = node.id
@@ -585,6 +589,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                     dragTarget = pinned
                     positions[node.id] = pinned
                     velocities[node.id] = .zero
+                    isSettled = false
                 }
             }
             .onEnded { value in
@@ -623,9 +628,15 @@ private struct InteractiveIngredientGraphCanvas: View {
                     viewportOffset = viewport.offset
                 }
             }
-            .onEnded { _ in
+            .onEnded { value in
                 panStartOffset = nil
+                hoverViewportPoint = value.location
+                refreshHoveredNode(visible: visible)
             }
+    }
+
+    private func radius(for node: IngredientGraphNode) -> CGFloat {
+        graph.radius(for: node) * layout.scale
     }
 
     private func currentViewport(in visible: CGRect) -> IngredientGraphViewport {
@@ -641,7 +652,8 @@ private struct InteractiveIngredientGraphCanvas: View {
         }
 
         var viewport = currentViewport(in: visible)
-        viewport.focus(on: point, minimumScale: 1.25)
+        // a library that had to shrink to fit needs more zoom for the same size
+        viewport.focus(on: point, minimumScale: 1.25 / layout.scale)
         pendingFocusCenter = false
 
         if animated {
@@ -675,78 +687,43 @@ private struct InteractiveIngredientGraphCanvas: View {
             viewportOffset = zoomed.offset
             viewportScale = zoomed.scale
         }
+        refreshHoveredNode(visible: visible)
     }
 
-    private func seedPhysics(in canvasSize: CGSize, preservingExisting: Bool) {
-        let layout = graph.positions(in: canvasSize)
-
-        if preservingExisting {
-            var merged = positions
-            var mergedVelocities = velocities
-
-            for node in graph.nodes {
-                if merged[node.id] == nil {
-                    merged[node.id] = layout[node.id]
-                }
-                if mergedVelocities[node.id] == nil {
-                    mergedVelocities[node.id] = .zero
-                }
-            }
-            for staleID in merged.keys where !graph.nodes.contains(where: { $0.id == staleID }) {
-                merged.removeValue(forKey: staleID)
-                mergedVelocities.removeValue(forKey: staleID)
-            }
-            positions = merged
-            velocities = mergedVelocities
-        } else {
-            positions = layout
-            velocities = graph.nodes.reduce(into: [:]) { result, node in
-                result[node.id] = .zero
-            }
-        }
+    //* works out the layout again, and lets the nodes already on screen glide to their new places
+    private func seedNodes(in canvasSize: CGSize, preservingExisting: Bool) {
+        layout = graph.layout(in: canvasSize)
+        let kept = preservingExisting && !reduceMotion ? positions : [:]
+        positions = layout.positions.merging(kept.filter { layout.positions[$0.key] != nil }) { _, existing in existing }
+        velocities = [:]
+        isSettled = false
     }
 
-    private func stepPhysics(at date: Date, canvasSize: CGSize) {
-        guard canvasSize.width > 1, canvasSize.height > 1, !positions.isEmpty else {
-            lastFrameDate = date
+    private func stepPhysics(at date: Date) {
+        let elapsed = date.timeIntervalSince(lastFrameDate ?? date)
+        lastFrameDate = date
+        guard !positions.isEmpty else {
+            isSettled = true
             return
         }
 
-        guard let lastFrameDate else {
-            self.lastFrameDate = date
-            return
+        let drag = draggingNodeID.flatMap { nodeID in
+            dragTarget.map { IngredientGraphPhysics.DragTarget(nodeID: nodeID, point: $0) }
         }
-
-        let rawDelta = date.timeIntervalSince(lastFrameDate)
-        let deltaTime = min(max(rawDelta, 1 / 120), 1 / 30)
-        self.lastFrameDate = date
-
-        var radii: [String: CGFloat] = [:]
-        for node in graph.nodes {
-            radii[node.id] = graph.radius(for: node)
-        }
-
-        var drag: IngredientGraphPhysics.DragTarget?
-        if let draggingNodeID, let dragTarget {
-            drag = IngredientGraphPhysics.DragTarget(nodeID: draggingNodeID, point: dragTarget)
-        }
-
         var transaction = Transaction()
         transaction.disablesAnimations = true
 
         withTransaction(transaction) {
-            let result = IngredientGraphPhysics.step(
+            let next = IngredientGraphPhysics.step(
                 positions: positions,
                 velocities: velocities,
-                radii: radii,
-                edges: graph.edges,
+                homes: layout.positions,
                 dragTarget: drag,
-                canvasSize: canvasSize,
-                spacingMultiplier: graph.spacingMultiplier(in: canvasSize),
-                deltaTime: CGFloat(deltaTime)
+                deltaTime: CGFloat(min(max(elapsed, 1 / 120), 1 / 30))
             )
-            positions = result.positions
-            velocities = result.velocities
+            positions = next.positions
+            velocities = next.velocities
+            isSettled = next.isSettled
         }
     }
 }
@@ -885,7 +862,7 @@ private struct IngredientGraphNodeBubble: View {
     private var fillTopOpacity: Double { isDimmed ? 0.08 : (isFocused ? 0.34 : (isConnected ? 0.20 : 0.24)) }
     private var fillBottomOpacity: Double { isDimmed ? 0.04 : (isFocused ? 0.16 : (isConnected ? 0.10 : 0.10)) }
     private var strokeOpacity: Double { isDimmed ? 0.22 : (isConnected ? 0.9 : 1) }
-    private var countOpacity: Double { isDimmed ? 0.35 : (isConnected ? 0.9 : 1) }
+    private var iconOpacity: Double { isDimmed ? 0.35 : (isConnected ? 0.75 : 1) }
     private var shadowOpacity: Double { isDimmed ? 0.06 : (isDragging ? 0.35 : (isConnected ? 0.14 : 0.18)) }
 
     private var edgeOcclusionColor: Color {
@@ -915,9 +892,8 @@ private struct IngredientGraphNodeBubble: View {
                     lineWidth: isDragging ? 2.5 : 2
                 )
 
-            Text("\(node.occurrenceCount)")
-                .font(.caption.weight(.bold))
-                .foregroundStyle(nodeColor.opacity(countOpacity))
+            IngredientIconView(ingredient: node.name, size: radius * 1.15)
+                .opacity(iconOpacity)
         }
         .frame(width: radius * 2, height: radius * 2)
         .shadow(
@@ -930,8 +906,12 @@ private struct IngredientGraphNodeBubble: View {
             Text(node.name)
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(labelColor)
-                .fixedSize(horizontal: true, vertical: false)
-                .offset(y: radius * 2 + 6)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                // a long name shows whole under the pointer, and stays inside its own cell otherwise
+                .fixedSize(horizontal: isFocused, vertical: true)
+                .frame(width: IngredientGraphLayout.labelWidth)
+                .offset(y: radius * 2 + 5)
                 .opacity(isDimmed ? 0.3 : 1)
         }
         .opacity(isDimmed ? 0.55 : 1)

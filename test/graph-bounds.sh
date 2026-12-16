@@ -56,15 +56,17 @@ func holds(_ viewport: IngredientGraphViewport) -> Bool {
 
 struct Physics {
     var positions: [String: CGPoint]
+    var homes: [String: CGPoint]
     var velocities: [String: CGVector] = [:]
+    var isSettled = false
 
-    mutating func step(in size: CGSize, drag: IngredientGraphPhysics.DragTarget? = nil) {
+    mutating func step(drag: IngredientGraphPhysics.DragTarget? = nil) {
         let next = IngredientGraphPhysics.step(
-            positions: positions, velocities: velocities, radii: radii, edges: graph.edges, dragTarget: drag,
-            canvasSize: size, spacingMultiplier: graph.spacingMultiplier(in: size), deltaTime: 1 / 60
+            positions: positions, velocities: velocities, homes: homes, dragTarget: drag, deltaTime: 1 / 60
         )
         positions = next.positions
         velocities = next.velocities
+        isSettled = next.isSettled
     }
 
     func allInside(_ viewport: IngredientGraphViewport) -> Bool {
@@ -72,6 +74,36 @@ struct Physics {
         return positions.allSatisfy { visible.contains(circle($0.key, at: $0.value, viewport)) }
     }
 }
+
+// the same ingredients always draw the same picture, with room for every circle and the name under it
+var layouts = 0
+for count in [1, 2, 3, 7, 12, 30, 61, 140] {
+    let names = (0..<count).map { "food \($0)" }
+    let groups = [0, 1, 2, 3].map { group in names.enumerated().filter { $0.offset % 4 == group }.map(\.element) }
+    for size in [CGSize(width: 704, height: 560), CGSize(width: 980, height: 748), CGSize(width: 1280, height: 748), CGSize(width: 2300, height: 1200)] {
+        let layout = IngredientGraphLayout(groups: groups, center: names[0], size: size)
+        precondition(layout == IngredientGraphLayout(groups: groups, center: names[0], size: size))
+        precondition(Set(layout.positions.keys) == Set(names) && layout.scale > 0 && layout.scale <= 1)
+        let cells = names.map { name -> CGRect in
+            let point = layout.positions[name]!
+            let reach = 36 * layout.scale
+            return CGRect(
+                x: point.x - 50 * layout.scale, y: point.y - reach, width: 100 * layout.scale, height: reach * 2 + 18 * layout.scale
+            )
+        }
+        for (index, cell) in cells.enumerated() {
+            precondition(
+                cell.minX >= 0 && cell.maxX <= size.width && cell.minY >= 70 && cell.maxY <= size.height,
+                "\(names[index]) of \(count) leaves a \(size) canvas"
+            )
+            precondition(!cells[(index + 1)...].contains { $0.intersects(cell) }, "two of \(count) ingredients overlap")
+        }
+        layouts += 1
+    }
+}
+let shuffled = MainActor.assumeIsolated { IngredientGraphBuilder.build(recipes: recipes.reversed()) }
+let room = CGSize(width: 980, height: 748)
+precondition(shuffled.positions(in: room) == graph.positions(in: room), "the order of the recipes moves the nodes")
 
 // panning and zooming keep the node space inside the visible area, or covering it when zoomed in
 var panCases = 0
@@ -146,26 +178,33 @@ var settleSteps = 0
 var uncovered = 0
 let closed = visibleArea(sidebar: 0)
 for sidebar in sidebars.dropFirst() {
-    var physics = Physics(positions: graph.positions(in: closed.size))
+    let homes = graph.positions(in: closed.size)
+    var physics = Physics(positions: homes, homes: homes)
     let wide = IngredientGraphViewport(visible: closed)
     let dragged = graph.nodes[0].id
     let target = IngredientGraphPhysics.DragTarget(
         nodeID: dragged,
         point: wide.dragPoint(for: CGPoint(x: -50, y: canvas.height / 2), radius: radii[dragged]!)
     )
-    for step in 0..<360 {
-        physics.step(in: closed.size, drag: step < 240 ? target : nil)
+    for step in 0..<180 {
+        physics.step(drag: step < 60 ? target : nil)
         precondition(physics.allInside(wide), "a node leaves the visible area with the sidebar closed")
+        precondition(step >= 60 || physics.positions[dragged] == target.point, "a dragged node left the pointer")
         settleSteps += 1
     }
+    precondition(physics.isSettled && physics.positions == homes, "a node did not return to its place")
 
+    // the sidebar can open right after a node was let go at the left edge
+    physics.positions[dragged] = target.point
     let open = visibleArea(sidebar: sidebar)
     let narrow = IngredientGraphViewport(visible: open)
     uncovered += physics.positions.filter { circle($0.key, at: $0.value, wide).minX < sidebar }.count
     let shift = narrow.positionShift(from: closed)
     physics.positions = physics.positions.mapValues { CGPoint(x: $0.x + shift.dx, y: $0.y + shift.dy) }
-    for _ in 0..<600 {
-        physics.step(in: open.size)
+    physics.homes = graph.positions(in: open.size)
+    for step in 0..<240 {
+        physics.step()
+        guard step >= 120 else { continue }
         precondition(physics.allInside(narrow), "a node stays under the sidebar after it opens")
         for scale in scales where scale <= 1 {
             for offset in [CGSize(width: -9000, height: -9000), CGSize(width: 9000, height: 9000)] {
@@ -175,6 +214,7 @@ for sidebar in sidebars.dropFirst() {
         }
         settleSteps += 1
     }
+    precondition(physics.isSettled && physics.positions == physics.homes)
 }
 // focusing a node brings it inside the visible area, centers interior points, and never breaks the viewport bounds
 var focusCases = 0
@@ -208,7 +248,7 @@ for sidebar in sidebars {
     }
 }
 precondition(uncovered >= sidebars.count - 1, "no node started under the sidebar, so the check proves nothing")
-print("graph bounds: pans and zooms", panCases, "drags", dragCases, "focus", focusCases, "physics steps", settleSteps, "nodes moved out", uncovered)
+print("graph bounds: layouts", layouts, "pans and zooms", panCases, "drags", dragCases, "focus", focusCases, "physics steps", settleSteps, "nodes moved out", uncovered)
 SWIFT
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \

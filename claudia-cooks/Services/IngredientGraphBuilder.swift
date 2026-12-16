@@ -117,100 +117,26 @@ struct IngredientGraphData: Equatable {
     }
 
     func radius(for node: IngredientGraphNode) -> CGFloat {
-        min(15 + CGFloat(node.occurrenceCount - 1) * 5, 38)
+        min(22 + CGFloat(node.occurrenceCount - 1) * 4, 36)
     }
 
     func lineWidth(for edge: IngredientGraphEdge) -> CGFloat {
         min(1.2 + CGFloat(edge.recipeCount - 1) * 1.4, 8)
     }
 
-    /// Scales edge length and layout radii as the graph grows so connected nodes stay separated.
-    func spacingMultiplier(in size: CGSize) -> CGFloat {
-        guard nodes.count > 1 else {
-            return 1
-        }
-
-        let count = CGFloat(nodes.count)
-        let densityBoost = sqrt(count / 3)
-        let canvasSide = max(min(size.width, size.height) - 110, 1)
-        let canvasBoost = canvasSide / 320
-        let requestedMultiplier = min(max(densityBoost, canvasBoost, 1), 3.4)
-        return IngredientGraphPhysics.stableSpacingMultiplier(
-            requestedMultiplier: requestedMultiplier,
-            nodeCount: nodes.count,
-            canvasSize: size
-        )
-    }
-
     func positions(in size: CGSize) -> [String: CGPoint] {
-        guard !nodes.isEmpty else {
-            return [:]
-        }
-
-        let center = CGPoint(x: size.width / 2, y: size.height / 2)
-        let drawableSide = max(min(size.width, size.height) - 110, 1)
-        let spacingScale = spacingMultiplier(in: size)
-        let mainRadius = max(drawableSide * 0.34 * spacingScale, nodes.count == 1 ? 0 : 72 * spacingScale)
-        let categories = clusters
-
-        return categories.enumerated().reduce(into: [:]) { result, categoryEntry in
-            let categoryNodes = nodes
-                .filter { $0.category == categoryEntry.element }
-                .sorted { lhs, rhs in
-                    if lhs.occurrenceCount != rhs.occurrenceCount {
-                        return lhs.occurrenceCount > rhs.occurrenceCount
-                    }
-
-                    return lhs.name.localizedStandardCompare(rhs.name) == .orderedAscending
-                }
-
-            let categoryAngle = Self.layoutAngle(
-                for: categoryEntry.offset,
-                count: max(categories.count, 1)
-            )
-            let categoryCenter = categories.count == 1
-                ? center
-                : Self.layoutPoint(from: center, angle: categoryAngle, radius: mainRadius)
-            let clusterRadius = min(
-                max(CGFloat(categoryNodes.count) * 8 * spacingScale, 24 * spacingScale),
-                max(mainRadius * 0.34, 24 * spacingScale)
-            )
-
-            for nodeEntry in categoryNodes.enumerated() {
-                let node = nodeEntry.element
-                let radius = radius(for: node)
-                let point: CGPoint
-
-                if categoryNodes.count == 1 {
-                    point = categoryCenter
-                } else {
-                    let nodeAngle = categoryAngle
-                        + Self.layoutAngle(
-                            for: nodeEntry.offset,
-                            count: categoryNodes.count,
-                            startsAtTop: false
-                        )
-                    point = Self.layoutPoint(from: categoryCenter, angle: nodeAngle, radius: clusterRadius)
-                }
-
-                result[node.id] = IngredientGraphPhysics.clamp(point, radius: radius, in: size)
-            }
-        }
+        layout(in: size).positions
     }
 
-    private static func layoutAngle(for index: Int, count: Int, startsAtTop: Bool = true) -> Double {
-        guard count > 0 else {
-            return 0
+    //* gives the same picture for the same ingredients, the most used one in the middle and each category in its own wedge
+    func layout(in size: CGSize) -> IngredientGraphLayout {
+        let ranked = nodes.sorted { lhs, rhs in
+            lhs.occurrenceCount != rhs.occurrenceCount ? lhs.occurrenceCount > rhs.occurrenceCount : lhs.id < rhs.id
         }
-
-        let offset = startsAtTop ? -Double.pi / 2 : 0
-        return offset + (2 * Double.pi * Double(index) / Double(count))
-    }
-
-    private static func layoutPoint(from center: CGPoint, angle: Double, radius: CGFloat) -> CGPoint {
-        CGPoint(
-            x: center.x + CGFloat(cos(angle)) * radius,
-            y: center.y + CGFloat(sin(angle)) * radius
+        return IngredientGraphLayout(
+            groups: clusters.map { category in ranked.filter { $0.category == category }.map(\.id) },
+            center: ranked.first?.id,
+            size: size
         )
     }
 }

@@ -137,7 +137,7 @@ private struct IngredientModal: View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
         return VStack(alignment: .leading, spacing: 0) {
-            header(identity, accent: accent)
+            header(identity, recipeCount: usage.recipes.count, accent: accent)
                 .padding(.horizontal, 22)
                 .padding(.top, 20)
                 .padding(.bottom, 16)
@@ -213,7 +213,7 @@ private struct IngredientModal: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func header(_ identity: IngredientIdentity, accent: Color) -> some View {
+    private func header(_ identity: IngredientIdentity, recipeCount: Int, accent: Color) -> some View {
         HStack(alignment: .center, spacing: 12) {
             IngredientIconView(ingredient: inspected.name, size: 24)
                 .frame(width: 46, height: 46)
@@ -225,7 +225,8 @@ private struct IngredientModal: View {
                     .foregroundStyle(.primary)
                     .lineLimit(2)
 
-                let details = [identity.category?.title, identity.variant].compactMap { $0 }
+                let use = recipeCount == 1 ? "Used in 1 recipe" : "Used in \(recipeCount) recipes"
+                let details = [identity.category?.title, identity.variant, recipeCount > 0 ? use : nil].compactMap { $0 }
                 if !details.isEmpty {
                     Text(details.joined(separator: " · "))
                         .font(.callout)
