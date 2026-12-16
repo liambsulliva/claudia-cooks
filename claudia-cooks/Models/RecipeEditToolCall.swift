@@ -8,6 +8,8 @@ import Foundation
 struct RecipeEditPatchResult: Equatable, Sendable {
     var recipe: GeneratedRecipe
     var changes: [RecipeEditAppliedChange]
+    //* the reply asked for another serving count, and the recipe has none to scale from
+    var isMissingServings = false
 }
 
 struct RecipeEditAppliedChange: Equatable, Sendable {
@@ -139,6 +141,8 @@ struct RecipeEditToolArguments: Equatable, Sendable {
     var macros: RecipeMacros?
     var servings: Int?
     var system: CookingMeasurementSystem?
+    //* a label with no command, as in "P7: Serve warm.", which adds the line when it is the next one of its list
+    var canAdd = false
 
     init(
         index: Int? = nil,
@@ -253,34 +257,27 @@ enum RecipeEditToolCallApplier {
     private enum ListMutation {
         case replace(text: String, entry: GeneratedIngredient?, isScaled: Bool)
         case remove
-        //* the reply writes the line as it already is, or two ways that don't agree
-        case keep(isSettled: Bool)
+        //* the reply writes the line as it already is
+        case keep
     }
 
-    //* at most one edit for each line, where new text for it wins over taking it out, in either order
+    //* at most one edit for each line, where the last new text for it counts and wins over taking it out, in either order
     private struct ListMutations {
         var lines: [Int: ListMutation] = [:]
 
         subscript(_ index: Int) -> ListMutation? { lines[index] }
 
         mutating func replace(_ index: Int, with text: String, entry: GeneratedIngredient?, isNew: Bool) {
-            switch lines[index] {
-            case .keep(isSettled: true)?:
-                return
-            case .replace(let other, _, _)?:
-                if isNew, other != text { lines[index] = .keep(isSettled: true) }
-            case .keep?, .remove?, nil:
-                if isNew {
-                    lines[index] = .replace(text: text, entry: entry, isScaled: false)
-                } else if lines[index] == nil {
-                    lines[index] = .keep(isSettled: false)
-                }
+            if isNew {
+                lines[index] = .replace(text: text, entry: entry, isScaled: false)
+            } else if lines[index] == nil {
+                lines[index] = .keep
             }
         }
 
         mutating func remove(_ index: Int) {
             switch lines[index] {
-            case nil, .keep(isSettled: false)?: lines[index] = .remove
+            case nil, .keep?: lines[index] = .remove
             default: return
             }
         }
@@ -297,6 +294,23 @@ enum RecipeEditToolCallApplier {
         let anchorAfterOneBased: Int?
         let text: String
         let entry: GeneratedIngredient?
+    }
+
+    //* the lines a reply numbers on from the end of a list
+    private struct Additions {
+        var inserts: [PendingInsert] = []
+        private var places: [Int] = []
+
+        mutating func number(_ arguments: RecipeEditToolArguments, after count: Int, text: String, entry: GeneratedIngredient? = nil) {
+            guard arguments.canAdd, let index = arguments.index, index > count, index <= count + places.count + 1 else { return }
+            let insert = PendingInsert(anchorAfterOneBased: nil, text: text, entry: entry)
+            if index <= count + places.count {
+                inserts[places[index - count - 1]] = insert
+            } else {
+                places.append(inserts.count)
+                inserts.append(insert)
+            }
+        }
     }
 
     //* resolves all list ops against the pre-patch snapshot and builds each list in one pass
@@ -375,7 +389,8 @@ enum RecipeEditToolCallApplier {
         }
 
         let adjusted = adjustedLines(of: editedRecipe, servings: servings, base: recipe.macros?.servings, system: system)
-        if let servings {
+        let isMissingServings = servings != nil && (recipe.macros?.servings ?? 0) <= 0
+        if let servings, !isMissingServings {
             applyMacrosEdit(
                 currentMacros: &editedRecipe.macros,
                 arguments: RecipeEditToolArguments(macros: RecipeMacros(servings: servings)),
@@ -419,7 +434,7 @@ enum RecipeEditToolCallApplier {
             editedRecipe.figureLines = lines
         }
 
-        return RecipeEditPatchResult(recipe: editedRecipe, changes: changes)
+        return RecipeEditPatchResult(recipe: editedRecipe, changes: changes, isMissingServings: isMissingServings)
     }
 
     //* the lines that change with the serving count and the unit system, by their place in each list
@@ -468,7 +483,7 @@ enum RecipeEditToolCallApplier {
         func add(_ line: String) {
             let heading = RecipeSection(line: line).heading
             if let place = RecipeSection.place(of: heading, in: lines, isExact: true) {
-                edits[place] = .some(line)
+                if line != lines[place] || edits[place]?.flatMap({ $0 }) == nil { edits[place] = .some(line) }
             } else if let place = RecipeSection.place(of: heading, in: added, isExact: true) {
                 added[place] = line
             } else {
@@ -498,7 +513,8 @@ enum RecipeEditToolCallApplier {
             } else if let place = place(of: section.heading, call.arguments) ?? (section.heading.isEmpty && lines.count == 1 ? 0 : nil) {
                 let old = RecipeSection(line: lines[place]).heading
                 let keepsHeading = !old.isEmpty && (section.heading.isEmpty || ModelText.squashed(old) == ModelText.squashed(section.heading))
-                edits[place] = .some(keepsHeading ? "\(old): \(section.body)" : line)
+                let text = keepsHeading ? "\(old): \(section.body)" : line
+                if text != lines[place] || edits[place] == nil { edits[place] = .some(text) }
             } else {
                 add(line)
             }
@@ -519,7 +535,7 @@ enum RecipeEditToolCallApplier {
         let originalLines = originalEntries.map(\.displayLine)
 
         var mutations = ListMutations()
-        var inserts: [PendingInsert] = []
+        var additions = Additions()
 
         for call in calls {
             let name = normalizedToolName(call.name)
@@ -528,13 +544,14 @@ enum RecipeEditToolCallApplier {
                     continue
                 }
                 let entry = call.arguments.ingredientEntry ?? GeneratedIngredient.fromIngredientLine(text)
-                inserts.append(PendingInsert(anchorAfterOneBased: call.arguments.index, text: entry.displayLine, entry: entry))
+                additions.inserts.append(PendingInsert(anchorAfterOneBased: call.arguments.index, text: entry.displayLine, entry: entry))
             } else if name == "replaceingredient" || name == "updateingredient" {
-                guard let text = newText(from: call.arguments),
-                      let targetIndex = resolvedIndex(arguments: call.arguments, in: originalLines) else {
+                guard let text = newText(from: call.arguments) else { continue }
+                let entry = call.arguments.ingredientEntry ?? GeneratedIngredient.fromIngredientLine(text)
+                guard let targetIndex = resolvedIndex(arguments: call.arguments, in: originalLines) else {
+                    additions.number(call.arguments, after: originalLines.count, text: entry.displayLine, entry: entry)
                     continue
                 }
-                let entry = call.arguments.ingredientEntry ?? GeneratedIngredient.fromIngredientLine(text)
                 let isNew = originalLines[targetIndex] != entry.displayLine || originalEntries[targetIndex] != entry
                 mutations.replace(targetIndex, with: entry.displayLine, entry: entry, isNew: isNew)
             } else if name == "removeingredient" || name == "deleteingredient" {
@@ -551,7 +568,7 @@ enum RecipeEditToolCallApplier {
 
         var resultEntries: [GeneratedIngredient] = []
 
-        for insert in inserts where insert.anchorAfterOneBased == 0 {
+        for insert in additions.inserts where insert.anchorAfterOneBased == 0 {
             let entry = insert.entry ?? GeneratedIngredient.fromIngredientLine(insert.text)
             resultEntries.append(entry)
             changes.append(
@@ -595,7 +612,7 @@ enum RecipeEditToolCallApplier {
             }
 
             let oneBased = index + 1
-            for insert in inserts where insert.anchorAfterOneBased == oneBased {
+            for insert in additions.inserts where insert.anchorAfterOneBased == oneBased {
                 let entry = insert.entry ?? GeneratedIngredient.fromIngredientLine(insert.text)
                 resultEntries.append(entry)
                 changes.append(
@@ -611,7 +628,7 @@ enum RecipeEditToolCallApplier {
         }
 
         let maxAnchor = originalEntries.count
-        for insert in inserts where insert.anchorAfterOneBased == nil || (insert.anchorAfterOneBased ?? 0) > maxAnchor {
+        for insert in additions.inserts where insert.anchorAfterOneBased == nil || (insert.anchorAfterOneBased ?? 0) > maxAnchor {
             let entry = insert.entry ?? GeneratedIngredient.fromIngredientLine(insert.text)
             resultEntries.append(entry)
             changes.append(
@@ -637,7 +654,7 @@ enum RecipeEditToolCallApplier {
     ) {
         let original = values
         var mutations = ListMutations()
-        var inserts: [PendingInsert] = []
+        var additions = Additions()
 
         for call in calls {
             let name = normalizedToolName(call.name)
@@ -645,10 +662,11 @@ enum RecipeEditToolCallApplier {
                 guard let text = newText(from: call.arguments) else {
                     continue
                 }
-                inserts.append(PendingInsert(anchorAfterOneBased: call.arguments.index, text: text, entry: nil))
+                additions.inserts.append(PendingInsert(anchorAfterOneBased: call.arguments.index, text: text, entry: nil))
             } else if name.hasPrefix("replace") || name.hasPrefix("update") {
-                guard let text = newText(from: call.arguments),
-                      let targetIndex = resolvedIndex(arguments: call.arguments, in: original) else {
+                guard let text = newText(from: call.arguments) else { continue }
+                guard let targetIndex = resolvedIndex(arguments: call.arguments, in: original) else {
+                    additions.number(call.arguments, after: original.count, text: text)
                     continue
                 }
                 mutations.replace(targetIndex, with: text, entry: nil, isNew: original[targetIndex] != text)
@@ -666,7 +684,7 @@ enum RecipeEditToolCallApplier {
 
         var result: [String] = []
 
-        for insert in inserts where insert.anchorAfterOneBased == 0 {
+        for insert in additions.inserts where insert.anchorAfterOneBased == 0 {
             result.append(insert.text)
             changes.append(
                 RecipeEditAppliedChange(
@@ -704,7 +722,7 @@ enum RecipeEditToolCallApplier {
             }
 
             let oneBased = index + 1
-            for insert in inserts where insert.anchorAfterOneBased == oneBased {
+            for insert in additions.inserts where insert.anchorAfterOneBased == oneBased {
                 result.append(insert.text)
                 changes.append(
                     RecipeEditAppliedChange(
@@ -718,7 +736,7 @@ enum RecipeEditToolCallApplier {
         }
 
         let maxAnchor = original.count
-        for insert in inserts where insert.anchorAfterOneBased == nil || (insert.anchorAfterOneBased ?? 0) > maxAnchor {
+        for insert in additions.inserts where insert.anchorAfterOneBased == nil || (insert.anchorAfterOneBased ?? 0) > maxAnchor {
             result.append(insert.text)
             changes.append(
                 RecipeEditAppliedChange(

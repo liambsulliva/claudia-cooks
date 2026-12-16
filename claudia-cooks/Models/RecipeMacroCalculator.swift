@@ -59,7 +59,7 @@ enum RecipeMacroCalculator {
         }
     }
 
-    //* returns deterministic USDA macros when coverage passes the threshold, else falls back to the model's N: estimate
+    //* returns deterministic USDA macros when coverage passes the threshold, else falls back to the model's N: estimate or its serving count
     static func resolvedMacros(
         for recipe: GeneratedRecipe,
         servings: Int? = nil,
@@ -68,7 +68,7 @@ enum RecipeMacroCalculator {
         if let calculated = calculate(for: recipe, servings: servings, library: library) {
             return calculated
         }
-        if let existing = recipe.macros, existing.hasNutrition {
+        if let existing = recipe.macros, existing.hasNutrition || (existing.servings ?? 0) > 0 {
             return existing
         }
         return nil
