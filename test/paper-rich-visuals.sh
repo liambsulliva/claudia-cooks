@@ -61,7 +61,10 @@ precondition(chart("- Calories: 1,200 kcal").contains(">1200</b>") && !chart("- 
 precondition(chart("- *Protein*: **32.4 g** (28%)").contains("--share: 100.0") && chart("- Protein: 32.4 g").contains(">32 g</b>"))
 precondition(chart("- Protein: 10 g", "- Fiber: 8 g <b>").contains("<div class=\"macro-note\">Fiber: 8 g &lt;b&gt;</div>"))
 precondition(chart("- Fat: 0 g").contains(">0 g</b>") && !chart("- Fat: 0 g").contains("%<"))
-precondition(chart("- Servings: 4").contains("<h2>Nutrition") && chart("Not worked out yet.").contains("<h2>Nutrition"))
+let onlyCount = chart("- Servings: 4")
+precondition(onlyCount.contains(">Serves 4</span>") && onlyCount.contains("class=\"macro-chart\"") && !onlyCount.contains("<h2>Nutrition"), onlyCount)
+precondition(!onlyCount.contains("macro-ring") && !onlyCount.contains("macro-row") && !onlyCount.contains("Per serving"), onlyCount)
+precondition(chart("- Servings: 4", "- Fiber: 8 g").contains("<h2>Nutrition") && chart("Not worked out yet.").contains("<h2>Nutrition"))
 precondition(body(nutrition).contains("<h2>Nutrition") && !body(nutrition).contains("macro-chart"))
 
 // each ingredient line starts with its food's icon, and no other list does
@@ -291,6 +294,15 @@ await motion("a review", from: plain, to: plain.replacingOccurrences(of: "165°F
     show(after);
     return names('.is-updating') === '170°F' && \(moving) === 1 || names('.is-entering, .is-updating');
     """)
+
+// a recipe with only a serving count saves it back, and a redraw keeps it
+let counted = paper(nutrition: "## Nutrition\n\n- Servings: 4")
+await show(counted)
+await check("var chart = document.querySelector('.macro-chart'); return chart.textContent === 'Serves 4' && !chart.querySelector('svg') && chart.scrollWidth <= chart.clientWidth;", "only a serving count")
+expect(await saved("a page with only a serving count"), counted, "saving only a serving count")
+expect(RecipeMarkdownRecipeParser.parse(posts.last!, framework: .bowls)!.macros, RecipeMacros(servings: 4), "the saved serving count")
+await show(posts.last!)
+await check("return document.querySelector('.macro-chart').textContent === 'Serves 4';", "the count after a redraw")
 
 // the classes come off once the motion is over, and saving meanwhile adds nothing
 await check("\(swap(paper(nutrition: ""))) \(swap(changed)) return \(moving) > 0 || matchMedia('(prefers-reduced-motion: reduce)').matches;", "a chart to settle")
