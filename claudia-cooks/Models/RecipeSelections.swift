@@ -96,8 +96,25 @@ struct RecipeSelections: Equatable {
         !isAtTotalCap && !isAtCategoryCap(category)
     }
 
-    func canAddCustomItem(in category: IngredientCategory) -> Bool {
-        canSelectMore(in: category) && customItems(for: category).count < Self.maxCustomItemsPerCategory
+    //* picked ingredients that are kept on this Mac don't use up a custom slot
+    func canAddCustomItem(in category: IngredientCategory, keeping kept: [String] = []) -> Bool {
+        canSelectMore(in: category)
+            && unkeptCustomItems(for: category, keeping: kept).count < Self.maxCustomItemsPerCategory
+    }
+
+    func unkeptCustomItems(for category: IngredientCategory, keeping kept: [String]) -> [String] {
+        let keptKeys = Set(kept.map(Self.customItemKey))
+        return customItems(for: category).filter { !keptKeys.contains(Self.customItemKey($0)) }
+    }
+
+    func hasCustomItem(_ item: String, in category: IngredientCategory) -> Bool {
+        let key = Self.customItemKey(item)
+        return customItems(for: category).contains { Self.customItemKey($0) == key }
+    }
+
+    //* two names are the same ingredient when only case or spacing differs
+    static func customItemKey(_ name: String) -> String {
+        name.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
     }
 
     func customItems(for category: IngredientCategory) -> [String] {
@@ -214,7 +231,7 @@ struct RecipeSelections: Equatable {
     }
 
     @discardableResult
-    mutating func addCustomItem(_ raw: String, in category: IngredientCategory) -> Bool {
+    mutating func addCustomItem(_ raw: String, in category: IngredientCategory, keeping kept: [String] = []) -> Bool {
         let cleaned = raw
             .replacingOccurrences(of: ",", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -223,23 +240,37 @@ struct RecipeSelections: Equatable {
         }
 
         let capped = String(cleaned.prefix(Self.maxCustomItemLength))
-        var existing = customItems(for: category)
-        guard !existing.contains(where: { $0.caseInsensitiveCompare(capped) == .orderedSame }) else {
+        guard !hasCustomItem(capped, in: category) else {
             return false
         }
-        guard canAddCustomItem(in: category) else {
+        let keptName = kept.first { Self.customItemKey($0) == Self.customItemKey(capped) }
+        guard keptName == nil ? canAddCustomItem(in: category, keeping: kept) : canSelectMore(in: category) else {
             return false
         }
 
-        existing.append(capped)
-        storeCustomItems(existing, for: category)
+        storeCustomItems(customItems(for: category) + [keptName ?? capped], for: category)
         return true
     }
 
-    mutating func removeCustomItem(_ item: String, in category: IngredientCategory) {
-        let remaining = customItems(for: category).filter {
-            $0.caseInsensitiveCompare(item) != .orderedSame
+    //* picks or unpicks a kept ingredient, and returns to the generated recipe's own wording once the picks match it again
+    mutating func toggleKeptItem(_ item: String, in category: IngredientCategory, generated: RecipeSelections? = nil) {
+        if hasCustomItem(item, in: category) {
+            removeCustomItem(item, in: category)
+        } else if canSelectMore(in: category) {
+            storeCustomItems(customItems(for: category) + [item], for: category)
+        } else {
+            return
         }
+
+        let picked = Set(customItems(for: category).map(Self.customItemKey))
+        if let generated, picked == Set(generated.customItems(for: category).map(Self.customItemKey)) {
+            otherText[category] = generated.otherText[category]
+        }
+    }
+
+    mutating func removeCustomItem(_ item: String, in category: IngredientCategory) {
+        let key = Self.customItemKey(item)
+        let remaining = customItems(for: category).filter { Self.customItemKey($0) != key }
         storeCustomItems(remaining, for: category)
     }
 

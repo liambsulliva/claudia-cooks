@@ -315,9 +315,9 @@ final class RecipeBuilderViewModel {
     }
 
     @discardableResult
-    func addCustomIngredient(_ text: String, in category: IngredientCategory) -> Bool {
-        guard selections.addCustomItem(text, in: category) else {
-            if !selections.canAddCustomItem(in: category) { rejectedTag = UUID() }
+    func addCustomIngredient(_ text: String, in category: IngredientCategory, keeping kept: [String] = []) -> Bool {
+        guard selections.addCustomItem(text, in: category, keeping: kept) else {
+            if !selections.canAddCustomItem(in: category, keeping: kept) { rejectedTag = UUID() }
             return false
         }
 
@@ -329,7 +329,13 @@ final class RecipeBuilderViewModel {
         return true
     }
 
+    func toggleKeptIngredient(_ item: String, in category: IngredientCategory) {
+        applyTagChange { $0.toggleKeptItem(item, in: category, generated: lastGeneratedSelections) }
+    }
+
     func removeCustomIngredient(_ item: String, in category: IngredientCategory) {
+        // an unpicked kept ingredient isn't in the recipe, so removing it must not save or regenerate anything
+        guard selections.hasCustomItem(item, in: category) else { return }
         selections.removeCustomItem(item, in: category)
         persistSelectionsAndRefreshPreview()
         scheduleGenerationIfMakeupChanged()

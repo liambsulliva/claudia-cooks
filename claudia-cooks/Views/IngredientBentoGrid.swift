@@ -210,6 +210,7 @@ struct IngredientBentoGrid: View {
     let onToggle: (String, IngredientCategory) -> Void
     let onToggleVariant: (String, String, IngredientCategory) -> Void
     let onAddCustomItem: (String, IngredientCategory) -> Bool
+    let onToggleKeptItem: (String, IngredientCategory) -> Void
     let onRemoveCustomItem: (String, IngredientCategory) -> Void
 
     @State private var libraryPairings = IngredientPairings()
@@ -281,8 +282,15 @@ struct IngredientBentoGrid: View {
             selectionCount: selections.selectionCount(for: cell.category),
             isAtCategoryCap: selections.isAtCategoryCap(cell.category),
             isAtTotalCap: selections.isAtTotalCap,
-            customItems: selections.customItems(for: cell.category),
-            canAddCustomItem: selections.canAddCustomItem(in: cell.category),
+            customItems: selections.unkeptCustomItems(
+                for: cell.category, keeping: ingredientCatalog.keptItems(for: cell.category)
+            ),
+            isKeptItemPicked: { item in
+                selections.hasCustomItem(item, in: cell.category)
+            },
+            canAddCustomItem: selections.canAddCustomItem(
+                in: cell.category, keeping: ingredientCatalog.keptItems(for: cell.category)
+            ),
             suggestedOptions: suggestedOptions,
             onToggle: { onToggle($0, cell.category) },
             onToggleVariant: { base, variant in
@@ -290,6 +298,9 @@ struct IngredientBentoGrid: View {
             },
             onAddCustomItem: { text in
                 onAddCustomItem(text, cell.category)
+            },
+            onToggleKeptItem: { item in
+                onToggleKeptItem(item, cell.category)
             },
             onRemoveCustomItem: { item in
                 onRemoveCustomItem(item, cell.category)
@@ -319,6 +330,9 @@ private struct IngredientPairingSource: Equatable {
         },
         onAddCustomItem: { text, category in
             selections.addCustomItem(text, in: category)
+        },
+        onToggleKeptItem: { item, category in
+            selections.toggleKeptItem(item, in: category)
         },
         onRemoveCustomItem: { item, category in
             selections.removeCustomItem(item, in: category)

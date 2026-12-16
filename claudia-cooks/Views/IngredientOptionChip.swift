@@ -19,6 +19,8 @@ struct IngredientOptionChip: View {
     @Binding var isMenuPresented: Bool
     let onToggle: () -> Void
     let onToggleVariant: (String) -> Void
+    //* set for an ingredient the user kept, which shows an X and has no types
+    var onRemove: (() -> Void)? = nil
 
     @State private var suppressNextTap = false
     @State private var isHoldSelecting = false
@@ -27,7 +29,7 @@ struct IngredientOptionChip: View {
     @State private var chipGlobalFrame: CGRect = .zero
 
     private var variants: [String]? {
-        ingredientCatalog.variants(for: option)
+        onRemove == nil ? ingredientCatalog.variants(for: option) : nil
     }
 
     private var isActive: Bool {
@@ -58,6 +60,18 @@ struct IngredientOptionChip: View {
 
     var body: some View {
         chipButton
+            // laid over the chip, so it stays bright and clickable while the chip is dimmed at a limit
+            .overlay(alignment: .trailing) {
+                if let onRemove {
+                    ChipIconButton(
+                        systemImage: "xmark",
+                        label: "Remove \(option) for good",
+                        helpText: "Remove \(option) from every recipe's choices. Saved recipes keep their text.",
+                        action: onRemove
+                    )
+                    .padding(.trailing, 5)
+                }
+            }
             .background {
                 // only the chip with an open menu tracks its frame, so a scroll writes no state in the others
                 if isMenuPresented {
@@ -154,6 +168,7 @@ struct IngredientOptionChip: View {
 
         let hints = [
             suggestionHint,
+            keptHint,
             variants != nil ? "Click to select. Right-click or press and hold for types." : nil,
         ]
         return hints.compactMap { $0 }.joined(separator: " ")
@@ -163,9 +178,15 @@ struct IngredientOptionChip: View {
         showsSuggestion ? "Suggested, it goes well with what you have picked." : nil
     }
 
+    private var keptHint: String? {
+        guard onRemove != nil, !isDisabledByCap else { return nil }
+        return isActive ? "Click to take \(option) out of this recipe." : "Click to add \(option) to this recipe."
+    }
+
     private var chipAccessibilityHint: String {
         let hints = [
             suggestionHint,
+            keptHint,
             variants != nil ? "Right-click or press and hold to choose a type." : nil,
         ]
         return hints.compactMap { $0 }.joined(separator: " ")
@@ -201,6 +222,7 @@ struct IngredientOptionChip: View {
                     .foregroundStyle(isActive ? category.accentColor.opacity(0.9) : Color.appSecondaryText)
             }
         }
+        .padding(.trailing, onRemove == nil ? 0 : ChipIconButton.size)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -319,6 +341,30 @@ struct IngredientOptionChip: View {
         }
 
         return variants[index]
+    }
+}
+
+//* the small checkmark or X at the end of a custom ingredient's chip
+struct ChipIconButton: View {
+    static let size: CGFloat = 16
+
+    let systemImage: String
+    let label: String
+    let helpText: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundStyle(Color.appSecondaryText)
+                .frame(width: Self.size, height: Self.size)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .clickablePointer()
+        .help(helpText)
+        .accessibilityLabel(label)
     }
 }
 

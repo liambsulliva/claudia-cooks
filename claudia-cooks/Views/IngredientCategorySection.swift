@@ -17,13 +17,22 @@ struct IngredientCategorySection: View {
     let selectionCount: Int
     let isAtCategoryCap: Bool
     let isAtTotalCap: Bool
+    //* the open recipe's custom items that aren't kept
     let customItems: [String]
+    let isKeptItemPicked: (String) -> Bool
     let canAddCustomItem: Bool
     var suggestedOptions: Set<String> = []
     let onToggle: (String) -> Void
     let onToggleVariant: (String, String) -> Void
     let onAddCustomItem: (String) -> Bool
+    let onToggleKeptItem: (String) -> Void
     let onRemoveCustomItem: (String) -> Void
+
+    //! isKept is part of the identity, since the grid goes on drawing the old chip when one ID changes from custom to kept
+    private struct CustomChip: Hashable {
+        let name: String
+        let isKept: Bool
+    }
 
     @State private var isAddingCustom = false
     @State private var customDraft = ""
@@ -161,10 +170,17 @@ struct IngredientCategorySection: View {
 
     @ViewBuilder
     private var customIngredientRow: some View {
-        if !customItems.isEmpty || isAddingCustom || canAddCustomItem {
+        let chips = ingredientCatalog.keptItems(for: category).map { CustomChip(name: $0, isKept: true) }
+            + customItems.map { CustomChip(name: $0, isKept: false) }
+
+        if !chips.isEmpty || isAddingCustom || canAddCustomItem {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
-                ForEach(customItems, id: \.self) { item in
-                    customItemChip(item)
+                ForEach(chips, id: \.self) { chip in
+                    if chip.isKept {
+                        keptItemChip(chip.name)
+                    } else {
+                        customItemChip(chip.name)
+                    }
                 }
 
                 if isAddingCustom {
@@ -176,6 +192,25 @@ struct IngredientCategorySection: View {
         }
     }
 
+    private func keptItemChip(_ item: String) -> some View {
+        IngredientOptionChip(
+            option: item,
+            category: category,
+            selectionState: IngredientOptionSelectionState(isBaseSelected: isKeptItemPicked(item), variants: []),
+            isDimmedAtCap: isDimmedAtCap,
+            capHelpText: capHelpText,
+            isMenuPresented: .constant(false),
+            onToggle: { onToggleKeptItem(item) },
+            onToggleVariant: { _ in },
+            onRemove: {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                    ingredientCatalog.removeKept(item, in: category)
+                    onRemoveCustomItem(item)
+                }
+            }
+        )
+    }
+
     private func customItemChip(_ item: String) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
@@ -185,20 +220,31 @@ struct IngredientCategorySection: View {
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .help(item)
 
             Spacer(minLength: 2)
 
-            Button {
-                onRemoveCustomItem(item)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(Color.appSecondaryText)
-                    .frame(width: 16, height: 16)
+            HStack(spacing: 2) {
+                if ingredientCatalog.canKeep(item, in: category) {
+                    ChipIconButton(
+                        systemImage: "checkmark",
+                        label: "Keep \(item)",
+                        helpText: "Keep \(item) in \(category.title) for every recipe."
+                    ) {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                            ingredientCatalog.keep(item, in: category)
+                        }
+                    }
+                }
+
+                ChipIconButton(
+                    systemImage: "xmark",
+                    label: "Remove \(item)",
+                    helpText: "Remove \(item) from this recipe."
+                ) {
+                    onRemoveCustomItem(item)
+                }
             }
-            .buttonStyle(.plain)
-            .clickablePointer()
-            .accessibilityLabel("Remove \(item)")
         }
         .padding(.leading, 9)
         .padding(.trailing, 5)
@@ -288,12 +334,14 @@ struct IngredientCategorySection: View {
         isAtCategoryCap: selections.isAtCategoryCap(.protein),
         isAtTotalCap: selections.isAtTotalCap,
         customItems: selections.customItems(for: .protein),
+        isKeptItemPicked: { selections.hasCustomItem($0, in: .protein) },
         canAddCustomItem: selections.canAddCustomItem(in: .protein),
         onToggle: { selections.toggle($0, in: .protein) },
         onToggleVariant: { base, variant in
             selections.toggle(base: base, variant: variant, in: .protein)
         },
         onAddCustomItem: { selections.addCustomItem($0, in: .protein) },
+        onToggleKeptItem: { selections.toggleKeptItem($0, in: .protein) },
         onRemoveCustomItem: { selections.removeCustomItem($0, in: .protein) }
     )
     .padding()

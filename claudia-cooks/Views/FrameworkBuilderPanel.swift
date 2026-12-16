@@ -7,6 +7,8 @@
 import SwiftUI
 
 struct FrameworkBuilderPanel: View {
+    @Environment(IngredientCatalogStore.self) private var ingredientCatalog
+
     let framework: RecipeFramework
     @Bindable var viewModel: RecipeBuilderViewModel
     @Binding var openVariantMenu: (category: IngredientCategory, option: String)?
@@ -31,7 +33,12 @@ struct FrameworkBuilderPanel: View {
                         viewModel.toggleVariant(variant, for: base, in: category)
                     },
                     onAddCustomItem: { text, category in
-                        viewModel.addCustomIngredient(text, in: category)
+                        viewModel.addCustomIngredient(
+                            text, in: category, keeping: ingredientCatalog.keptItems(for: category)
+                        )
+                    },
+                    onToggleKeptItem: { item, category in
+                        viewModel.toggleKeptIngredient(item, in: category)
                     },
                     onRemoveCustomItem: { item, category in
                         viewModel.removeCustomIngredient(item, in: category)

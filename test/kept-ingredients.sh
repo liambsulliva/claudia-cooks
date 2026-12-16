@@ -1,0 +1,248 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../claudia-cooks"
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+cat > "$out/main.swift" <<'SWIFT'
+import AppKit
+import SwiftUI
+
+extension Notification.Name {
+    static let activeModelSelectionDidChange = Notification.Name("activeModelSelectionDidChange")
+}
+
+enum MLXModelCatalog {
+    struct Option { let displayName: String }
+    static func option(for name: String) -> Option { Option(displayName: name) }
+}
+
+final class MLXSetupViewModel {
+    var modelAvailability: String?
+    var onModelReady: (() -> Void)?
+    init(generationService: RecipeGenerationService) {}
+    func refreshAvailability() async {}
+}
+
+actor InferenceActivityTracker {
+    static let shared = InferenceActivityTracker()
+    var isBusy: Bool { false }
+}
+
+final class RecipeGenerationService {
+    var usesExplicitGenerateTrigger = true
+    var activeModelName = "fake"
+    var lastAvailability: Bool? = true
+    func prewarmIfNeeded(for framework: RecipeFramework) {}
+    static func summarizePreferenceCache(_ text: String) async throws -> String { text }
+    func generateRecipe(
+        framework: RecipeFramework, selections: RecipeSelections,
+        onPartialResponse: (@Sendable (GeneratedRecipe) -> Void)?
+    ) async throws -> GeneratedRecipe { throw CancellationError() }
+    func editRecipe(
+        _ recipe: GeneratedRecipe, framework: RecipeFramework, editPrompt: String
+    ) async throws -> RecipeEditPatchResult { throw CancellationError() }
+}
+
+extension View {
+    func keepsTextFocus() -> some View { self }
+}
+
+let suite = "kept-ingredients-\(UUID().uuidString)"
+let defaults = UserDefaults(suiteName: suite)!
+func relaunched() -> IngredientCatalogStore { IngredientCatalogStore(defaults: defaults) }
+
+// the kept list: one entry per name, nothing built in, and it outlives the app
+var catalog = relaunched()
+precondition(catalog.keptItems(for: .protein).isEmpty)
+precondition(!catalog.canKeep("  ", in: .protein))
+precondition(!catalog.canKeep(" cHicken ", in: .protein) && catalog.canKeep("Chicken", in: .produce))
+precondition(!catalog.canKeep("goat   cheese", in: .dairy))
+catalog.keep("Goat   Shoulder", in: .protein)
+catalog.keep(" goat shoulder", in: .protein)
+catalog.keep("Chicken", in: .protein)
+catalog.keep("Paneer", in: .dairy)
+precondition(catalog.keptItems(for: .protein) == ["Goat Shoulder"])
+precondition(!catalog.canKeep("GOAT shoulder ", in: .protein) && catalog.canKeep("Goat Shoulder", in: .carbs))
+catalog = relaunched()
+precondition(catalog.keptItems(for: .protein) == ["Goat Shoulder"] && catalog.keptItems(for: .dairy) == ["Paneer"])
+catalog.removeKept("goat  SHOULDER", in: .protein)
+precondition(relaunched().keptItems(for: .protein).isEmpty && relaunched().keptItems(for: .dairy) == ["Paneer"])
+precondition(catalog.canKeep("Goat Shoulder", in: .protein))
+
+// limits: picked kept ingredients count toward the category and the dish, never toward the two custom slots
+let kept = ["Ramps", "Okra"]
+var selections = RecipeSelections()
+precondition(selections.selectionCount(for: .produce) == 0)
+selections.toggleKeptItem("Ramps", in: .produce)
+selections.toggleKeptItem("Okra", in: .produce)
+precondition(selections.selectionCount(for: .produce) == 2 && selections.totalSelectionCount == 2)
+precondition(!selections.canAddCustomItem(in: .produce) && selections.canAddCustomItem(in: .produce, keeping: kept))
+precondition(selections.addCustomItem("Nopales", in: .produce, keeping: kept))
+precondition(selections.addCustomItem("Salsify", in: .produce, keeping: kept))
+precondition(selections.unkeptCustomItems(for: .produce, keeping: kept) == ["Nopales", "Salsify"])
+precondition(selections.isAtCategoryCap(.produce))
+let full = selections
+selections.toggleKeptItem("Fennel", in: .produce)
+precondition(selections == full, "a kept ingredient went past the category limit")
+selections.toggleKeptItem("okra", in: .produce)
+precondition(selections.customItems(for: .produce) == ["Ramps", "Nopales", "Salsify"])
+precondition(!selections.canAddCustomItem(in: .produce, keeping: kept), "a third custom item fits")
+precondition(!selections.addCustomItem("Fennel", in: .produce, keeping: kept))
+// typing a kept name picks the kept one, even with both custom slots taken
+precondition(selections.addCustomItem(" oKRA", in: .produce, keeping: kept))
+precondition(selections.customItems(for: .produce).last == "Okra")
+precondition(!selections.addCustomItem("ok ra", in: .produce, keeping: kept))
+precondition(!selections.addCustomItem("RAMPS", in: .produce, keeping: kept))
+
+var dish = RecipeSelections()
+for category in IngredientCategory.allCases {
+    for option in IngredientCatalog.options(for: category).prefix(category.maxSelectionCount) { dish.toggle(option, in: category) }
+}
+precondition(dish.isAtTotalCap)
+dish.toggle("Garlic", in: .aromatics)
+let open = IngredientCategory.allCases.first { dish.canSelectMore(in: $0) }!
+dish.toggleKeptItem("Okra", in: open)
+precondition(dish.isAtTotalCap && dish.hasCustomItem("okra", in: open))
+
+// a saved recipe's custom items load as written
+let stored = StoredRecipeSelections(otherText: ["produce": "ramps,Nopales , Salsify, Fennel"])
+precondition(RecipeSelections(stored: stored).customItems(for: .produce) == ["ramps", "Nopales", "Salsify", "Fennel"])
+precondition(RecipeSelections(stored: stored).stored == stored)
+
+// the open recipe: unpicking and picking again leaves it as generated, and an unpicked removal touches nothing
+func recipe() -> GeneratedRecipe {
+    var recipe = GeneratedRecipe(
+        title: "Bowl", summary: "A quick dinner.", macros: nil, ingredients: [],
+        steps: ["Heat the oil.", "Cook the ramps.", "Serve over the rice."], tips: []
+    )
+    recipe.applyStructuredIngredientEntries([GeneratedIngredient(quantity: "1 bunch", name: "ramps")])
+    return recipe
+}
+let generated = RecipeSelections(stored: StoredRecipeSelections(otherText: ["produce": "ramps, Nopales"]))
+let model = RecipeBuilderViewModel(framework: .bowls, generationService: RecipeGenerationService())
+model.loadRecipeState(selections: generated, hadPersistedGeneratedRecipe: true)
+model.currentRecipe = recipe()
+let paper = model.recipeMarkdown
+var saves = 0
+model.onSelectionsChanged = { _ in saves += 1 }
+model.toggleKeptIngredient("Ramps", in: .produce)
+precondition(model.selections.customItems(for: .produce) == ["Nopales"] && model.hasStaleSelections && saves == 1)
+model.toggleKeptIngredient("Ramps", in: .produce)
+precondition(model.selections == generated && !model.hasStaleSelections && saves == 2, "\(model.selections.otherText)")
+model.removeCustomIngredient("Okra", in: .produce)
+precondition(saves == 2 && model.selections == generated)
+model.removeCustomIngredient("RAMPS", in: .produce)
+precondition(saves == 3 && model.selections.customItems(for: .produce) == ["Nopales"])
+precondition(model.recipeMarkdown == paper && model.currentRecipe?.ingredientEntries.first?.name == "ramps")
+precondition(model.addCustomIngredient("Okra", in: .produce, keeping: kept) && model.rejectedTag == nil)
+
+// the chips themselves
+struct Section: View {
+    let model: RecipeBuilderViewModel
+    @State private var openVariantMenu: (category: IngredientCategory, option: String)?
+    var body: some View {
+        IngredientBentoGrid(
+            categories: [.protein], selections: model.selections, openVariantMenu: $openVariantMenu,
+            onToggle: { model.toggle($0, in: $1) },
+            onToggleVariant: { model.toggleVariant($1, for: $0, in: $2) },
+            onAddCustomItem: { model.addCustomIngredient($0, in: $1, keeping: catalog.keptItems(for: $1)) },
+            onToggleKeptItem: { model.toggleKeptIngredient($0, in: $1) },
+            onRemoveCustomItem: { model.removeCustomIngredient($0, in: $1) }
+        )
+        .padding(12)
+        .environment(catalog)
+    }
+}
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let chips = RecipeBuilderViewModel(framework: .bowls, generationService: RecipeGenerationService())
+let hosting = NSHostingView(rootView: Section(model: chips))
+hosting.appearance = NSAppearance(named: .aqua)
+let window = NSWindow(
+    contentRect: CGRect(x: -3000, y: 0, width: 420, height: 420), styleMask: [.borderless], backing: .buffered, defer: false
+)
+window.contentView = hosting
+window.orderFrontRegardless()
+//! SwiftUI fills in its accessibility tree only for an assistive app, and its nodes don't declare NSAccessibilityProtocol
+app.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+
+struct Element {
+    let node: NSObject
+    private func read(_ name: String) -> Any? {
+        let selector = NSSelectorFromString(name)
+        return node.responds(to: selector) ? node.perform(selector)?.takeUnretainedValue() : nil
+    }
+    var label: String? { read("accessibilityLabel") as? String }
+    var help: String? { read("accessibilityHelp") as? String }
+    var isButton: Bool { read("accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
+    var all: [Element] {
+        [self] + (read("accessibilityChildren") as? [NSObject] ?? []).flatMap { Element(node: $0).all }
+    }
+    func press() {
+        typealias Press = @convention(c) (NSObject, Selector) -> Bool
+        let selector = NSSelectorFromString("accessibilityPerformPress")
+        precondition(unsafeBitCast(node.method(for: selector), to: Press.self)(node, selector), "\(label ?? "a button") did not take the press")
+    }
+}
+func button(_ label: String) -> Element? { Element(node: hosting).all.first { $0.isButton && $0.label == label } }
+func until(_ what: String, _ condition: () -> Bool) async {
+    for _ in 0..<200 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+    precondition(condition(), what + ", buttons: \(Element(node: hosting).all.filter(\.isButton).compactMap(\.label))")
+}
+func snapshot(_ name: String) async {
+    guard let folder = ProcessInfo.processInfo.environment["KEPT_SNAPSHOTS"] else { return }
+    try? await Task.sleep(for: .milliseconds(400))
+    let image = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds)!
+    hosting.cacheDisplay(in: hosting.bounds, to: image)
+    try! image.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(folder)/\(name).png"))
+}
+
+await until("the chips appear") { button("Chicken") != nil }
+precondition(chips.addCustomIngredient("Goat", in: .protein))
+await until("a new custom chip offers both buttons") { button("Keep Goat") != nil && button("Remove Goat") != nil }
+precondition(button("Keep Goat")!.help?.isEmpty == false && button("Remove Goat")!.help?.isEmpty == false)
+await snapshot("1-custom")
+button("Keep Goat")!.press()
+await until("the kept chip has only its X") {
+    button("Keep Goat") == nil && button("Remove Goat") == nil && button("Remove Goat for good") != nil && button("Goat") != nil
+}
+precondition(catalog.keptItems(for: .protein) == ["Goat"] && chips.selections.hasCustomItem("Goat", in: .protein))
+precondition(button("Remove Goat for good")!.help?.isEmpty == false && button("Goat")!.help?.isEmpty == false)
+await snapshot("2-kept-picked")
+button("Goat")!.press()
+await until("a click unpicks it") { !chips.selections.hasCustomItem("Goat", in: .protein) }
+precondition(button("Goat") != nil && chips.selections.isEmpty)
+await snapshot("3-kept-unpicked")
+button("Goat")!.press()
+await until("a second click picks it") { chips.selections.hasCustomItem("Goat", in: .protein) }
+
+// another recipe shows it unpicked, and its X works while the category is full
+chips.loadRecipeState(selections: RecipeSelections(), hadPersistedGeneratedRecipe: false)
+chips.toggle("Chicken", in: .protein)
+chips.toggle("Beef", in: .protein)
+await until("the next recipe has the chip") { button("Goat").map { $0.help?.contains("Click to add") != true } == true }
+await snapshot("4-kept-at-the-limit")
+button("Remove Goat for good")!.press()
+await until("the chip goes") { button("Goat") == nil }
+precondition(relaunched().keptItems(for: .protein).isEmpty && chips.selections.selectionCount(for: .protein) == 2)
+
+// a built-in name typed as a custom item has no checkmark
+chips.loadRecipeState(selections: RecipeSelections(), hadPersistedGeneratedRecipe: false)
+precondition(chips.addCustomIngredient("tofu", in: .protein))
+await until("the typed tofu shows") { button("Remove tofu") != nil }
+precondition(button("Keep tofu") == nil)
+
+defaults.removePersistentDomain(forName: suite)
+print("Kept ingredients survive a relaunch, follow the limits, match loosely and pick, unpick and remove from their chips")
+SWIFT
+swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
+    $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
+    Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/IngredientGraphPhysics.swift \
+    Utilities/AppPalette.swift Utilities/ThemeStore.swift \
+    Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/IngredientGraphBuilder.swift \
+    Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
+    Utilities/RecipeLibraryFileNaming.swift ViewModels/RecipeBuilderViewModel.swift \
+    Views/IngredientBentoGrid.swift Views/IngredientCategorySection.swift Views/IngredientOptionChip.swift \
+    Views/IngredientVariantMenu*.swift Views/IngredientIconView.swift Views/IngredientCategory+Style.swift \
+    Views/ClickablePointer.swift "$out/main.swift" -o "$out/test"
+"$out/test"
