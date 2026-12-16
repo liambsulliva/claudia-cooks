@@ -226,7 +226,8 @@ nonisolated struct RecipeNumber: Sendable {
     static func leading(_ text: Substring) -> RecipeNumber? {
         guard let first = text.first else { return nil }
         if first.isLetter { return spelled(text) }
-        guard let number = written(text) else { return nil }
+        // past this it is no amount to cook with, and too large to count
+        guard let number = written(text), number.value < 1_000_000 else { return nil }
         let next = text[number.end...].first
         return next == "%" || next == "°" || next == "º" || next?.isNumber == true ? nil : number
     }

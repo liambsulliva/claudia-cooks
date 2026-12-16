@@ -125,9 +125,7 @@ enum SidebarRecipeRename {
     static func markdown(_ markdown: String, titled title: String, framework: RecipeFramework) -> String {
         var lines = markdown.components(separatedBy: "\n")
         let headings = lines.indices.filter { isTitleHeading(lines[$0]) }
-        // the parser reads the last heading, and unparsed text shows its first one as the title
-        let isParsed = RecipeMarkdownRecipeParser.parse(markdown, framework: framework) != nil
-        guard let index = isParsed ? headings.last : headings.first else {
+        guard let index = headings.first else {
             let label = lines.firstIndex { $0.localizedCaseInsensitiveContains("framework-label") }
             lines.insert(contentsOf: label == nil ? [heading(title), ""] : ["", heading(title)], at: label.map { $0 + 1 } ?? 0)
             return lines.joined(separator: "\n")

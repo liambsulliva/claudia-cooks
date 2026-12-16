@@ -34,12 +34,14 @@ enum RecipeFigure {
     }
 
     static func html(_ source: String) -> String {
-        let line = source.components(separatedBy: .newlines).joined(separator: " ")
+        let line = MarkdownToHTML.singleLine(source)
         let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespaces) }
-        guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { return "" }
+        guard parts.contains(where: { !$0.isEmpty }) else { return "" }
 
-        let body = parts[1]
+        // a section with no heading is all text
+        let heading = parts.count == 2 ? parts[0] : ""
+        let body = parts[parts.count - 1]
         let rows = body.components(separatedBy: ";").map { $0.components(separatedBy: "|") }
         let content: String
         if let header = rows.first, header.count > 1, rows.count > 1,
@@ -51,10 +53,11 @@ enum RecipeFigure {
             }.joined()
             content = "<table><tbody>\(table)</tbody></table>"
         } else {
-            content = "<p>\(MarkdownToHTML.escapeHTML(body))</p>"
+            content = body.isEmpty ? "" : "<p>\(MarkdownToHTML.escapeHTML(body))</p>"
         }
 
         let encoded = Data(line.utf8).base64EncodedString()
-        return "\(prefix)\(encoded)\" contenteditable=\"false\"><h2>\(MarkdownToHTML.escapeHTML(parts[0]))</h2>\(content)</figure>"
+        let title = heading.isEmpty ? "" : "<h2>\(MarkdownToHTML.escapeHTML(heading))</h2>"
+        return "\(prefix)\(encoded)\" contenteditable=\"false\">\(title)\(content)</figure>"
     }
 }

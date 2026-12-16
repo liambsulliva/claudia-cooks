@@ -617,16 +617,14 @@ final class RecipeBuilderViewModel {
 
     //* the current recipe, with the paper's own ingredient lines when typing has moved them off the stored entries
     private var recipeOnPaper: GeneratedRecipe? {
-        guard var recipe = currentRecipe else {
+        //! a page that doesn't read as a recipe keeps its text, which the recipe it used to be would replace
+        guard var recipe = currentRecipe,
+              let typed = RecipeMarkdownRecipeParser.parse(recipeMarkdown, framework: framework)?.ingredients else {
             return nil
         }
-        guard let typed = RecipeMarkdownRecipeParser.parse(recipeMarkdown, framework: framework)?.ingredients,
-              typed != recipe.markdownIngredientLines else {
-            return recipe
+        if typed != recipe.markdownIngredientLines || recipe.ingredientEntries.isEmpty {
+            recipe.applyStructuredIngredientEntries(Self.entries(for: typed, stored: recipe.ingredientEntries))
         }
-
-        recipe.ingredients = typed
-        recipe.ingredientEntries = []
         return recipe
     }
 
@@ -939,11 +937,8 @@ final class RecipeBuilderViewModel {
                 framework: framework
             )
             generationRestorePoint = nil
-            var committedRecipe = recipe
-            committedRecipe.syncIngredientsFromEntries()
-            currentRecipe = committedRecipe
             recipeIntroRevision += 1
-            setRecipeMarkdown(renderedMarkdown, structuredRecipe: committedRecipe)
+            let committedRecipe = settle(recipe, as: renderedMarkdown)
             lastGeneratedSelections = selections
             onRecipeGenerated?(committedRecipe, renderedMarkdown)
             runNextQueuedEdit()
@@ -1120,13 +1115,21 @@ final class RecipeBuilderViewModel {
             return
         }
 
-        if let structuredRecipe,
-           !GeneratedIngredient.sanitized(structuredRecipe.ingredientEntries).isEmpty {
-            parsed.applyStructuredIngredientEntries(structuredRecipe.ingredientEntries)
+        if let structuredRecipe {
+            parsed.applyStructuredIngredientEntries(Self.entries(for: parsed.ingredients, stored: structuredRecipe.ingredientEntries))
         }
 
         currentRecipe = parsed
         onRecipeMarkdownChanged?(markdown)
+    }
+
+    //* shows the recipe's text, and returns the recipe as that text reads, with the parts of its ingredients
+    private func settle(_ recipe: GeneratedRecipe, as markdown: String) -> GeneratedRecipe {
+        var settled = recipe
+        if !GeneratedIngredient.sanitized(recipe.ingredientEntries).isEmpty { settled.syncIngredientsFromEntries() }
+        currentRecipe = settled
+        setRecipeMarkdown(markdown, structuredRecipe: settled)
+        return currentRecipe ?? settled
     }
 
     private func commitRecipeEdit(_ recipe: GeneratedRecipe) {
@@ -1135,10 +1138,7 @@ final class RecipeBuilderViewModel {
             framework: framework
         )
 
-        var committedRecipe = recipe
-        committedRecipe.syncIngredientsFromEntries()
-        currentRecipe = committedRecipe
-        setRecipeMarkdown(renderedMarkdown, structuredRecipe: committedRecipe)
+        let committedRecipe = settle(recipe, as: renderedMarkdown)
         // selections changed during the review stay stale, so the dock offers Regenerate afterwards
         lastGeneratedSelections = lastGeneratedSelections ?? selections
         onRecipeGenerated?(committedRecipe, renderedMarkdown)
@@ -1166,7 +1166,7 @@ final class RecipeBuilderViewModel {
         lastStreamRenderInstant = now
 
         var recipeForRender = partialRecipe
-        recipeForRender.syncIngredientsFromEntries()
+        if !recipeForRender.ingredientEntries.isEmpty { recipeForRender.syncIngredientsFromEntries() }
 
         let rendered = RecipeMarkdownRenderer.render(
             recipe: recipeForRender,

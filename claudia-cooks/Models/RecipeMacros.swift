@@ -11,6 +11,8 @@ struct RecipeMacros: Codable, Equatable, Sendable {
     var proteinGrams: Int?
     var carbsGrams: Int?
     var fatGrams: Int?
+    //* nutrition lines for anything else, such as Fiber: 5 g
+    var others: [String] = []
 
     enum CodingKeys: String, CodingKey {
         case servings
@@ -21,6 +23,7 @@ struct RecipeMacros: Codable, Equatable, Sendable {
         case protein
         case carbs
         case fat
+        case others
     }
 
     init(
@@ -47,6 +50,7 @@ struct RecipeMacros: Codable, Equatable, Sendable {
             ?? Self.decodeInt(from: container, forKey: .carbs)
         fatGrams = Self.decodeInt(from: container, forKey: .fatGrams)
             ?? Self.decodeInt(from: container, forKey: .fat)
+        others = (try? container.decode([String].self, forKey: .others)) ?? []
     }
 
     func encode(to encoder: Encoder) throws {
@@ -56,6 +60,7 @@ struct RecipeMacros: Codable, Equatable, Sendable {
         try container.encodeIfPresent(proteinGrams, forKey: .proteinGrams)
         try container.encodeIfPresent(carbsGrams, forKey: .carbsGrams)
         try container.encodeIfPresent(fatGrams, forKey: .fatGrams)
+        if !others.isEmpty { try container.encode(others, forKey: .others) }
     }
 
     var hasAnyContent: Bool {
@@ -64,6 +69,7 @@ struct RecipeMacros: Codable, Equatable, Sendable {
             || proteinGrams != nil
             || carbsGrams != nil
             || fatGrams != nil
+            || !others.isEmpty
     }
 
     var hasMinimumContent: Bool {
@@ -102,7 +108,7 @@ struct RecipeMacros: Codable, Equatable, Sendable {
             lines.append("Fat: \(fatGrams) g")
         }
 
-        return lines
+        return lines + others
     }
 
     mutating func merge(_ other: RecipeMacros) {
@@ -121,8 +127,12 @@ struct RecipeMacros: Codable, Equatable, Sendable {
         if let fatGrams = other.fatGrams {
             self.fatGrams = fatGrams
         }
+        others += other.others.filter { !others.contains($0) }
     }
 
+    private static let pieceMark = ModelPattern(#",\s+|[;•·]|[.。]\s+"#)
+
+    //* the first number under each label counts, and a line with none of the five stays as it is
     static func parse(markdownLines lines: [String]) -> RecipeMacros? {
         var macros = RecipeMacros()
 
@@ -136,33 +146,35 @@ struct RecipeMacros: Codable, Equatable, Sendable {
                 ? String(normalized.dropFirst(2))
                 : normalized
 
-            guard let separator = body.firstIndex(of: ":") else {
-                continue
-            }
-
+            let separator = body.firstIndex { $0 == ":" || $0 == "：" } ?? body.startIndex
             let label = body[..<separator]
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .lowercased()
-            let valueText = body[body.index(after: separator)...]
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-
-            guard let value = parseInt(from: valueText) else {
-                continue
+            let field: WritableKeyPath<RecipeMacros, Int?>? = switch label {
+            case "servings", "serves", "yield": \.servings
+            case "calories", "calorie", "kcal", "energy": \.calories
+            case "protein": \.proteinGrams
+            case "carbs", "carbohydrates", "carb": \.carbsGrams
+            case "fat", "fats": \.fatGrams
+            default: nil
+            }
+            let before = macros
+            if let field, macros[keyPath: field] == nil {
+                macros[keyPath: field] = RecipeNutritionReader.number(in: String(body[separator...]), isCount: field == \.servings)
             }
 
-            switch label {
-            case "servings", "serves", "yield":
-                macros.servings = value
-            case "calories", "calorie", "kcal", "energy":
-                macros.calories = value
-            case "protein":
-                macros.proteinGrams = value
-            case "carbs", "carbohydrates", "carb":
-                macros.carbsGrams = value
-            case "fat", "fats":
-                macros.fatGrams = value
-            default:
-                continue
+            // other languages, sentences and lines with several numbers
+            let read = RecipeNutritionReader.read(body, countsBareNumber: false)
+            for field in [\RecipeMacros.servings, \.calories, \.proteinGrams, \.carbsGrams, \.fatGrams] where macros[keyPath: field] == nil {
+                macros[keyPath: field] = read?[keyPath: field]
+            }
+            if macros == before {
+                macros.others.append(body)
+            } else if field == nil {
+                let pieces = pieceMark.replacing(in: body, with: "\n").components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                macros.others += pieces.filter { piece in
+                    piece.contains(where: \.isLetter) && RecipeNutritionReader.read(piece, countsBareNumber: false) == nil
+                }
             }
         }
 
