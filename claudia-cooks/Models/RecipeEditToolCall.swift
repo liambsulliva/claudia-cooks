@@ -253,34 +253,27 @@ enum RecipeEditToolCallApplier {
     private enum ListMutation {
         case replace(text: String, entry: GeneratedIngredient?, isScaled: Bool)
         case remove
-        //* the reply writes the line as it already is, or two ways that don't agree
-        case keep(isSettled: Bool)
+        //* the reply writes the line as it already is
+        case keep
     }
 
-    //* at most one edit for each line, where new text for it wins over taking it out, in either order
+    //* at most one edit for each line, where the last new text for it counts and wins over taking it out, in either order
     private struct ListMutations {
         var lines: [Int: ListMutation] = [:]
 
         subscript(_ index: Int) -> ListMutation? { lines[index] }
 
         mutating func replace(_ index: Int, with text: String, entry: GeneratedIngredient?, isNew: Bool) {
-            switch lines[index] {
-            case .keep(isSettled: true)?:
-                return
-            case .replace(let other, _, _)?:
-                if isNew, other != text { lines[index] = .keep(isSettled: true) }
-            case .keep?, .remove?, nil:
-                if isNew {
-                    lines[index] = .replace(text: text, entry: entry, isScaled: false)
-                } else if lines[index] == nil {
-                    lines[index] = .keep(isSettled: false)
-                }
+            if isNew {
+                lines[index] = .replace(text: text, entry: entry, isScaled: false)
+            } else if lines[index] == nil {
+                lines[index] = .keep
             }
         }
 
         mutating func remove(_ index: Int) {
             switch lines[index] {
-            case nil, .keep(isSettled: false)?: lines[index] = .remove
+            case nil, .keep?: lines[index] = .remove
             default: return
             }
         }
@@ -468,7 +461,7 @@ enum RecipeEditToolCallApplier {
         func add(_ line: String) {
             let heading = RecipeSection(line: line).heading
             if let place = RecipeSection.place(of: heading, in: lines, isExact: true) {
-                edits[place] = .some(line)
+                if line != lines[place] || edits[place]?.flatMap({ $0 }) == nil { edits[place] = .some(line) }
             } else if let place = RecipeSection.place(of: heading, in: added, isExact: true) {
                 added[place] = line
             } else {
@@ -498,7 +491,8 @@ enum RecipeEditToolCallApplier {
             } else if let place = place(of: section.heading, call.arguments) ?? (section.heading.isEmpty && lines.count == 1 ? 0 : nil) {
                 let old = RecipeSection(line: lines[place]).heading
                 let keepsHeading = !old.isEmpty && (section.heading.isEmpty || ModelText.squashed(old) == ModelText.squashed(section.heading))
-                edits[place] = .some(keepsHeading ? "\(old): \(section.body)" : line)
+                let text = keepsHeading ? "\(old): \(section.body)" : line
+                if text != lines[place] || edits[place] == nil { edits[place] = .some(text) }
             } else {
                 add(line)
             }

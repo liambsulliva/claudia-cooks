@@ -105,6 +105,16 @@ for (line, field) in [("Title:", .title), ("Steps:", .steps), ("Tips:", .tips), 
 for line in ["Saran wrap: cover it", "Steak: rest it", "Sauce:", "Idli: steam them", "Trim: cut the fat", "Radish: slice it", "Case: none"] {
     check(RecipeFieldLabel.match(line, isHeading: false) == nil, "\(line) reads as \(String(describing: RecipeFieldLabel.match(line, isHeading: false)?.field))")
 }
+// pieces count as servings, also where their name starts like a label or is one in another language
+for text in ["8 fatias, 340 kcal, 5 P, 52 C, 13 F", "8 fatias (100 g), 340 kcal, 5 P, 52 C, 13 F", "8 fette, 340 kcal, 5 P, 52 C, 13 F", "8 Stücke, 340 kcal, 5 P, 52 C, 13 F",
+             "8 protein bars, 340 kcal, 5 P, 52 C, 13 F", "8 energy balls; 340 kcal; 5 g protein; 52 g carbs; 13 g fat", "8 slices, 340 kcal, 5 P, 52 C, 13 F", "8 porções, 340 kcal, 5 P, 52 C, 13 F"] {
+    let macros = RecipeNutritionReader.read(text)
+    check([macros?.servings, macros?.calories, macros?.proteinGrams, macros?.carbsGrams, macros?.fatGrams] == [8, 340, 5, 52, 13], "\(text) reads \(String(describing: macros))")
+}
+for text in ["13 F, 340 kcal, 5 P, 52 C", "13 fat, 340 kcal, 5 P, 52 C", "6 fiber, 340 kcal, 5 P, 52 C, 13 F", "13 g fat, 340 kcal, 5 P, 52 C"] {
+    let macros = RecipeNutritionReader.read(text)
+    check([macros?.servings, macros?.calories, macros?.proteinGrams, macros?.carbsGrams, macros?.fatGrams] == [nil, 340, 5, 52, 13], "\(text) reads \(String(describing: macros))")
+}
 // saturated fat, fiber and sugar never stand in for the five numbers
 for text in ["4 portioner, 520 kcal, fett 22 g, varav mättat fett 8 g, kolhydrater 42 g, varav socker 6 g, protein 38 g", "4 porsiyon, 520 kcal, yağ 22 g, doymuş yağ 8 g, karbonhidrat 42 g, protein 38 g",
              "4 porcje, 520 kcal, tłuszcze 22 g, w tym nasycone 8 g, węglowodany 42 g, błonnik 6 g, białko 38 g", "4 servings, 520 kcal, fat 22 g, saturated fat 8 g, carbs 42 g, fiber 6 g, protein 38 g"] {
