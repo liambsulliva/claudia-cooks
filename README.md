@@ -1,41 +1,48 @@
 # Claudia Cooks
 
-Claudia Cooks is a native macOS recipe builder that turns ingredient selections and free-form prompts into printable recipe PDFs **on device**. There is no cloud API for generation: recipes are produced by **harnessed local inference** with Gemma 4 26B through [TurboFieldfare](https://github.com/drumih/turbo-fieldfare), then laid out into PDF pages that update in the preview pane as the model streams its response.
+Claudia Cooks is a native macOS recipe builder that turns ingredient selections and free-form prompts into recipes you can edit on the page, all **on device**. There is no cloud API for generation. Gemma 4 26B writes each recipe on your Mac through [TurboFieldfare](https://github.com/drumih/turbo-fieldfare), the text streams onto the paper as the model writes it, and the app saves the result as a markdown file.
 
 ## What “harnessed local inference” means here
 
 The app does not treat the language model as an open-ended chat endpoint. It wraps the model in a narrow, recipe-specific pipeline:
 
-1. **Model lifecycle** — Gemma 4 26B-A4B is the built-in model. `TurboFieldfareModelStore` downloads about 14.3 GB once into a `.gturbo` folder, with pause and resume. A bundled TurboFieldfare helper keeps the shared core in about 2 GB of RAM and streams the routed experts for each token from the SSD, so the model runs on an 8 GB Mac. Custom Hugging Face repositories added in Settings load through MLX and a shared `MLXModelCache`.
+1. **Model lifecycle.** Gemma 4 26B-A4B is the built-in model. `TurboFieldfareModelStore` downloads about 14.3 GB once into a `.gturbo` folder, with pause and resume. A bundled TurboFieldfare helper keeps the shared core in about 2 GB of RAM and streams the routed experts for each token from the SSD, so the model runs on an 8 GB Mac. Custom Hugging Face repositories added in Settings load through MLX and a shared `MLXModelCache`.
 
-2. **Constrained generation** — `MLXClient` opens a `ChatSession` with a fixed system prompt (home-cook tone, pantry-staple rules, JSON-only output) and conservative sampling (`temperature` 0.1, capped token budget). Thinking/reasoning modes are disabled so tokens go straight into structured recipe content.
+2. **Constrained generation.** `TurboFieldfareBackend` sends the built-in model one request with a fixed system prompt (home-cook tone, selected ingredients plus pantry staples), a temperature of 0.65 and a cap of 900 tokens. `MLXClient` runs custom models through a `ChatSession` in separate passes for the title, ingredients and steps, at a temperature of 0.1 with thinking turned off.
 
-3. **Structured output contract** — The model must return a single JSON object with `title`, `summary`, `ingredients`, `steps`, and `tips`. `GeneratedRecipe+Decoding` tolerates incomplete streams: it repairs truncated JSON, strips markdown fences and thinking tags, and extracts fields from partial text so the UI can render before generation finishes.
+3. **Structured output contract.** The built-in model writes short marked lines (`T:` title, `S:` summary, `I:` ingredients, `P:` steps, `K:` tips, `X:` optional sections, `N:` nutrition), which `RecipeLineFormatParser` reads while they stream. Custom models return JSON, and `GeneratedRecipe+Decoding` repairs truncated objects and strips markdown fences and thinking tags. Both paths drop Timing sections and tables from generated recipes.
 
-4. **Availability gating** — `RecipeGenerationService` checks that weights are present locally (`HubClient` snapshot, `localFilesOnly`) before running inference. Until then, the PDF preview shows the user’s selections and setup guidance instead of calling the model.
+4. **Availability gating.** `RecipeGenerationService` checks that the model's files are on the Mac before it runs inference. Until they are, the builder shows a message that links to the model setup sheet.
 
 Inference runs entirely on the Mac; selections and prompts never leave the machine for generation.
 
-## Real-time PDF generation
+## The recipe paper
 
-PDF is both the **export format** and the **live canvas**. The preview is not a separate SwiftUI mock-up of the final document—it is a `PDFDocument` built with `PDFPageWriter` (AppKit + PDFKit) and displayed through `PDFRecipePreview` / `InteractivePDFView`.
+The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into markdown, `RecipeMarkdownDocument` draws it as HTML in a web view, and what you type goes back into the markdown file in the app's `RecipeLibrary` folder.
+
+- **Typing.** You can edit the recipe in place and format the text under the title with the buttons below the paper. The title is its own plain line, so Return moves to the text below it.
+- **Undo and redo.** ⌘Z and ⇧⌘Z step through typing, reviewed AI edits, servings changes and unit switches.
+- **Chips.** Times, temperatures and amounts become borderless chips, also while you type. Clicking one opens a modal with its conversions, and a time also gets a countdown timer that keeps running after you close the modal.
+- **Servings and units.** The servings picker at the paper's top left rescales the recipe, and the toggle at the top right switches it between metric and US units.
+- **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its calories, protein, carbs and fat per serving.
+- **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper.
 
 ## UI architecture (high level)
 
 | Layer | Role |
 |--------|------|
-| **Views** (`FrameworkDetailView`, `IngredientBentoGrid`, `StackedPaperPreview`) | Split builder: pick framework and ingredients on the left, PDF “paper” on the right. |
-| **View models** (`RecipeBuilderViewModel`, `MLXSetupViewModel`) | Debounced generation, streaming PDF updates, model download UX. |
-| **Services** | `RecipeGenerationService` → `MLXClient`; `RecipePDFRenderer` + `PDFPageWriter`; `RecipeLibraryStore` for saved recipes. |
+| **Views** (`FrameworkDetailView`, `IngredientBentoGrid`, `MiseEnPlaceDock`, `StackedPaperPreview`) | Saved recipes in the sidebar, ingredients on the left, the paper on the right and the prompt dock along the bottom. `IngredientGraphView` shows which ingredients your recipes share. |
+| **View models** (`RecipeSessionController`, `RecipeBuilderViewModel`, `MLXSetupViewModel`) | One builder per recipe, so a recipe keeps generating while you open another, plus the model download. |
+| **Services** | `RecipeGenerationService` → `TurboFieldfareBackend` or `MLXClient`; `RecipeMarkdownRenderer` for the page text; `RecipeLibraryStore` for saved recipes. |
 | **MLX** | Configuration, model cache, tokenizer and model preferences for custom models. |
 
-The app entry point is `ClaudiasCookingApp` → `ContentView`: framework picker, then a navigation stack into the builder for the chosen cooking framework (Handhelds, Bowls, Soups, Sautés, Braises, or Bakes).
+The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your first saved recipe, or a picker for the cooking framework (Handhelds, Bowls, Soups, Sautés, Braises, or Bakes) when there are none.
 
 ## Models and dependencies
 
 - **Built-in model:** Gemma 4 26B-A4B through TurboFieldfare, on any Apple Silicon Mac with 8 GB of RAM
 - **Custom models:** MLX-compatible Hugging Face repositories added in Settings
-- **Swift packages:** `TurboFieldfareKit` (in `Packages/`), `MLXLLM`, `MLXLMCommon` (via `mlx-swift-lm`), Hugging Face Hub for downloads
+- **Swift packages:** `TurboFieldfareKit` (in `Packages/`), `MLXLLM` and `MLXLMCommon` (via `mlx-swift-lm`), `HuggingFace` (via `swift-huggingface`) for custom model downloads, and `Tokenizers` (via `swift-transformers`)
 - **Ingredient icons:** from [Game Icons](https://game-icons.net) by Lorc, Delapouite, Sbed, Caro Asercion, Rihlsul, Skoll, SeregaCthtuf and other contributors, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), resized to a 24 point canvas in `Assets.xcassets/FoodIcons`
 - **Interface icons:** the Bold style of [Solar](https://github.com/480-Design/Solar-Icon-Set) by 480 Design, with the Outline magnifying glass, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `Assets.xcassets/SolarIcons`, and its fire glyph on the placeholder app icon
 - **Ingredient facts:** nutrition and cup weights from [USDA FoodData Central](https://fdc.nal.usda.gov/) SR Legacy and Foundation Foods, and refrigerated storage times from [USDA FoodKeeper](https://www.fsis.usda.gov/food-safety/safe-food-handling-and-preparation/food-safety-basics/foodkeeper-app), bundled offline in `claudia-cooks/Resources/IngredientFacts.json`
@@ -46,4 +53,4 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: framework picker,
 
 ## Building
 
-Open `claudia-cooks.xcodeproj` in Xcode, resolve Swift package dependencies (`mlx-swift-lm`), and run the **claudia-cooks** target on macOS. On first use, download Gemma 4 26B from the in-app setup sheet; after weights are local, edits to ingredients or prompts trigger debounced generation and live PDF updates.
+Open `claudia-cooks.xcodeproj` in Xcode on macOS 26.4 or later, let it resolve the Swift packages, and run the **claudia-cooks** target. On first use, download Gemma 4 26B from the in-app setup sheet, then pick ingredients or type a prompt and press Generate (⌘↩). Custom models also start a new recipe on their own when the ingredients change.
