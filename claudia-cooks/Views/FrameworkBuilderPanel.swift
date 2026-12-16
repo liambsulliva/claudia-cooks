@@ -55,7 +55,7 @@ struct FrameworkBuilderPanel: View {
                 .foregroundStyle(.primary, Color.appSecondaryText)
                 .frame(width: 34, height: 34)
                 .background(
-                    framework.surfaceTint.opacity(0.14),
+                    framework.accentColor.opacity(0.14),
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                 )
 

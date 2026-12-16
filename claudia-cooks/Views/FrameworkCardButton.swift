@@ -48,7 +48,7 @@ struct FrameworkCardButton: View {
         //! the glint is part of the glass's own content, since a glass container draws its glass over all else inside it
         .pointerGlint(in: shape)
         .glassEffect(
-            .regular.tint(framework.surfaceTint.opacity(0.18)).interactive(),
+            .regular.tint(framework.accentColor.opacity(0.18)).interactive(),
             in: shape
         )
         .contentShape(shape)
