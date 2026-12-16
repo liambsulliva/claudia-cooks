@@ -518,7 +518,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             K:
             1. Concise tip.\(macroLine)
             \(RecipeFigure.guidance(for: framework, example: language.sectionExample))
-            Prefix each of these lines with X: as in X: \(language.sectionExample)
+            Prefix each optional section line with X: as in X: \(language.sectionExample), and never the N: line.
             \(language.lineFormatReminder)
             """
         ]
