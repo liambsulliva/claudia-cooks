@@ -38,8 +38,16 @@ struct GeneratedIngredient: Codable, Equatable, Hashable, Sendable {
             return phrase
         }
 
+        if Self.trailingAmounts.contains(trimmedQuantity.lowercased()) {
+            return "\(phrase), \(trimmedQuantity.lowercased())"
+        }
         return "\(trimmedQuantity) \(phrase)"
     }
+
+    // amounts that follow their ingredient, as in "salt, to taste"
+    private static let trailingAmounts: Set<String> = [
+        "to taste", "as needed", "as desired", "as required", "optional", "for garnish", "for serving", "for frying", "for dusting", "for greasing"
+    ]
 
     init(quantity: String? = nil, name: String, variant: String? = nil) {
         self.quantity = quantity
@@ -50,6 +58,35 @@ struct GeneratedIngredient: Codable, Equatable, Hashable, Sendable {
     static func fromIngredientLine(_ line: String) -> GeneratedIngredient {
         let parsed = IngredientLineParser.parse(line)
         return GeneratedIngredient(quantity: parsed.amount, name: parsed.name, variant: nil)
+    }
+
+    //* an ingredient from the cells a model filled, where an empty one can say "none" or "-" and the first two can trade places
+    static func fromCells(quantity: String?, name: String?, variant: String?) -> GeneratedIngredient? {
+        func cell(_ text: String?) -> String? {
+            let text = ModelText.withoutEmphasis((text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+            return ModelText.isPlaceholder(text) ? nil : text
+        }
+        var quantity = cell(quantity)
+        guard var name = cell(name) else { return nil }
+        var variant = cell(variant)
+        if variant?.lowercased() == "optional" { variant = nil }
+
+        func isAmount(_ text: String) -> Bool {
+            IngredientLineParser.isAmount(text) || trailingAmounts.contains(text.lowercased())
+        }
+        if let written = quantity, !isAmount(written), isAmount(name), !written.contains(where: \.isNumber) {
+            (quantity, name) = (name, written)
+        }
+        // the amount is in the name, or written twice
+        let parsed = fromIngredientLine(name)
+        if let amount = parsed.quantity, !ModelText.isPlaceholder(parsed.name) {
+            if quantity == nil || quantity?.lowercased() == amount.lowercased() {
+                quantity = amount
+                name = parsed.name
+            }
+        }
+        if let written = quantity, written.lowercased().hasSuffix(" of"), written.first?.isNumber == true { quantity = String(written.dropLast(3)) }
+        return GeneratedIngredient(quantity: quantity, name: name, variant: variant)
     }
 
     static func sanitized(_ entries: [GeneratedIngredient]) -> [GeneratedIngredient] {

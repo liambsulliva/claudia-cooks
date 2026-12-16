@@ -25,6 +25,14 @@ nonisolated struct ModelPattern: Sendable {
             .compactMap { Range($0.range, in: text) }
     }
 
+    func allGroups(in text: String) -> [(range: Range<String.Index>, texts: [String?])] {
+        (regex?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []).compactMap { match in
+            Range(match.range, in: text).map { range in
+                (range, (0..<match.numberOfRanges).map { Range(match.range(at: $0), in: text).map { String(text[$0]) } })
+            }
+        }
+    }
+
     func matches(_ text: String) -> Bool {
         regex?.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
     }
@@ -88,6 +96,16 @@ nonisolated enum ModelText {
         return String(scalars).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    private static let placeholders: Set<String> = [
+        "", "none", "na", "null", "nil", "undefined", "empty", "blank", "notapplicable", "unspecified", "notspecified", "novariant", "ninguno", "keine", "aucun",
+        "nessuno", "nenhum", "geen", "なし", "없음", "无"
+    ]
+
+    //* whether a cell only says that it has nothing in it, as "n/a", "-" and "(none)" do
+    static func isPlaceholder(_ text: String) -> Bool {
+        placeholders.contains(squashed(text)) && !text.contains(where: { $0.isNumber || "½¼¾⅓⅔⅛".contains($0) })
+    }
+
     static func isFence(_ line: String) -> Bool {
         line.hasPrefix("```") || line.hasPrefix("~~~")
     }
@@ -102,6 +120,7 @@ nonisolated enum ModelText {
 
     static func withoutEmphasis(_ text: String) -> String {
         guard text.contains(where: { "*_`".contains($0) }) else { return text }
+        if text.count > 2, text.first == "_", text.last == "_" { return withoutEmphasis(String(text.dropFirst().dropLast())) }
         return emphasis.replacing(in: emphasis.replacing(in: text, with: "$2"), with: "$2")
             .replacingOccurrences(of: "**", with: "")
             .trimmingCharacters(in: .whitespaces)

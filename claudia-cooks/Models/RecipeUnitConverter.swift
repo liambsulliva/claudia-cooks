@@ -51,6 +51,8 @@ enum RecipeUnitConverter {
                 text = low.value + amount.separator + high.text
             }
         }
+        // 1,5 kg and 0,5 l keep their decimal comma
+        if amount.usesComma { text = text.replacingOccurrences(of: ".", with: ",") }
         return String(line[..<amount.start]) + text + line[amount.end...]
     }
 
@@ -94,69 +96,13 @@ enum RecipeUnitConverter {
 
     // MARK: - Amounts
 
-    private enum Unit: CaseIterable {
-        case gram, kilogram, ounce, pound
-        case milliliter, centiliter, deciliter, liter
-        case teaspoon, tablespoon, fluidOunce, cup, pint, quart, gallon
-
-        var names: [String] {
-            switch self {
-            case .gram: ["g", "gram", "grams"]
-            case .kilogram: ["kg", "kilo", "kilos", "kilogram", "kilograms"]
-            case .ounce: ["oz", "ounce", "ounces"]
-            case .pound: ["lb", "lbs", "pound", "pounds"]
-            case .milliliter: ["ml", "milliliter", "milliliters", "millilitre", "millilitres"]
-            case .centiliter: ["cl", "centiliter", "centiliters", "centilitre", "centilitres"]
-            case .deciliter: ["dl", "deciliter", "deciliters", "decilitre", "decilitres"]
-            case .liter: ["l", "liter", "liters", "litre", "litres"]
-            case .teaspoon: ["tsp", "tsps", "teaspoon", "teaspoons"]
-            case .tablespoon: ["tbsp", "tbsps", "tbs", "tablespoon", "tablespoons"]
-            case .fluidOunce: ["floz"]
-            case .cup: ["c", "cup", "cups"]
-            case .pint: ["pt", "pint", "pints"]
-            case .quart: ["qt", "qts", "quart", "quarts"]
-            case .gallon: ["gal", "gallon", "gallons"]
-            }
-        }
-
-        var isMetric: Bool {
-            switch self {
-            case .gram, .kilogram, .milliliter, .centiliter, .deciliter, .liter: true
-            default: false
-            }
-        }
-
-        var isWeight: Bool {
-            switch self {
-            case .gram, .kilogram, .ounce, .pound: true
-            default: false
-            }
-        }
-
-        //* grams in one unit of weight, milliliters in one unit of volume
-        var base: Double {
-            switch self {
-            case .gram, .milliliter: 1
-            case .kilogram, .liter: 1000
-            case .ounce: 28.3495
-            case .pound: 453.592
-            case .centiliter: 10
-            case .deciliter: 100
-            case .teaspoon: 4.92892
-            case .tablespoon: 14.7868
-            case .fluidOunce: 29.5735
-            case .cup: 236.588
-            case .pint: 473.176
-            case .quart: 946.353
-            case .gallon: 3785.41
-            }
-        }
-    }
+    private typealias Unit = RecipeUnit
 
     private struct Amount {
         var low: Double
         var high: Double?
         var separator: String
+        var usesComma: Bool
         var unit: Unit
         var start: String.Index
         var end: String.Index
@@ -169,95 +115,17 @@ enum RecipeUnitConverter {
         var kind: String { unit.hasSuffix("s") ? String(unit.dropLast()) : unit }
     }
 
-    private static let unitsByName: [String: Unit] = Dictionary(
-        uniqueKeysWithValues: Unit.allCases.flatMap { unit in unit.names.map { ($0, unit) } }
-    )
-
-    private static let fractionCharacters: [Character: Double] = [
-        "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1.0 / 3, "⅔": 2.0 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875
-    ]
-
     private static let fractionNames: [(value: Double, name: String)] = [
         (0.125, "1/8"), (0.25, "1/4"), (1.0 / 3, "1/3"), (0.5, "1/2"), (2.0 / 3, "2/3"), (0.75, "3/4")
     ]
 
     private static func amount(in line: String) -> Amount? {
-        let start = line.firstIndex { $0 != " " } ?? line.endIndex
-        guard let low = number(in: line[start...]) else { return nil }
-
-        var rest = low.rest
-        var high: Double?
-        var separator = ""
-        let afterSpaces = rest.drop { $0 == " " }
-        let afterDash = afterSpaces.hasPrefix("to ") ? afterSpaces.dropFirst(2) : afterSpaces.dropFirst()
-        if afterSpaces.hasPrefix("to ") || afterSpaces.first == "-" || afterSpaces.first == "–",
-           let second = number(in: afterDash.drop { $0 == " " }) {
-            high = second.value
-            separator = String(line[rest.startIndex..<second.start])
-            rest = second.rest
-        }
-
-        guard let unit = unit(in: rest.drop { $0 == " " }) else { return nil }
-        return Amount(low: low.value, high: high, separator: separator, unit: unit.unit, start: start, end: unit.end)
-    }
-
-    private static func number(in text: Substring) -> (value: Double, start: String.Index, rest: Substring)? {
-        let digits = text.prefix { $0.isASCII && $0.isNumber }
-        guard !digits.isEmpty else {
-            return fraction(in: text).map { ($0.value, text.startIndex, $0.rest) }
-        }
-
-        var rest = text.dropFirst(digits.count)
-        if let fraction = fraction(in: text) {
-            return (fraction.value, text.startIndex, fraction.rest)
-        }
-
-        var written = String(digits)
-        let decimals = rest.dropFirst().prefix { $0.isASCII && $0.isNumber }
-        if rest.first == ".", !decimals.isEmpty {
-            written += "." + decimals
-            rest = rest.dropFirst(1 + decimals.count)
-        } else if let fraction = fraction(in: rest.first == " " ? rest.dropFirst() : rest) {
-            // a whole number with a fraction after it, as in 1 1/2 or 1½
-            return (Double(written).map { $0 + fraction.value } ?? fraction.value, text.startIndex, fraction.rest)
-        }
-
-        return Double(written).map { ($0, text.startIndex, rest) }
-    }
-
-    private static func fraction(in text: Substring) -> (value: Double, rest: Substring)? {
-        if let first = text.first, let value = fractionCharacters[first] {
-            return (value, text.dropFirst())
-        }
-
-        let numerator = text.prefix { $0.isASCII && $0.isNumber }
-        let afterSlash = text.dropFirst(numerator.count + 1)
-        let denominator = afterSlash.prefix { $0.isASCII && $0.isNumber }
-        guard !numerator.isEmpty, text.dropFirst(numerator.count).first == "/",
-              let top = Double(numerator), let bottom = Double(denominator), bottom > 0 else {
-            return nil
-        }
-        return (top / bottom, afterSlash.dropFirst(denominator.count))
-    }
-
-    private static func unit(in text: Substring) -> (unit: Unit, end: String.Index)? {
-        let word = text.prefix(while: \.isLetter)
-        var name = word.lowercased()
-        var rest = text.dropFirst(word.count)
-
-        if name == "fl" || name == "fluid" {
-            let second = rest.drop { $0 == " " || $0 == "." }.prefix(while: \.isLetter)
-            guard ["oz", "ounce", "ounces"].contains(second.lowercased()) else { return nil }
-            name = "floz"
-            rest = text[second.endIndex...]
-        }
-
-        guard let unit = unitsByName[name] else { return nil }
-        // an abbreviation's full stop goes with the unit
-        if rest.first == ".", rest.dropFirst().first.map({ $0 == " " }) ?? true {
-            rest = rest.dropFirst()
-        }
-        return (unit, rest.startIndex)
+        let text = RecipeAmount.afterLead(line[...])
+        guard let found = RecipeAmount.leading(text), let unit = found.unit, !unit.isHyphenated, !unit.unit.isLength else { return nil }
+        return Amount(
+            low: found.low.value, high: found.high?.value, separator: found.separator, usesComma: found.low.usesComma,
+            unit: unit.unit, start: text.startIndex, end: unit.endWithStop
+        )
     }
 
     private static func measure(_ base: Double, isWeight: Bool, in system: CookingMeasurementSystem) -> Measure? {

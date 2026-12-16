@@ -84,7 +84,7 @@ enum RecipeResponseParser {
         )
         calls += listDifference("step", from: recipe.steps, to: rewritten.steps, isWhole: hasTail)
         calls += listDifference("tip", from: recipe.tips, to: rewritten.tips, isWhole: rewritten.macros != nil || !rewritten.extras.isEmpty)
-        if let macros = rewritten.macros, macros.hasMinimumContent, macros != recipe.macros {
+        if let macros = rewritten.macros, macros.hasNutrition, macros != recipe.macros {
             calls.append(RecipeEditToolCall(name: "set_macros", arguments: RecipeEditToolArguments(macros: macros)))
         }
         return calls

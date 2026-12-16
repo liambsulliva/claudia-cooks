@@ -116,55 +116,68 @@ enum RecipeLineFormatParser {
             return nil
         }
 
-        let parts = trimmed.split(separator: "|", maxSplits: 2, omittingEmptySubsequences: false)
+        guard trimmed.contains("|") || trimmed.contains("｜") else {
+            return oneCell(trimmed)
+        }
+        var cells = trimmed.split(omittingEmptySubsequences: false) { $0 == "|" || $0 == "｜" }
             .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+        // a table row has a border on both sides
+        if cells.first?.isEmpty == true, cells.count > 3 || !IngredientLineParser.isAmount(cells.last ?? "") && cells.count == 3 && cells[2].isEmpty {
+            cells.removeFirst()
+        }
+        while cells.count > 2, cells.last?.isEmpty == true { cells.removeLast() }
 
-        if parts.count >= 2 {
-            let quantity = parts[0].isEmpty ? nil : parts[0]
-            let name = parts[1]
-            let variant = parts.count >= 3 && !parts[2].isEmpty ? parts[2] : nil
-
-            if !name.isEmpty {
-                return GeneratedIngredient(quantity: quantity, name: name, variant: variant)
+        let isPlainNumber = { (text: String) in RecipeNumber.leading(text[...])?.end == text.endIndex }
+        if cells.count >= 3, isPlainNumber(cells[0]), !cells[2].isEmpty {
+            if IngredientLineParser.isAmount(cells[1]) {
+                // the first column numbers the rows
+                cells.removeFirst()
+            } else if IngredientLineParser.isAmount("1 " + cells[1]) {
+                // the unit has a column to itself
+                cells.replaceSubrange(0...1, with: ["\(cells[0]) \(cells[1])"])
             }
         }
-
-        return GeneratedIngredient.fromIngredientLine(trimmed)
+        guard cells.count >= 2 else { return oneCell(cells.joined()) }
+        let notes = cells.dropFirst(2).filter { !ModelText.isPlaceholder($0) }.joined(separator: ", ")
+        // "450 g |" is a row whose name has yet to arrive, where "olive oil |" is a name with no amount
+        if cells[1].isEmpty, notes.isEmpty {
+            return IngredientLineParser.isAmount(cells[0]) ? nil : oneCell(cells[0])
+        }
+        return GeneratedIngredient.fromCells(quantity: cells[0], name: cells[1].isEmpty ? notes : cells[1], variant: cells[1].isEmpty ? nil : notes)
     }
 
-    static func parseMacrosLine(_ raw: String) -> RecipeMacros? {
-        let servings = firstInt(matching: #"(\d+)\s*(?:servings?|serves?|yield|porciones?|portions?|人前|인분|份)"#, in: raw)
-            ?? firstInt(matching: #"^\s*(\d+)\b"#, in: raw)
-        let calories = firstInt(matching: #"(\d+)\s*(?:kcal|cal(?:ories)?)"#, in: raw)
-        let protein = firstInt(matching: #"(\d+)\s*(?:g\s*)?P\b"#, in: raw)
-            ?? firstInt(matching: #"protein\s*[:=]?\s*(\d+)"#, in: raw)
-        let carbs = firstInt(matching: #"(\d+)\s*(?:g\s*)?C\b"#, in: raw)
-            ?? firstInt(matching: #"carbs?\s*[:=]?\s*(\d+)"#, in: raw)
-        let fat = firstInt(matching: #"(\d+)\s*(?:g\s*)?F\b"#, in: raw)
-            ?? firstInt(matching: #"fat\s*[:=]?\s*(\d+)"#, in: raw)
+    private static let trailingAmount = ModelPattern(#"^(\p{L}[^:]*?)\s*(?::|\s[-–—]|,)\s+(\S.*)$"#)
 
-        let macros = RecipeMacros(
-            servings: servings,
-            calories: calories,
-            proteinGrams: protein,
-            carbsGrams: carbs,
-            fatGrams: fat
-        )
+    //* "2 cups rice", or "rice: 2 cups" and "rice - 2 cups" when all that follows the mark is an amount with a unit
+    private static func oneCell(_ raw: String) -> GeneratedIngredient? {
+        let text = ModelText.withoutEmphasis(raw)
+        guard !ModelText.isPlaceholder(text) else { return nil }
+        if let groups = trailingAmount.groups(in: text), let name = groups[1], let amount = groups[2],
+           amount.contains(where: \.isNumber), IngredientLineParser.isAmount(amount) {
+            return GeneratedIngredient(quantity: amount, name: name)
+        }
+        return GeneratedIngredient.fromIngredientLine(text)
+    }
 
-        return macros.hasMinimumContent ? macros : nil
+    private static let headerCells: Set<String> = [
+        "quantity", "amount", "qty", "measure", "measurement", "ingredient", "ingredients", "item", "name", "unit", "variant", "notes", "note",
+        "preparation", "prep", "type", "no", "number", "details"
+    ]
+
+    //* the row of column names over a table, or the dashes under it
+    static func isTableFrame(_ line: String) -> Bool {
+        guard line.contains("|") else { return false }
+        let cells = line.split(separator: "|").map { ModelText.squashed(String($0)) }
+        let hasDashes = line.allSatisfy { "|-–—: ".contains($0) } && line.contains("-")
+        return hasDashes || cells.filter { !$0.isEmpty }.count > 1 && cells.allSatisfy { $0.isEmpty || headerCells.contains($0) }
+    }
+
+    //* a partial reply may stop inside a number, so only a whole set counts until isComplete
+    static func parseMacrosLine(_ raw: String, isComplete: Bool = true) -> RecipeMacros? {
+        RecipeNutritionReader.read(raw).flatMap { isComplete || $0.hasMinimumContent ? $0 : nil }
     }
 
     static func formatMacrosSummary(_ macros: RecipeMacros) -> String {
         macros.markdownLines.joined(separator: ", ")
-    }
-
-    private static func firstInt(matching pattern: String, in text: String) -> Int? {
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-              let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
-              match.numberOfRanges > 1,
-              let range = Range(match.range(at: 1), in: text) else {
-            return nil
-        }
-        return Int(text[range])
     }
 }

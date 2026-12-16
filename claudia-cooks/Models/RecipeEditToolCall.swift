@@ -520,9 +520,13 @@ enum RecipeEditToolCallApplier {
         arguments: RecipeEditToolArguments,
         changes: inout [RecipeEditAppliedChange]
     ) {
-        let nextMacros = arguments.macros
-            ?? newText(from: arguments).flatMap { RecipeLineFormatParser.parseMacrosLine($0) }
-        guard let nextMacros, nextMacros.hasMinimumContent, nextMacros != currentMacros else {
+        guard let written = arguments.macros ?? newText(from: arguments).flatMap({ RecipeLineFormatParser.parseMacrosLine($0) }) else {
+            return
+        }
+        // "set N: 480 kcal" leaves the other numbers as they are
+        var nextMacros = currentMacros ?? RecipeMacros()
+        nextMacros.merge(written)
+        guard nextMacros.hasNutrition, nextMacros != currentMacros else {
             return
         }
 

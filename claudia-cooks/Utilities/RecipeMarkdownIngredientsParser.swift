@@ -98,7 +98,9 @@ enum RecipeMarkdownIngredientsParser {
 
             if token.hasPrefix("("), let close = tokens[index...].firstIndex(where: { $0.hasSuffix(")") }) {
                 index = close + 1
-            } else if token.contains(where: \.isNumber) || ["a", "an", "about"].contains(word) {
+            } else if Self.isCompound(word, next) {
+                break
+            } else if token.contains(where: \.isNumber) || ["a", "an", "about"].contains(word) || RecipeNumber.isWord(word) {
                 hasAmount = true
                 index += 1
             } else if hasAmount, rangeWords.contains(word), next.contains(where: \.isNumber) {
@@ -117,6 +119,11 @@ enum RecipeMarkdownIngredientsParser {
         return index < tokens.count ? tokens[index...].joined(separator: " ") : tokens.last ?? ""
     }
 
+    //* names that open with a number or a unit, as in half and half, five spice and pound cake
+    private static func isCompound(_ word: String, _ next: String) -> Bool {
+        word == "half" && next == "and" || word == "five" && next.hasPrefix("spice") || word == "pound" && next.hasPrefix("cake")
+    }
+
     private static let rangeWords: Set<String> = ["to", "or", "and", "plus", "-", "–", "+", "x"]
 
     private static let unitWords: Set<String> = [
@@ -126,7 +133,8 @@ enum RecipeMarkdownIngredientsParser {
         "quart", "quarts", "pint", "pints", "clove", "cloves", "can", "cans", "tin", "tins", "jar", "jars",
         "bunch", "bunches", "head", "heads", "slice", "slices", "piece", "pieces", "pinch", "pinches", "dash", "dashes",
         "package", "packages", "pack", "packs", "stalk", "stalks", "sprig", "sprigs", "fillet", "fillets",
-        "stick", "sticks", "bag", "bags", "handful", "handfuls", "knob", "splash", "drizzle", "heaping", "scant", "few"
+        "stick", "sticks", "bag", "bags", "handful", "handfuls", "knob", "splash", "drizzle", "heaping", "scant", "few",
+        "t", "floz", "pt", "qt", "gallon", "gallons", "dozen", "box", "boxes", "packet", "packets", "bottle", "bottles"
     ]
 
     private static func sectionTitle(from line: String) -> String? {

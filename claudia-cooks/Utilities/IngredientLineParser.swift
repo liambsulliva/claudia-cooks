@@ -11,47 +11,30 @@ struct ParsedIngredientLine: Equatable, Sendable {
 }
 
 enum IngredientLineParser {
-    private static let unitTokens: Set<String> = [
-        "cup", "cups", "c", "tablespoon", "tablespoons", "tbsp", "tbs", "teaspoon", "teaspoons", "tsp",
-        "ounce", "ounces", "oz", "pound", "pounds", "lb", "lbs", "gram", "grams", "g",
-        "kilogram", "kilograms", "kg", "milliliter", "milliliters", "ml", "liter", "liters", "l",
-        "clove", "cloves", "can", "cans", "bunch", "bunches", "head", "heads",
-        "slice", "slices", "piece", "pieces", "pinch", "pinches", "dash", "dashes",
-        "package", "packages", "stalk", "stalks", "sprig", "sprigs", "fillet", "fillets",
-        "stick", "sticks", "bag", "bags", "quart", "quarts", "pint", "pints", "handful", "handfuls"
-    ]
-
     static func parse(_ line: String) -> ParsedIngredientLine {
-        let trimmed = stripLeadingArticle(line.trimmingCharacters(in: .whitespacesAndNewlines))
-        guard !trimmed.isEmpty else {
-            return ParsedIngredientLine(amount: nil, name: trimmed)
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let end = amountEnd(in: trimmed[...]) else {
+            return ParsedIngredientLine(amount: nil, name: withoutArticle(trimmed))
         }
 
-        let tokens = trimmed.split(separator: " ").map(String.init)
-        guard !tokens.isEmpty, isAmountToken(tokens[0]) else {
-            return ParsedIngredientLine(amount: nil, name: trimmed)
+        var name = trimmed[end...].drop(while: \.isWhitespace)
+        if let first = name.first, "-–—:,".contains(first), name.dropFirst().first == " " { name = name.dropFirst(2) }
+        var amount = trimmed[..<end].trimmingCharacters(in: .whitespaces)
+        if name.lowercased().hasPrefix("of ") {
+            // the line has to read the same once its parts are joined again
+            amount += " " + name.prefix(2)
+            name = name.dropFirst(3)
         }
+        // a line such as "5 cloves" ends on its unit, which is then the name
+        guard !name.allSatisfy(\.isWhitespace) else { return ParsedIngredientLine(amount: nil, name: withoutArticle(trimmed)) }
+        return ParsedIngredientLine(amount: amount, name: name.trimmingCharacters(in: .whitespaces))
+    }
 
-        var unitEndIndex = 1
-        while unitEndIndex < tokens.count, unitTokens.contains(tokens[unitEndIndex].lowercased()) {
-            unitEndIndex += 1
-        }
-
-        while unitEndIndex < tokens.count, tokens[unitEndIndex].lowercased() == "of" {
-            unitEndIndex += 1
-        }
-
-        guard unitEndIndex < tokens.count else {
-            return ParsedIngredientLine(amount: nil, name: trimmed)
-        }
-
-        let amount = tokens[0..<unitEndIndex].joined(separator: " ")
-        let name = tokens[unitEndIndex...].joined(separator: " ")
-        guard !name.isEmpty else {
-            return ParsedIngredientLine(amount: nil, name: trimmed)
-        }
-
-        return ParsedIngredientLine(amount: amount, name: name)
+    //* whether the text is an amount and nothing else, such as "1 1/2 cups", "2 (14 oz) cans" or "a pinch"
+    static func isAmount(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard let end = amountEnd(in: trimmed[...]) else { return false }
+        return ["", "of"].contains(trimmed[end...].trimmingCharacters(in: CharacterSet(charactersIn: " .")).lowercased())
     }
 
     static func normalizedName(for name: String) -> String {
@@ -61,46 +44,70 @@ enum IngredientLineParser {
             .joined(separator: " ")
     }
 
-    private static func stripLeadingArticle(_ line: String) -> String {
-        let lowercased = line.lowercased()
-        if lowercased.hasPrefix("an ") {
-            return String(line.dropFirst(3))
-        }
-        if lowercased.hasPrefix("a ") {
-            return String(line.dropFirst(2))
-        }
-        return line
+    private static func word(_ text: Substring) -> Substring {
+        text.drop { $0 == " " }.prefix { $0.isLetter }
     }
 
-    private static func isAmountToken(_ token: String) -> Bool {
-        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            return false
-        }
+    private static func isPortion(_ text: Substring) -> Bool {
+        RecipeAmount.portions.contains(word(text).lowercased())
+    }
 
-        if trimmed.unicodeScalars.allSatisfy({ CharacterSet.decimalDigits.contains($0) }) {
-            return true
-        }
-
-        if trimmed.contains("/") {
-            let parts = trimmed.split(separator: "/")
-            guard parts.count == 2 else {
-                return false
+    //* where the name starts, or nil when the line opens with no amount
+    private static func amountEnd(in text: Substring) -> String.Index? {
+        let start = RecipeAmount.afterLead(text)
+        var end: String.Index
+        if let amount = RecipeAmount.leading(start) {
+            end = amount.end
+            if let unit = amount.unit, unit.unit.isLength {
+                // the size in 2 1/2-inch pieces belongs to the name, and only the 2 is the amount
+                guard let whole = amount.low.whole, amount.high == nil, unit.isHyphenated else { return nil }
+                return whole.end
             }
-            return parts.allSatisfy { part in
-                part.unicodeScalars.allSatisfy { CharacterSet.decimalDigits.contains($0) }
+            let next = text[end...].first
+            guard next == nil || next!.isWhitespace || "(,;:-–—×".contains(next!) || amount.unit != nil || next!.unicodeScalars.first!.value > 0x2E80 else {
+                return nil
+            }
+        } else {
+            // an article only opens an amount before a unit or a portion, as in "a pinch of"
+            let article = word(start)
+            guard ["a", "an", "one"].contains(article.lowercased()) else { return nil }
+            let rest = text[article.endIndex...]
+            let qualified = RecipeAmount.afterQualifier(rest)
+            guard qualified.unit != nil || isPortion(qualified.rest) else { return nil }
+            end = article.endIndex
+        }
+
+        while true {
+            let rest = text[end...].drop { $0 == " " }
+            guard let first = rest.first else { return end }
+            let qualified = RecipeAmount.afterQualifier(rest)
+            if first == "(", let close = rest.firstIndex(of: ")"), isPortion(text[text.index(after: close)...]) {
+                end = text.index(after: close)
+            } else if "x×".contains(first), let size = RecipeAmount.leading(rest.dropFirst().drop { $0 == " " }), size.unit != nil {
+                end = size.end
+            } else if first.isNumber, let size = RecipeAmount.leading(rest), let unit = size.unit, !unit.unit.isLength, isPortion(text[size.end...]) {
+                end = size.end
+            } else if isPortion(qualified.rest) {
+                let portion = word(qualified.rest)
+                end = portion.endIndex
+                if text[end...].first == "." { end = text.index(after: end) }
+            } else if end == article(in: text) || qualified.rest.startIndex > rest.startIndex, let unit = qualified.unit, !unit.unit.isLength {
+                end = unit.endWithStop
+            } else {
+                return end
             }
         }
+    }
 
-        let fractionScalars: [Unicode.Scalar] = ["½", "¼", "¾", "⅓", "⅔", "⅛"].compactMap(\.unicodeScalars.first)
-        if trimmed.count == 1, let scalar = trimmed.unicodeScalars.first, fractionScalars.contains(scalar) {
-            return true
-        }
+    private static func article(in text: Substring) -> String.Index? {
+        let first = word(RecipeAmount.afterLead(text))
+        return ["a", "an", "one"].contains(first.lowercased()) ? first.endIndex : nil
+    }
 
-        if trimmed.range(of: #"^\d+(\.\d+)?$"#, options: .regularExpression) != nil {
-            return true
-        }
-
-        return false
+    private static func withoutArticle(_ line: String) -> String {
+        let lowercased = line.lowercased()
+        if lowercased.hasPrefix("an ") { return String(line.dropFirst(3)) }
+        if lowercased.hasPrefix("a ") { return String(line.dropFirst(2)) }
+        return line
     }
 }

@@ -170,12 +170,11 @@ extension GeneratedRecipe {
         let unit = value[unitKeys]?.text
         let variant = value[variantKeys]?.text
         guard amount != nil || unit != nil else {
-            var entry = GeneratedIngredient.fromIngredientLine(name)
-            entry.variant = variant
-            return entry
+            return GeneratedIngredient.fromCells(quantity: nil, name: name, variant: variant)
         }
         let isRepeated = unit.map { unit in amount?.lowercased().hasSuffix(unit.lowercased()) ?? false } ?? true
-        return GeneratedIngredient(quantity: [amount, isRepeated ? nil : unit].compactMap { $0 }.joined(separator: " "), name: name, variant: variant)
+        let quantity = [amount, isRepeated ? nil : unit].compactMap { $0.flatMap { ModelText.isPlaceholder($0) ? nil : $0 } }
+        return GeneratedIngredient.fromCells(quantity: quantity.joined(separator: " "), name: name, variant: variant)
     }
 
     // "2 cups rice, 1 lb chicken" holds two, where "2 onions, diced" holds one

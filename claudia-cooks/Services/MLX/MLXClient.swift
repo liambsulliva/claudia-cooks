@@ -219,7 +219,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             },
                let macrosRecipe = RecipeResponseParser.recipe(from: macrosResponse, expecting: .nutrition),
                let macros = macrosRecipe.macros,
-               macros.hasMinimumContent {
+               macros.hasNutrition {
                 recipe.macros = RecipeMacroCalculator.resolvedMacros(for: recipe, servings: macros.servings) ?? macros
             }
         }

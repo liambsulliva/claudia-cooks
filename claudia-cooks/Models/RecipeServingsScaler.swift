@@ -66,9 +66,7 @@ enum RecipeServingsScaler {
 
     //* the 2 in 2 1/2-inch pieces, or nil when the number has no fraction after a space
     private static func wholePart(of text: Substring) -> Number? {
-        text.prefixMatch(of: #/(\d+)\s+\d+[\/⁄]\d+/#).flatMap { match in
-            Double(match.output.1).map { Number(value: $0, end: match.output.1.endIndex) }
-        }
+        RecipeNumber.leading(text)?.whole.map { Number(value: $0.value, end: $0.end) }
     }
 
     private static func apply(_ edits: [Edit], to text: Substring) -> String {
@@ -126,7 +124,7 @@ enum RecipeServingsScaler {
             found.append(Edit(range: start..<(amount.keepsWord ? unit.end : unit.endWithStop), text: amount.text))
             rest = text[unit.endWithStop...]
         } else {
-            guard text[end...].first.map({ $0.isWhitespace || "(,;)".contains($0) }) ?? true else { return [] }
+            guard text[end...].first.map({ $0.isWhitespace || "(,;)".contains($0) }) ?? true || RecipeUnit.leading(text[end...]) != nil else { return [] }
             let lowText = countText(low.value * factor)
             let highText = high.map { countText($0.value * factor) } ?? lowText
             found.append(Edit(range: start..<end, text: lowText == highText ? lowText : lowText + separator + highText))
@@ -157,7 +155,7 @@ enum RecipeServingsScaler {
     }
 
     private static var leadWords: Regex<Substring> {
-        #/\s*(?:(?i:about|approximately|approx\.?|around|roughly|up to|(?:zest and )?juice of|(?:juice and )?zest of)\s+|~\s*)?/#
+        #/\s*(?:(?i:about|approximately|approx\.?|around|roughly|up to|(?:zest and )?juice of|(?:juice and )?zest of)\s+|~\s*)?(?:大さじ|小さじ|カップ)?\s*/#
     }
     private static var rangeSeparator: Regex<Substring> { #/\s*[-–—]\s*|\s+(?:to|or)\s+/# }
     private static var slash: Regex<Substring> { #/\s*\/\s*/# }
@@ -166,126 +164,18 @@ enum RecipeServingsScaler {
     private static var sizeWords: Regex<Substring> { #/\b(?i:each|count|per|inch|inches|cm|mm|size)\b|[%°"″]/# }
     private static var totalWords: Regex<Substring> { #/\b(?i:about|total|approximately|approx|roughly)\b|~/# }
 
-    private static let fractionCharacters: [Character: Double] = [
-        "½": 0.5, "¼": 0.25, "¾": 0.75, "⅓": 1.0 / 3, "⅔": 2.0 / 3, "⅛": 0.125, "⅜": 0.375, "⅝": 0.625, "⅞": 0.875
-    ]
-
     private static func number(in text: Substring) -> Number? {
-        guard let number = unguardedNumber(in: text) else { return nil }
-        let next = text[number.end...].first
-        return next == "%" || next == "°" || next?.isNumber == true ? nil : number
-    }
-
-    private static func unguardedNumber(in text: Substring) -> Number? {
-        if let match = text.prefixMatch(of: #/(\d+)(?:\s+|-)(\d{1,2})[\/⁄](\d{1,2})(?![\d\/])/#),
-           let whole = Double(match.output.1), let top = Double(match.output.2), let bottom = Double(match.output.3),
-           top < bottom {
-            return Number(value: whole + top / bottom, end: match.range.upperBound)
-        }
-        if let match = text.prefixMatch(of: #/(\d{1,2})[\/⁄](\d{1,2})(?![\d\/])/#),
-           let top = Double(match.output.1), let bottom = Double(match.output.2) {
-            // a ratio such as 80/20 is a kind of beef, not an amount
-            return (1...16).contains(bottom) ? Number(value: top / bottom, end: match.range.upperBound) : nil
-        }
-        if let match = text.prefixMatch(of: #/(\d*)\s?([½¼¾⅓⅔⅛⅜⅝⅞])/#),
-           let part = match.output.2.first.flatMap({ fractionCharacters[$0] }) {
-            return Number(value: (Double(match.output.1) ?? 0) + part, end: match.range.upperBound)
-        }
-        if let match = text.prefixMatch(of: #/\d{1,3}(?:,\d{3})+(?![\d,])/#) {
-            return Double(match.output.filter { $0 != "," }).map { Number(value: $0, end: match.range.upperBound) }
-        }
-        if let match = text.prefixMatch(of: #/\d+(?:[.,]\d+)?/#) {
-            let usesComma = match.output.contains(",")
-            return Double(match.output.replacing(",", with: ".")).map {
-                Number(value: $0, end: match.range.upperBound, usesComma: usesComma)
-            }
-        }
-        return nil
+        RecipeNumber.leading(text).map { Number(value: $0.value, end: $0.end, usesComma: $0.usesComma) }
     }
 
     // MARK: - Units
 
-    private enum Unit: CaseIterable {
-        case gram, kilogram, milliliter, centiliter, deciliter, liter, centimeter, millimeter
-        case ounce, pound, teaspoon, tablespoon, fluidOunce, cup, pint, quart, gallon, inch
+    private typealias Unit = RecipeUnit
+    private typealias WrittenUnit = RecipeUnit.Written
 
-        //* the short name, then the full one, then other spellings
-        var names: [String] {
-            switch self {
-            case .gram: ["g", "gram"]
-            case .kilogram: ["kg", "kilogram", "kilo"]
-            case .milliliter: ["ml", "milliliter", "millilitre"]
-            case .centiliter: ["cl", "centiliter", "centilitre"]
-            case .deciliter: ["dl", "deciliter", "decilitre"]
-            case .liter: ["l", "liter", "litre"]
-            case .centimeter: ["cm", "centimeter", "centimetre"]
-            case .millimeter: ["mm", "millimeter", "millimetre"]
-            case .ounce: ["oz", "ounce"]
-            case .pound: ["lb", "pound"]
-            case .teaspoon: ["tsp", "teaspoon"]
-            case .tablespoon: ["tbsp", "tablespoon", "tbs"]
-            case .fluidOunce: ["fl oz", "fluid ounce", "fl ounce"]
-            case .cup: ["cup", "cup", "c"]
-            case .pint: ["pt", "pint"]
-            case .quart: ["qt", "quart"]
-            case .gallon: ["gal", "gallon"]
-            case .inch: ["inch", "inch"]
-            }
-        }
-
-        var isLength: Bool {
-            switch self {
-            case .centimeter, .millimeter, .inch: true
-            default: false
-            }
-        }
-
-        //* teaspoons in one unit, or nil for anything but a US volume
-        var teaspoons: Double? {
-            switch self {
-            case .teaspoon: 1
-            case .tablespoon: 3
-            case .cup: 48
-            case .pint: 96
-            case .quart: 192
-            case .gallon: 768
-            default: nil
-            }
-        }
-    }
-
-    private struct WrittenUnit {
-        var unit: Unit
-        var word: String
-        var isHyphenated: Bool
-        var start: String.Index
-        var end: String.Index
-        var endWithStop: String.Index
-    }
-
-    private static let unitsByName: [String: Unit] = {
-        let pairs = Unit.allCases.flatMap { unit in unit.names.flatMap { [($0, unit), ($0 + "s", unit)] } }
-        return Dictionary(pairs + [("inches", .inch)], uniquingKeysWith: { first, _ in first })
-    }()
-
+    //* a unit in another language keeps its form, so its number scales as a count would
     private static func unit(in text: Substring) -> WrittenUnit? {
-        guard let match = text.prefixMatch(of: #/(\s*-?)((?i:fl\.?|fluid)\s+[A-Za-z]+|[A-Za-z]+)(\.(?=\s|\)|$))?/#) else {
-            return nil
-        }
-        let name = match.output.2.lowercased()
-            .replacing(".", with: "")
-            .split(separator: " ")
-            .joined(separator: " ")
-        return unitsByName[name].map {
-            WrittenUnit(
-                unit: $0,
-                word: String(match.output.2),
-                isHyphenated: match.output.1.contains("-"),
-                start: match.output.2.startIndex,
-                end: match.output.2.endIndex,
-                endWithStop: match.range.upperBound
-            )
-        }
+        RecipeUnit.leading(text).flatMap { $0.isLocal ? nil : $0 }
     }
 
     // MARK: - Writing amounts
@@ -339,7 +229,7 @@ enum RecipeServingsScaler {
         if name.hasSuffix("s"), name != "tbs" {
             return isPlural ? word : String(word.dropLast(name == "inches" ? 2 : 1))
         }
-        let isShort = Unit.allCases.contains { $0 != .cup && $0.names[0] == name } || ["c", "tbs", "fl. oz"].contains(name)
+        let isShort = Unit.allCases.contains { $0 != .cup && $0.names[0] == name } || ["c", "t", "tbs", "fl. oz"].contains(name)
         return isPlural && !isShort ? word + "s" : word
     }
 

@@ -78,6 +78,11 @@ struct RecipeMacros: Codable, Equatable, Sendable {
         return true
     }
 
+    //* whether there is anything to show beside the serving count
+    var hasNutrition: Bool {
+        calories != nil || proteinGrams != nil || carbsGrams != nil || fatGrams != nil
+    }
+
     var markdownLines: [String] {
         var lines: [String] = []
 
@@ -161,7 +166,7 @@ struct RecipeMacros: Codable, Equatable, Sendable {
             }
         }
 
-        return macros.hasMinimumContent ? macros : nil
+        return macros.hasAnyContent ? macros : nil
     }
 
     //* reads a serving count from a full or servings-only N: line in Arm D output
@@ -172,20 +177,7 @@ struct RecipeMacros: Codable, Equatable, Sendable {
                   line.prefix(2).caseInsensitiveCompare("N:") == .orderedSame else {
                 continue
             }
-            let body = String(line.dropFirst(2)).trimmingCharacters(in: .whitespacesAndNewlines)
-            let patterns = [
-                #"(\d+)\s*(?:servings?|serves?|yield|porciones?|portions?|人前|인분|份)"#,
-                #"^\s*(\d+)\b"#
-            ]
-            for pattern in patterns {
-                guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
-                      let match = regex.firstMatch(in: body, range: NSRange(body.startIndex..., in: body)),
-                      match.numberOfRanges > 1,
-                      let range = Range(match.range(at: 1), in: body),
-                      let count = Int(body[range]),
-                      count > 0 else {
-                    continue
-                }
+            if let count = RecipeNutritionReader.read(String(line.dropFirst(2)))?.servings {
                 return count
             }
         }
@@ -198,10 +190,10 @@ struct RecipeMacros: Codable, Equatable, Sendable {
             return nil
         }
 
-        func number(_ names: String...) -> Int? {
+        func number(_ names: String..., isCount: Bool = false) -> Int? {
             for member in members where names.contains(ModelText.squashed(member.key)) {
                 let held = member.value["value", "amount", "grams"] ?? member.value
-                if let count = held.text.flatMap(parseInt) {
+                if let count = held.text.flatMap({ RecipeNutritionReader.number(in: $0, isCount: isCount) }) {
                     return count
                 }
             }
@@ -209,7 +201,7 @@ struct RecipeMacros: Codable, Equatable, Sendable {
         }
 
         var macros = RecipeMacros()
-        macros.servings = number("servings", "serves", "yield", "portions", "servingcount", "numberofservings")
+        macros.servings = number("servings", "serves", "yield", "portions", "servingcount", "numberofservings", isCount: true)
         macros.calories = number("calories", "kcal", "cal", "energy", "caloriesperserving", "calorieskcal", "energykcal")
         macros.proteinGrams = number("proteing", "protein", "proteins", "proteingrams")
         macros.carbsGrams = number("carbsg", "carbs", "carb", "carbohydrates", "carbohydratesg", "carbohydrate", "carbsgrams", "totalcarbs")
@@ -218,12 +210,7 @@ struct RecipeMacros: Codable, Equatable, Sendable {
     }
 
     private static func parseInt(from text: String) -> Int? {
-        let digits = text.filter { $0.isNumber }
-        guard !digits.isEmpty, let value = Int(digits) else {
-            return nil
-        }
-
-        return value
+        RecipeNutritionReader.number(in: text)
     }
 
     private static func decodeInt(
@@ -232,6 +219,10 @@ struct RecipeMacros: Codable, Equatable, Sendable {
     ) -> Int? {
         if let value = try? container.decode(Int.self, forKey: key) {
             return value
+        }
+
+        if let value = try? container.decode(Double.self, forKey: key) {
+            return Int(value.rounded())
         }
 
         if let string = try? container.decode(String.self, forKey: key) {

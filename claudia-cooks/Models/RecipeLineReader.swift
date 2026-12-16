@@ -113,7 +113,11 @@ struct RecipeLineReader {
     //* whether the last line of a reply still streaming in is too short to tell what it is
     static func isUndecided(_ raw: String) -> Bool {
         let text = raw.trimmingCharacters(in: .whitespaces)
-        return loneMark.matches(text) || !text.contains("|") && RecipeFieldLabel.mayBecome(text)
+        let item = unmarked(text).trimmingCharacters(in: CharacterSet(charactersIn: "| "))
+        let parsed = IngredientLineParser.parse(item)
+        if parsed.amount != nil, RecipeUnit.mayBecome(parsed.name) { return true }
+        // an amount waits for its name
+        return loneMark.matches(text) || !text.contains("|") && RecipeFieldLabel.mayBecome(text) || IngredientLineParser.isAmount(item)
     }
 
     private static let loneMark = ModelPattern(#"^[>#*_(\[`+•-]*\s*\d{0,2}[.)\]*_`]*$"#)
@@ -148,7 +152,7 @@ struct RecipeLineReader {
             report.note(.fence, trimmed)
             return
         }
-        if Self.rule.matches(trimmed) {
+        if Self.rule.matches(trimmed) || section != .steps && RecipeLineFormatParser.isTableFrame(trimmed) {
             report.note(.rule, trimmed)
             isAfterBlank = true
             return
@@ -397,11 +401,13 @@ struct RecipeLineReader {
             if summary.isEmpty { summary = preface[(first + 1)...].joined(separator: " ") }
         }
 
-        var macros = nutrition.isEmpty ? nil : RecipeLineFormatParser.parseMacrosLine(nutrition.joined(separator: ", "))
+        var macros = nutrition.isEmpty ? nil : RecipeLineFormatParser.parseMacrosLine(nutrition.joined(separator: "\n"), isComplete: isComplete)
         // a serving count alone would draw a nutrition section with nothing in it while the rest streams in
         if isComplete, macros == nil, let servings, let count = RecipeMacros.parseServings(fromLineFormat: "N: \(servings)") {
             macros = RecipeMacros(servings: count)
         }
+
+        if macros != nil, macros?.servings == nil { macros?.servings = servings.flatMap { RecipeNutritionReader.read($0)?.servings } }
 
         guard title != nil || !summary.isEmpty || hasLists || !tips.isEmpty || !extras.isEmpty || macros != nil else {
             return nil
