@@ -59,17 +59,18 @@ struct FrameworkBuilderPanel: View {
                     in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                 )
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            // both lines fit between the top and bottom edges of the icon tile
+            VStack(alignment: .leading, spacing: 0) {
                 Text(framework.title)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(.primary)
 
-                Text(framework.tagline)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.appSecondaryText)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                Text(framework.dishExamples)
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
             }
+            .lineLimit(1)
+            .frame(height: 34)
 
             Spacer(minLength: 0)
         }

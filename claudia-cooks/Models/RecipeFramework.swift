@@ -26,17 +26,6 @@ enum RecipeFramework: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    var tagline: String {
-        switch self {
-        case .handhelds: "Stacked, portable, satisfying"
-        case .bowls: "Balanced layers in one vessel"
-        case .soups: "Comfort in every spoonful"
-        case .sautes: "Fast heat, vivid flavor"
-        case .braises: "Low and slow until tender"
-        case .bakes: "Oven heat, golden finishes"
-        }
-    }
-
     /// Representative dish styles shown on framework cards.
     var dishExamples: String {
         switch self {

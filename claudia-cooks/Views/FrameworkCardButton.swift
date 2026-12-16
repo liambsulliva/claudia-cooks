@@ -27,10 +27,6 @@ struct FrameworkCardButton: View {
                     .fontWeight(.semibold)
                     .foregroundStyle(.primary)
 
-                Text(framework.tagline)
-                    .font(.subheadline)
-                    .foregroundStyle(Color.appSecondaryText)
-
                 Text(framework.dishExamples)
                     .font(.caption)
                     .foregroundStyle(.tertiary)

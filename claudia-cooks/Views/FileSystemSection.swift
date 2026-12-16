@@ -501,8 +501,7 @@ struct FileSystemSection: View {
     private func searchableText(for recipe: SavedRecipe) -> String {
         var parts: [String] = [
             recipe.title,
-            recipe.framework.title,
-            recipe.framework.tagline
+            recipe.framework.title
         ]
 
         for options in recipe.selections.selectedOptions.values {
