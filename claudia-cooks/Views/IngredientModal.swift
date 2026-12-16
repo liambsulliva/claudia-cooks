@@ -7,11 +7,12 @@ import SwiftUI
 
 extension View {
     //* gives the views inside an IngredientInspector, and shows the modal over them for whatever they inspect
+    //* leave out onShowInGraph where the graph is already on screen
     func ingredientModalHost(
         viewModel: RecipeBuilderViewModel,
         recipes: [SavedRecipe],
         onOpenRecipe: @escaping (SavedRecipe) -> Void,
-        onShowInGraph: @escaping () -> Void
+        onShowInGraph: (() -> Void)? = nil
     ) -> some View {
         modifier(
             IngredientModalHost(
@@ -28,7 +29,7 @@ private struct IngredientModalHost: ViewModifier {
     let viewModel: RecipeBuilderViewModel
     let recipes: [SavedRecipe]
     let onOpenRecipe: (SavedRecipe) -> Void
-    let onShowInGraph: () -> Void
+    let onShowInGraph: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var inspector = IngredientInspector()
@@ -59,7 +60,7 @@ private struct IngredientModal: View {
     let recipes: [SavedRecipe]
     let inspector: IngredientInspector
     let onOpenRecipe: (SavedRecipe) -> Void
-    let onShowInGraph: () -> Void
+    let onShowInGraph: (() -> Void)?
 
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     private let typedFacts = TypedIngredientFactsStore.shared
@@ -151,12 +152,14 @@ private struct IngredientModal: View {
             // a new identity puts the next ingredient's details back at the top
             .id(identity.name)
 
-            Divider()
-                .opacity(0.6)
+            if selected != nil || onShowInGraph != nil {
+                Divider()
+                    .opacity(0.6)
 
-            actions(identity, selected: selected, accent: accent)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                actions(identity, selected: selected, accent: accent)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+            }
         }
         .frame(width: 440)
         .background(Color.appRaised, in: shape)
@@ -328,16 +331,18 @@ private struct IngredientModal: View {
                 .buttonStyle(GhostButtonStyle())
             }
 
-            Button {
-                inspector.graphFocus = identity.name
-                inspector.close()
-                onShowInGraph()
-            } label: {
-                Label("Show in graph", systemImage: "circle.hexagongrid")
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
+            if let onShowInGraph {
+                Button {
+                    inspector.graphFocus = identity.name
+                    inspector.close()
+                    onShowInGraph()
+                } label: {
+                    Label("Show in graph", systemImage: "circle.hexagongrid")
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                }
+                .buttonStyle(GhostButtonStyle())
             }
-            .buttonStyle(GhostButtonStyle())
         }
         .font(.callout.weight(.medium))
     }

@@ -288,12 +288,13 @@ struct Screen: View {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
-let hosting = NSHostingView(
-    rootView: Screen()
-        .ingredientModalHost(viewModel: viewModel, recipes: recipes, onOpenRecipe: { _ in }, onShowInGraph: {})
+func modal(isGraphOpen: Bool) -> some View {
+    Screen()
+        .ingredientModalHost(viewModel: viewModel, recipes: recipes, onOpenRecipe: { _ in }, onShowInGraph: isGraphOpen ? nil : {})
         .environment(IngredientCatalogStore.shared)
         .environment(\.ingredientContextRecipeID, openRecipe)
-)
+}
+let hosting = NSHostingView(rootView: modal(isGraphOpen: false))
 let window = NSWindow(
     contentRect: CGRect(x: -3000, y: 0, width: 520, height: 300), styleMask: [.borderless], backing: .buffered, defer: false
 )
@@ -379,6 +380,16 @@ precondition(modalInspector.inspected == InspectedIngredient(name: "Chicken", ca
 precondition(button("Type") != nil && openMenus() == 0, "the type menu came back")
 button("Close")!.press()
 precondition(modalInspector.inspected == nil)
+
+// the button that opens the graph shows only where the graph isn't open yet
+for isGraphOpen in [false, true] {
+    hosting.rootView = modal(isGraphOpen: isGraphOpen)
+    modalInspector.inspect("Garlic", category: .aromatics)
+    await until("the Garlic modal opens") { button("Close") != nil }
+    precondition((button("Show in graph") == nil) == isGraphOpen, "Show in graph with the graph \(isGraphOpen ? "open" : "closed")")
+    button("Close")!.press()
+    await until("the modal closes") { button("Close") == nil }
+}
 
 print("The modal opens partners from their chips, starts each one afresh and writes its facts and recipe text")
 SWIFT

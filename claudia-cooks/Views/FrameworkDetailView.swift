@@ -84,7 +84,7 @@ struct FrameworkDetailView: View {
             viewModel: viewModel,
             recipes: libraryStore.recipes,
             onOpenRecipe: selectRecipe,
-            onShowInGraph: showGraph
+            onShowInGraph: screenMode == .graph ? nil : showGraph
         )
         .chipModalHost()
         .environment(\.ingredientContextRecipeID, editingRecipeID)
