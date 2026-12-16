@@ -41,17 +41,29 @@ for (text, steps) in [
     ("remove P2\nremove P2", ["Heat the oven to 400°F.", "Bake for 30 minutes."]),
     ("remove P2\nreplace P2: Cook the rice.", ["Heat the oven to 400°F.", "Bake for 30 minutes."]),
     ("replace P2: Cook the rice.\nremove P2", ["Heat the oven to 400°F.", "Bake for 30 minutes."]),
-    ("replace P2: Toast the rice.\nreplace P2: Skip the rice.\nremove P2", base.steps),
+    ("replace P2: Skip the rice.\nreplace P2: Toast the rice.", ["Heat the oven to 400°F.", "Toast the rice.", "Bake for 30 minutes."]),
+    ("replace P2: Skip the rice.\nreplace P2: Toast the rice.\nremove P2", ["Heat the oven to 400°F.", "Toast the rice.", "Bake for 30 minutes."]),
+    ("replace P2: Skip the rice.\nremove P2\nreplace P2: Toast the rice.", ["Heat the oven to 400°F.", "Toast the rice.", "Bake for 30 minutes."]),
+    ("replace P2: Toast the rice.\nreplace P2: Cook the rice.", ["Heat the oven to 400°F.", "Toast the rice.", "Bake for 30 minutes."]),
+    ("replace P2: Cook the rice.\nreplace P2: Toast the rice.", ["Heat the oven to 400°F.", "Toast the rice.", "Bake for 30 minutes."]),
     ("remove P2\nadd P2: Toast the rice.", ["Heat the oven to 400°F.", "Toast the rice.", "Bake for 30 minutes."])
 ] as [(String, [String])] { Check.equal(result(text).steps, steps, text) }
-for text in ["remove I2\nreplace I2: 2 cups | farro", "replace I2: 2 cups | farro\nremove I2"] {
+for text in [
+    "remove I2\nreplace I2: 2 cups | farro", "replace I2: 2 cups | farro\nremove I2", "replace I2: 1 cup | barley\nreplace I2: 2 cups | farro", "replace I2: 2 cups | farro\nreplace I2: 1 cup | rice"
+] {
     Check.equal(result(text).ingredients, ["2 lb chicken thighs", "2 cups farro", "1 tbsp olive oil", "salt"], text)
 }
-for text in ["remove K2\nreplace K2: Serve cold.", "replace K2: Serve cold.\nremove K2"] { Check.equal(result(text).tips, [base.tips[0], "Serve cold."], text) }
-for text in ["remove X: Storage\nreplace X: Storage: Freeze it.", "replace X: Storage: Freeze it.\nremove X: Storage", "set X: Storage: Freeze it.\nremove X1"] {
+for text in [
+    "remove K2\nreplace K2: Serve cold.", "replace K2: Serve cold.\nremove K2", "replace K2: Serve hot.\nreplace K2: Serve cold.", "replace K2: Serve cold.\nreplace K2: Serve warm."
+] { Check.equal(result(text).tips, [base.tips[0], "Serve cold."], text) }
+for text in ["remove X: Storage\nreplace X: Storage: Freeze it.", "replace X: Storage: Freeze it.\nremove X: Storage", "set X: Storage: Freeze it.\nremove X1",
+             "set X: Storage: Eat at once.\nset X: Storage: Freeze it.", "set X: Storage: Freeze it.\nset X: Storage: Chill overnight.", "add X: Storage: Freeze it.\nadd X: Storage: Chill overnight."] {
     Check.equal(result(text).figureLines, ["Storage: Freeze it."], text)
 }
 Check.equal(result("set X: Storage: Chill overnight.\nremove X: Storage").figureLines, [], "a section written as it is, then removed")
+Check.equal(result("remove X: Storage\nset X: Storage: Chill overnight.").figureLines, [], "a section removed, then written as it is")
+Check.equal(result("remove X: Storage\nadd X: Storage: Chill overnight.").figureLines, base.figureLines, "a section removed, then added back")
+Check.equal(result("set servings: 8\nreplace I2: 1 cup | barley\nreplace I2: 3 cups | farro").ingredients[1], "3 cups farro", "two replaces beside a serving count")
 
 // MARK: - List numbers
 

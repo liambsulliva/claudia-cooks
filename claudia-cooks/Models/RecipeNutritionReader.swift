@@ -35,12 +35,23 @@ nonisolated enum RecipeNutritionReader {
             + #"|([,;\n•·()]|[.。](?=\s|$))"#
     )
 
+    private static let openingCount = ModelPattern(#"^\s*(\d{1,2})\s+(\p{L}[^\d,;|•·()]{1,30}?)\s*(?:\([^()]*\)\s*)?(?:[,;|•·]|\.\s)\s*(.+)$"#)
+
     //* a bare number counts the servings, unless the line may be about something else
     static func read(_ raw: String, countsBareNumber: Bool = true) -> RecipeMacros? {
         var text = perServing.replacing(in: raw.lowercased(), with: " ")
         text = unitNote.replacing(in: text, with: " ")
         text = ignoredNumber.replacing(in: text, with: " ")
             .replacingOccurrences(of: "：", with: ":").replacingOccurrences(of: "、", with: ",")
+
+        // a count of anything serves that many when the rest holds all four numbers, so "8 fatias" is not 8 g of fat
+        if let groups = openingCount.groups(in: text), let count = groups[1].flatMap({ Int($0) }), count > 0, let name = groups[2], let rest = groups[3],
+           !tokens(in: name).contains(where: { if case .label(.other, _) = $0 { true } else { false } }),
+           var found = read(rest, countsBareNumber: false), found.servings == nil,
+           found.calories != nil, found.proteinGrams != nil, found.carbsGrams != nil, found.fatGrams != nil {
+            found.servings = count
+            return found
+        }
 
         var macros = RecipeMacros()
         // a table names its columns in one row and fills them in the next
