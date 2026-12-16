@@ -153,10 +153,11 @@ struct RecipeLineReader {
         if let groups = countCell.groups(in: item), RecipeUnit.mayBecome(groups[1] ?? "") { return true }
         // an amount waits for its name, and so does the half of one in "1/" or "1 1"
         let number = openNumber.replacing(in: item, with: "$1")
-        return item.isEmpty || numberMarks.matches(item) || number != item && IngredientLineParser.isAmount(number)
+        return item.isEmpty || numberMarks.matches(item) || openServings.matches(text) || number != item && IngredientLineParser.isAmount(number)
             || loneMark.matches(text) || !text.contains("|") && RecipeFieldLabel.mayBecome(text) || IngredientLineParser.isAmount(item)
     }
 
+    private static let openServings = ModelPattern(#"^\d{1,2}\s+s(?:e|er|erv|ervi|ervin|erving|ervings)?$"#)
     private static let openSize = ModelPattern(#"^(?:\([^)]*\)?|[x×](?:\s*\d[\d.,/]*\s*\p{L}*)?(?=\s|$))"#)
     private static let countCell = ModelPattern(#"^[\d\s.,/½¼¾⅓⅔⅛]+[|｜]\s*(\p{L}[\p{L}\p{M}. ]*)$"#)
     private static let openNumber = ModelPattern(#"([\d½¼¾⅓⅔⅛])\s*[/⁄.,–-]$"#)
@@ -215,12 +216,21 @@ struct RecipeLineReader {
             report.note(.rule, trimmed)
             return
         }
+        if line.isListed, section != .nutrition, let found = RecipeNutritionReader.misplaced(in: line.text) {
+            return takeMisplaced(found, raw: trimmed)
+        }
         // a list item keeps words such as "Note:" to itself, while a listed heading still opens a part
         if !line.isListed || section == nil || line.isHeading, let label = Self.label(in: line), take(label, line: line, raw: trimmed) {
             return
         }
         if line.isHeading, !line.isListed, takeHeading(line, raw: trimmed) { return }
         takeBody(line, raw: trimmed)
+    }
+
+    //* keeps the numbers and leaves the list around them open, while a marker with none opens the nutrition
+    private mutating func takeMisplaced(_ found: String, raw: String) {
+        if found.isEmpty { open(.nutrition, level: 0) } else { nutrition.append(found) }
+        report.note(.nutrition, raw)
     }
 
     private mutating func close() {
@@ -279,6 +289,11 @@ struct RecipeLineReader {
             open(.nutrition, level: line.level)
             if !label.value.isEmpty { nutrition.append(label.value) }
         case .extras:
+            if let found = RecipeNutritionReader.misplaced(in: label.value) {
+                close()
+                takeMisplaced(found, raw: raw)
+                return true
+            }
             report.note(.label, raw)
             if label.value.isEmpty { open(.extras, level: line.level) } else { extras.append(label.value); close() }
         case .servings:
@@ -337,6 +352,13 @@ struct RecipeLineReader {
 
     private mutating func takeBody(_ line: Line, raw: String) {
         let isChatter = !line.isListed && Self.chatter.matches(line.text)
+        // "into" over "4 portions" is one step, where a finished one ends before the count
+        let last = section == .steps ? steps.last : section == .tips ? tips.last : nil
+        if section != .nutrition, title != nil || section != nil, !line.isListed, RecipeNutritionReader.isServingCount(line.text),
+           isAfterBlank || last.map(Self.sentenceEnd.matches) ?? true {
+            servings = servings ?? line.text
+            return report.note(.nutrition, raw)
+        }
         switch section {
         case .title?:
             guard !isChatter else { return report.note(.chatter, raw) }

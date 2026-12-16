@@ -80,6 +80,7 @@ struct RecipeSection: Equatable {
             section = RecipeSection(line: "\(heading): \(text)")
             text = "\(heading): \(text)"
         }
+        guard RecipeNutritionReader.misplaced(in: text) == nil else { return nil }
         let isBare = section.body.isEmpty || section.heading.isEmpty && RecipeLineReader.namesExtra(text) && text.split(separator: " ").count < 4
         return isBare ? nil : RecipeFigure.generated([text]).first
     }

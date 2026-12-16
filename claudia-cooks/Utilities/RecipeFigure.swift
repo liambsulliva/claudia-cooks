@@ -33,6 +33,12 @@ enum RecipeFigure {
         return String(data: data, encoding: .utf8)
     }
 
+    //* whether a line of a saved page is a section headed N, which holds the model's serving count and no text of the recipe
+    static func isStrayNutrition(_ line: String) -> Bool {
+        guard line.hasPrefix(prefix), let section = source(line).map(RecipeSection.init(line:)), section.heading == "N" else { return false }
+        return RecipeNutritionReader.read(section.body, countsBareNumber: false) != nil
+    }
+
     static func html(_ source: String) -> String {
         let line = MarkdownToHTML.singleLine(source)
         let parts = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)

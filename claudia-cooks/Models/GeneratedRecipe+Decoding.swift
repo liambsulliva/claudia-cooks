@@ -121,6 +121,12 @@ extension GeneratedRecipe {
             if let macros { merged.merge(macros) }
             macros = merged
         }
+        let misplaced = extras.compactMap(RecipeNutritionReader.misplaced).filter { !$0.isEmpty }
+        extras.removeAll { RecipeNutritionReader.misplaced(in: $0) != nil }
+        if !misplaced.isEmpty, var found = RecipeNutritionReader.read(misplaced.joined(separator: "\n")) {
+            if let macros { found.merge(macros) }
+            macros = found
+        }
         entries = GeneratedIngredient.sanitized(entries.filter { !$0.displayLine.isEmpty })
         guard title != nil || summary != nil || macros != nil || !entries.isEmpty || !steps.isEmpty || !tips.isEmpty || !extras.isEmpty else {
             return nil

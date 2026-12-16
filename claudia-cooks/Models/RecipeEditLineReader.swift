@@ -190,6 +190,7 @@ enum RecipeEditLineReader {
             guard index != nil || !name.isEmpty else { return [] }
             return [RecipeEditToolCall(name: "remove_section", arguments: RecipeEditToolArguments(index: index, title: name.isEmpty ? nil : name))]
         }
+        if heading == nil, let found = RecipeNutritionReader.misplaced(in: text) { return openCalls(verb: verb, target: .macros, payload: found) }
         if heading == nil, case let item = RecipeLineReader.unnumbered(text, inSteps: false), !RecipeSection(line: item).heading.isEmpty { text = item }
         if let body = RecipeLayers.body(of: text) { return body.isEmpty ? [] : [setLayers(body)] }
         // a new line after an arrow repeats the heading of the old one

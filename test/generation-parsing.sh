@@ -104,9 +104,40 @@ let variants: [(String, String)] = [
     ("a bold title", swapped([("T: Lemon Chicken", "T: **Lemon Chicken**")])),
     ("a repeated title", swapped([("\nP:", "\nT: Lemon Chicken\nP:")])),
     ("a label on its own line", labels("Title:\n", "Summary:\n", "Ingredients:", "Steps:", "Tips:")),
+    ("a nutrition letter on its own line", swapped([("N: 4", "N\n4")])),
+    ("a bold nutrition letter on its own line", swapped([("N: 4", "**N**\n4")])),
+    ("a nutrition letter with no colon", swapped([("N: 4", "N 4")])),
+    ("a nutrition letter in the list", swapped([("X: Storage: Chill overnight\nN: 4", "2. N\n4"), ("K:", "X: Storage: Chill overnight\nK:")])),
+    ("nutrition as a tip", swapped([("X: Storage: Chill overnight\nN: 4", "2. N: 4"), ("K:", "X: Storage: Chill overnight\nK:")])),
+    ("nutrition as a section", swapped([("N: 4", "X: N: 4")])),
+    ("nutrition as a bold section", swapped([("N: 4", "X: **N:** 4")])),
+    ("a section letter over the nutrition", swapped([("N: 4", "X: N\n4")])),
+    ("nutrition in a list of sections", swapped([("X: Storage: Chill overnight\nN: 4", "X:\n1. Storage: Chill overnight\n2. N: 4")])),
     ("a second recipe", plain + "\n\n" + plain.replacingOccurrences(of: "Lemon Chicken", with: "Lime Chicken"))
 ]
 for (name, text) in variants { Check.equal(outline(recipe(text)), whole, name) }
+
+// a serving count and nothing else, as the prompt asks for while the app works out the nutrition
+let start = "T: Bowl\nI:\n1. 1 cup | rice\nP:\n1. Cook.\nK:\n1. Rest it."
+for count in ["N: 2 servings", "N\n2 servings", "N\n\n2 servings", "N 2 servings", "X: N: 2 servings", "X: N:\n2 servings", "X: N\n2 servings", "2. N\n2 servings", "2. N: 2 servings",
+              "2 servings", "\n2 servings", "Serves 2", "X: Servings: 2", "X: Storage: Chill.\nN\n2 servings", "X: Storage: Chill.\nX: N: 2 servings", "X: Storage: Chill.\n2 servings"] {
+    let name = count.debugDescription
+    let found = recipe(start + "\n" + count)
+    Check.equal(found?.macros, RecipeMacros(servings: 2), "the count in \(name)")
+    Check.equal(found?.tips, ["Rest it."], "the tips before \(name)")
+    Check.equal(found?.extras, count.contains("Chill") ? ["Storage: Chill."] : [], "the sections before \(name)")
+    let text = start + "\n" + count
+    for end in text.indices.dropFirst() where end > text.index(text.startIndex, offsetBy: start.count) {
+        let partial = RecipeResponseParser.recipe(from: String(text[..<end]), isComplete: false)
+        Check.equal(partial?.tips, ["Rest it."], "the tips at \(text[start.endIndex..<end].debugDescription)")
+        Check.that(partial?.extras.contains { $0.hasPrefix("N") } != true, "a section at \(text[start.endIndex..<end].debugDescription)")
+    }
+}
+Check.equal(recipe("T: Bowl\nI:\n1. 1 cup | rice\nP:\n1. Divide into\n4 portions.\n2. Serve.")?.steps, ["Divide into 4 portions.", "Serve."], "a count that ends a step")
+Check.equal(recipe(start + "\nX: Nuts: Toast 2 handfuls\nX: Nutrition: High in fiber\nX: Serving: 2 lemon wedges")?.extras,
+            ["Nuts: Toast 2 handfuls", "Nutrition: High in fiber", "Serving: 2 lemon wedges"], "sections that are no count")
+Check.equal(RecipeResponseParser.recipe(from: #"{"title":"Bowl","ingredients":["1 cup rice"],"steps":["Cook."],"extras":["Storage: Chill","N: 2 servings"]}"#).map { [$0.extras, ["\($0.macros?.servings ?? 0)"]] },
+            [["Storage: Chill"], ["2"]], "nutrition among the sections of a JSON reply")
 
 // the parts in another order
 let parts = [["T: Lemon Chicken"], ["S: A bright weeknight dinner."], Array(plain.components(separatedBy: "\n")[2...4]),
@@ -287,6 +318,7 @@ Check.equal(outline(RecipeLineFormatParser.parseRecipe(RecipeLineFormatParser.fo
 let base = recipe(plain)!
 func edits(_ text: String) -> [String] { outline(RecipeResponseParser.edits(from: text, to: base)) }
 let stir = ["replace_step 2 Stir well."]
+Check.equal(RecipeResponseParser.edits(from: "add X: N: 2 servings", to: base).map(\.name), ["set_macros"], "nutrition added as a section")
 for line in [
     "replace P2: Stir well.", "REPLACE P2: Stir well.", "Replace p2 : Stir well.", "- replace P2: Stir well.", "* replace P2: Stir well.",
     "1. replace P2: Stir well.", "**replace P2:** Stir well.", "**replace P2**: Stir well.", "`replace P2: Stir well.`", "> replace P2: Stir well.",

@@ -103,6 +103,7 @@ nonisolated struct RecipeFieldLabel: Equatable, Sendable {
 
     private static let colonMarker = ModelPattern(#"^([tsipknx])\s*[:：︰]\s*(.*)$"#)
     private static let looseMarker = ModelPattern(#"^([TSIPKNX])(?:(?:\s+[-–—]|[.)])\s+(.*)|[.)])$"#, options: [])
+    private static let countedNutrition = ModelPattern(#"^N\s+(\d.*)$"#, options: [])
     private static let colonLabel = ModelPattern(#"^([^:：︰]{1,48}?)\s*[:：︰]\s*(.*)$"#)
     private static let dashLabel = ModelPattern(#"^(\p{L}[\p{L} ]{1,24}?)\s+[-–—]\s+(.+)$"#)
     private static let note = ModelPattern(#"\s*[(（\[][^)）\]]*[)）\]]?\s*"#)
@@ -116,6 +117,9 @@ nonisolated struct RecipeFieldLabel: Equatable, Sendable {
            let marker = groups[1].flatMap({ markers[$0.lowercased()] }) {
             return RecipeFieldLabel(field: marker, value: groups[2] ?? "")
         }
+
+        // "N 2 servings" has lost its colon
+        if let groups = countedNutrition.groups(in: text) { return RecipeFieldLabel(field: .nutrition, value: groups[1] ?? "") }
 
         if let groups = colonLabel.groups(in: text), let name = groups[1] {
             let value = groups[2] ?? ""

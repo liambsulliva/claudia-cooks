@@ -24,10 +24,14 @@ nonisolated enum RecipeNutritionReader {
     )
     private static let unitNote = ModelPattern(#"[(\[]\s*(?:g|grams?|kcal|cal)\s*[)\]]"#)
     private static let ignoredNumber = ModelPattern(#"[(\[]?\d+(?:[.,]\d+)?\s*(?:%|kj\b|mg\b|mcg\b|µg\b|milligrams?\b)(?:\s*(?:dv|daily value|rda))?[)\]]?"#)
+    private static let servingWords = #"servings?|serves|yields?|makes|portions?|people|persons|raciones|porciones|porción|porzioni|porções|portionen|personen|porties|人前|人分|인분|份(?:数|量)?|\#(RecipeLanguageWords.servings)"#
+    private static let servingCount = ModelPattern(
+        #"^(?:(?:\#(servingWords))\s*[:：]?\s*\d{1,2}(?:\s*(?:-|–|to)\s*\d{1,2})?(?:\s*(?:\#(servingWords)))?|\d{1,2}(?:\s*(?:-|–|to)\s*\d{1,2})?\s*(?:\#(servingWords)))\s*[.。]?$"#
+    )
     private static let token = ModelPattern(
         #"(\d{1,3}(?:[,.]\d{3})+(?!\d)|\d+(?:[.,]\d+)?)(?:\s*(?:-|–|—|to|~)\s*(\d+(?:[.,]\d+)?))?(?:\s*(?:g|gr|grams?|gramos|grammes?|グラム|그램|克)(?![\p{L}]))?"#
             + #"|(vitamins?\s+[a-k]\d{0,2}\b|(?:saturated|sat\.?|trans|unsaturated)\s*fats?|of which \w+|(?:dietary\s+)?fib(?:er|re)|(?:added\s+)?sugars?|sodium|salt|cholesterol|potassium|iron|calcium|ballaststoffe|fibra|fibres|azúcar(?:es)?|zucker|食物繊維|食塩|나트륨|당류|钠|糖)"#
-            + #"|(servings?|serves|yields?|makes|portions?|people|persons|raciones|porciones|porción|porzioni|porções|portionen|personen|porties|人前|人分|인분|份(?:数|量)?|\#(RecipeLanguageWords.servings))"#
+            + #"|(\#(servingWords))"#
             + #"|(kcals?|calories?|calor[ií]as?|kalorien|calorie[ëe]n|energy|energie|energ[ií]a|cals?\b|大卡|千卡|カロリー|エネルギー|칼로리|열량|热量|卡路里|\#(RecipeLanguageWords.calories))"#
             + #"|(prote[ií]nas?|proteins?|prot[ée]ines?|proteine|eiwei(?:ß|ss|tten)|eiwit(?:ten)?|prot\b\.?|タンパク質|たんぱく質|단백질|蛋白质|蛋白質|\#(RecipeLanguageWords.protein)|(?<![\p{L}])p(?![\p{L}]))"#
             + #"|((?:total\s+|net\s+)?carb(?:ohydrate)?s?|carbohidratos|hidratos(?: de carbono)?|carboidrat[oi]s?|glucides|kohlenhydrate|koolhydraten|炭水化物|탄수화물|碳水(?:化合物)?|\#(RecipeLanguageWords.carbs)|(?<![\p{L}])c(?![\p{L}]))"#
@@ -115,6 +119,19 @@ nonisolated enum RecipeNutritionReader {
             macros.servings = first
         }
         return macros.hasAnyContent ? macros : nil
+    }
+
+    //* whether a whole line only counts the servings, as "2 servings" and "Serves 4" do
+    static func isServingCount(_ line: String) -> Bool { servingCount.matches(line.trimmingCharacters(in: .whitespaces)) }
+
+    //* the numbers of a nutrition line a model wrote as a section or a list item, as in "X: N: 2 servings", or nil for any other text
+    static func misplaced(in raw: String) -> String? {
+        let text = ModelText.withoutEmphasis(raw.trimmingCharacters(in: .whitespaces))
+        if isServingCount(text) { return text }
+        guard let label = RecipeFieldLabel.match(text, isHeading: false), label.field == .nutrition else { return nil }
+        let isMarker = text.lowercased().hasPrefix("n") && text.dropFirst().first?.isLetter != true
+        if label.value.isEmpty { return isMarker ? "" : nil }
+        return read(label.value, countsBareNumber: isMarker).map { _ in label.value }
     }
 
     //* the first number in the text, rounded, with the middle of a range or its low end

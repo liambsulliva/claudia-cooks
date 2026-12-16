@@ -162,6 +162,11 @@ for text in hard {
     changed("Layers line") { $0.layersLine = text }
 }
 
+// a page saved with the model's serving count as a section
+let saved = "# Rice\n\n## Ingredients\n- rice\n\n## Steps\n1. Cook.\n\n"
+Check.equal(RecipeMarkdownFrontmatter.renderableBody(saved + RecipeFigure.html("N: 2 servings") + "\n\n" + RecipeFigure.html("Storage: Chill")),
+            saved + "\n" + RecipeFigure.html("Storage: Chill"), "a stray serving count on a saved page")
+
 // missing parts
 for (what, change) in [
     ("no summary", { $0.summary = "" }), ("no tips", { $0.tips = [] }), ("no sections", { $0.extras = [] }), ("no nutrition", { $0.macros = nil }),
