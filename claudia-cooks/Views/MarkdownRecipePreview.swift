@@ -57,10 +57,10 @@ final class RecipeTextFormatter {
 
     func apply(_ format: RecipeTextFormat) {
         guard let webView else { return }
-        if let window = webView.window, !((window.firstResponder as? NSView)?.isDescendant(of: webView) ?? false) {
-            window.makeFirstResponder(webView)
-        }
-        run("window.claudiaFormat ? window.claudiaFormat('\(format.rawValue)') : null", in: webView)
+        // a click outside the page takes the keyboard from it
+        let isAway = webView.window.map { ($0.firstResponder as? NSView)?.isDescendant(of: webView) != true } ?? false
+        if isAway { webView.window?.makeFirstResponder(webView) }
+        run("window.claudiaFormat ? window.claudiaFormat('\(format.rawValue)', \(isAway)) : null", in: webView)
     }
 
     func receive(_ message: Any, from webView: RecipePreviewWebView?) {

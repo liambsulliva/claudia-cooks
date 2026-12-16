@@ -811,7 +811,11 @@ enum RecipeMarkdownDocument {
 
     //* runs inside the edit script, whose canPost and postMarkdownChange it uses
     private static let formatScript = #"""
-        var savedRange;
+        var STYLES = { bold: 'bold', italic: 'italic', strikethrough: 'strikeThrough' };
+            // the last selection on the page with its buttons, and the one it had when it lost the keyboard
+            var savedRange;
+            var savedActive = [];
+            var held = null;
             var lastState;
             // the title, the label above it and drawn sections save as plain text
             var LOCKED = 'h1, .framework-label, figure, .scene:not([hidden])';
@@ -846,9 +850,9 @@ enum RecipeMarkdownDocument {
                 var canStyle = !lines.some(function(line) { return line.matches('h2, h3'); });
                 var active = [];
                 if (canStyle) {
-                    if (document.queryCommandState('bold')) active.push('bold');
-                    if (document.queryCommandState('italic')) active.push('italic');
-                    if (document.queryCommandState('strikeThrough')) active.push('strikethrough');
+                    active = Object.keys(STYLES).filter(function(style) {
+                        return contentRange() ? document.queryCommandState(STYLES[style]) : savedActive.indexOf(style) >= 0;
+                    });
                 }
                 if (isEvery('h2, h3')) active.push('heading');
                 if (isEvery('ul > li')) active.push('bulletList');
@@ -1019,8 +1023,9 @@ enum RecipeMarkdownDocument {
                 return state;
             };
 
-            window.claudiaFormat = function(format) {
-                var range = contentRange() || savedRange;
+            window.claudiaFormat = function(format, isAway) {
+                var isHeld = !!isAway && !!held && held.range.startContainer.isConnected && held.range.endContainer.isConnected;
+                var range = isHeld ? held.range : contentRange() || savedRange;
                 var scrollTop = document.body.scrollTop;
                 if (range && range.startContainer.isConnected) {
                     range = range.cloneRange();
@@ -1040,6 +1045,14 @@ enum RecipeMarkdownDocument {
                     return state;
                 }
                 function is(name) { return state.active.indexOf(name) >= 0; }
+                if (isHeld && state.canStyle && range.collapsed) {
+                    // a style chosen at the caret waits for the next letter, and goes when the keyboard does
+                    document.execCommand('styleWithCSS', false, false);
+                    Object.keys(STYLES).forEach(function(style) {
+                        if (is(style) !== (held.active.indexOf(style) >= 0)) document.execCommand(STYLES[style]);
+                    });
+                    state = formatState();
+                }
                 var block = { heading: 'h2', bulletList: 'ul', numberedList: 'ol' }[format];
                 if (block) {
                     setBlocks(is(format) ? 'p' : block);
@@ -1052,18 +1065,29 @@ enum RecipeMarkdownDocument {
                         });
                     }
                     document.execCommand('styleWithCSS', false, false);
-                    document.execCommand({ bold: 'bold', italic: 'italic', strikethrough: 'strikeThrough' }[format]);
+                    document.execCommand(STYLES[format]);
                     if (!contentRange().collapsed) selectedLines(contentRange()).forEach(joinStyles);
                 }
                 document.body.scrollTop = scrollTop;
                 postMarkdownChange();
-                return window.claudiaReportFormat();
+                return keepSelected();
             };
 
-            document.addEventListener('selectionchange', function() {
+            function keepSelected() {
                 var range = contentRange();
-                if (range) savedRange = range.cloneRange();
-                window.claudiaReportFormat();
+                var state = window.claudiaReportFormat();
+                if (range) {
+                    savedRange = range.cloneRange();
+                    savedActive = state.active;
+                }
+                return state;
+            }
+
+            document.addEventListener('selectionchange', function() { keepSelected(); });
+
+            //! WebKit drops the selection of a page that loses the keyboard, and puts a caret at the start when it returns
+            window.addEventListener('blur', function() {
+                held = savedRange ? { range: savedRange.cloneRange(), active: savedActive } : null;
             });
         """#
 
