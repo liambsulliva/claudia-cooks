@@ -271,6 +271,15 @@ for text in [
     }
 }
 
+// a rule typed first on an empty page doesn't open the file's own details
+await start("")
+await page.run("document.querySelector('.recipe-body').focus();")
+await page.type("---")
+await page.command("insertLineBreak")
+await page.type("1 egg")
+await check("a rule and a line break on an empty page", keepsTitle: false)
+Check.equal(page.markdown, "\\---\n\n1 egg", "a rule and a line break on an empty page")
+
 // MARK: - Pasting HTML
 
 for (name, html) in [

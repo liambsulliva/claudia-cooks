@@ -802,7 +802,9 @@ enum RecipeMarkdownDocument {
                 var place = blocks.findIndex(function(block) { return typeof block !== 'string'; });
                 blocks.splice.apply(blocks, [place < 0 ? blocks.length : place, 0].concat(nutrition));
                 // a first line of --- would open the block that holds the file's own details
-                return blocks.filter(function(block) { return typeof block === 'string'; }).join('\n\n').replace(/^(?=---\s*(?:\n|$))/, '\\');
+                return blocks.filter(function(block) { return typeof block === 'string'; }).join('\n\n').replace(/^---(\n+|$)/, function(rule, gap) {
+                    return '\\---' + (gap ? '\n\n' : '');
+                });
             }
         """#
     }
