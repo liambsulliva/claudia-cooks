@@ -19,23 +19,31 @@ struct SettingsMenuPicker<Value: Hashable>: View {
 
         LabeledContent(title) {
             PopupMenuButton(items: items, selection: $selection, isPresented: $isMenuOpen) {
-                HStack(spacing: 5) {
-                    Text(selectedTitle)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(Color.appSecondaryText)
-                }
-                .padding(.leading, 8)
-                .padding(.trailing, 6)
-                .frame(height: 24)
+                SettingsMenuLabel(title: selectedTitle)
             }
             .buttonStyle(GhostButtonStyle(isActive: isMenuOpen, activeTint: .primary))
             .opacity(isEnabled ? 1 : 0.5)
             .accessibilityLabel(title)
             .accessibilityValue(selectedTitle)
         }
+    }
+}
+
+struct SettingsMenuLabel: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(title)
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Color.appSecondaryText)
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 6)
+        .frame(height: 24)
     }
 }

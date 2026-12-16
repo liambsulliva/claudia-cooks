@@ -287,10 +287,71 @@ expect(saved.last!.steps, ["Heat the oil.", "Cook the tofu.", "Serve over the ri
 expect(saved.last!.macros, base.macros, "nutrition after Accept All")
 
 
+func settle() async { try? await Task.sleep(for: .milliseconds(60)) }
+
+// MARK: - Sections in review
+
+// a section accepted or denied on its own reaches the paper and the saved recipe, and undo and redo take it back and forth
+var stored = base
+stored.extras = ["Storage: Chill overnight.", "Equipment: A pan."]
+open(RecipeMarkdownRenderer.render(recipe: stored, framework: .bowls))
+await edit([
+    call("replace_section", to: "Storage: Freeze it."), call("add_section", to: "Pairing: Iced tea."),
+    RecipeEditToolCall(name: "remove_section", arguments: RecipeEditToolArguments(title: "Equipment"))
+])
+expect(model.pendingRecipeEdit!.changes.map(\.section), [.extras, .extras, .extras], "sections in review")
+await settle()
+model.acceptPendingRecipeEditChange(change(.extras, after: "Storage: Freeze it."))
+await settle()
+model.denyPendingRecipeEditChange(change(.extras, after: nil))
+await settle()
+expect(saved.last!.extras, ["Storage: Freeze it.", "Equipment: A pan."], "the saved sections")
+let sectionUndo = model.recipeEditUndoManagerForPreview
+sectionUndo.undo()
+expect(model.pendingRecipeEdit!.changes.count, 2, "sections in review after one undo")
+sectionUndo.undo()
+expect(model.pendingRecipeEdit!.changes.count, 3, "sections in review after two undos")
+expect(model.currentRecipe!.extras, stored.extras, "the sections after two undos")
+sectionUndo.redo()
+sectionUndo.redo()
+expect(model.currentRecipe!.extras, ["Storage: Freeze it.", "Equipment: A pan."], "the sections after two redos")
+// a queued edit works on the sections in review
+await edit([call("replace_section", to: "Pairing: Mint tea.")])
+expect(service.edits.last!.recipe.extras, ["Storage: Freeze it.", "Equipment: A pan.", "Pairing: Iced tea."], "the sections sent to the model")
+model.acceptAllPendingRecipeEditChanges()
+expect(saved.last!.extras, ["Storage: Freeze it.", "Equipment: A pan.", "Pairing: Mint tea."], "the sections after accepting all")
+
+// MARK: - A new serving count in review
+
+// the count and its amounts reach the paper together, and undo and redo take both back and forth
+open()
+await edit([RecipeEditToolCall(name: "scale_servings", arguments: RecipeEditToolArguments(servings: 4))])
+expect(model.pendingRecipeEdit!.changes.map(\.section), [.ingredients, .ingredients, .ingredients, .macros], "scaled lines in review")
+let scaled = model.pendingRecipeEdit!.proposedRecipe
+await settle()
+model.acceptPendingRecipeEditChange(model.pendingRecipeEdit!.changes[0].id)
+await settle()
+expect(saved.last!.macros!.servings, 4, "the saved count after one scaled line")
+expect(saved.last!.ingredients, [scaled.ingredients[0]] + base.ingredients.dropFirst(), "the saved lines after one")
+let servingsUndo = model.recipeEditUndoManagerForPreview
+servingsUndo.undo()
+expect(model.currentRecipe!.macros, base.macros, "the count after an undo")
+expect(model.currentRecipe!.ingredients, base.ingredients, "the lines after an undo")
+expect(model.pendingRecipeEdit!.changes.count, 4, "scaled lines in review after an undo")
+servingsUndo.redo()
+expect(model.currentRecipe!.macros!.servings, 4, "the count after a redo")
+expect(model.pendingRecipeEdit!.changes.count, 2, "scaled lines in review after a redo")
+// a queued edit works on the scaled recipe
+await edit([call("replace_step", 1, to: "Warm the oil.")])
+expect(service.edits.last!.recipe.ingredients, scaled.ingredients, "the lines sent to the model")
+expect(service.edits.last!.recipe.macros!.servings, 4, "the count sent to the model")
+model.acceptAllPendingRecipeEditChanges()
+expect(saved.last!.ingredients, scaled.ingredients, "the lines after accepting all")
+expect(saved.last!.steps[0], "Warm the oil.", "the step after accepting all")
+
 // MARK: - Undo for typing
 
 // each typed change is one step back and one step forward, and the saved recipe follows
-func settle() async { try? await Task.sleep(for: .milliseconds(60)) }
 open()
 await settle()
 let undo = model.recipeEditUndoManagerForPreview

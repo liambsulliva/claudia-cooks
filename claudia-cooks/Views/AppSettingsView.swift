@@ -32,7 +32,8 @@ struct AppSettingsView: View {
 private struct GeneralSettingsView: View {
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var preferredMeasurementSystem: CookingMeasurementSystem?
-    @State private var preferredGenerationLanguage = RecipeGenerationLanguagePreferenceStore.preferredLanguage
+    @AppStorage(RecipeGenerationLanguagePreferenceStore.userDefaultsKey)
+    private var recipeLanguage = RecipeGenerationLanguagePreferenceStore.defaultChoice
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
     @State private var savedPreferences: [String] = RecipePreferenceCache.cachedPreferenceBullets()
     @State private var showClearPreferencesConfirm = false
@@ -96,17 +97,13 @@ private struct GeneralSettingsView: View {
             }
 
             Section("Recipe Language") {
-                Text("Choose the language Claudia uses for titles, ingredients, steps, and tips.")
+                Text("Claudia writes recipes in this language, even when you type a request in another one.")
                     .foregroundStyle(Color.appSecondaryText)
 
-                SettingsMenuPicker(
-                    title: "Generation language",
-                    items: RecipeGenerationLanguage.allCases.map { PopupMenuItem(value: $0, title: $0.settingsTitle) },
-                    selection: $preferredGenerationLanguage
-                )
-                .onChange(of: preferredGenerationLanguage) { _, newValue in
-                    RecipeGenerationLanguagePreferenceStore.preferredLanguage = newValue
-                }
+                RecipeLanguagePicker(selection: $recipeLanguage)
+                    .onChange(of: recipeLanguage) {
+                        RecipeGenerationService.recipeLanguageDidChange()
+                    }
             }
 
             Section("Recipe Measurements") {

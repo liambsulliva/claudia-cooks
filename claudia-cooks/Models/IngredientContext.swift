@@ -221,7 +221,7 @@ extension IngredientContextSubject {
             //* the ingredients the user picked come first, since those are the ones with a tag to open
             ingredientNames: names.filter(isPicked) + names.filter { !isPicked($0) },
             selection: selection,
-            languageName: language == .english ? nil : language.promptLanguageName
+            languageName: language.promptLanguageName
         )
     }
 }
@@ -245,7 +245,7 @@ nonisolated struct IdleModelRequest: Equatable, Sendable {
 
 //* one model request, for one ingredient of one recipe
 nonisolated struct IngredientContextRequest: Equatable, Sendable {
-    static let promptVersion = 1
+    static let promptVersion = 2
     static let maxCompletionTokens = 96
     static let temperature = 0.3
 
@@ -255,7 +255,8 @@ nonisolated struct IngredientContextRequest: Equatable, Sendable {
     let languageName: String?
 
     var systemPrompt: String {
-        var lines = [
+        let opening = languageName.map { ["Write in \($0), whatever language the recipe is in."] } ?? []
+        var lines = opening + [
             "You explain one ingredient of a home cook's recipe.",
             "Reply in plain text with no lists, no markdown and no title, in under 60 words.",
             "Say in 2 or 3 short sentences what the ingredient adds to this dish and how the recipe uses it.",
