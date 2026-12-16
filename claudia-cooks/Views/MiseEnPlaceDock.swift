@@ -16,6 +16,7 @@ struct MiseEnPlaceDock: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(IngredientInspector.self) private var inspector: IngredientInspector?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
     private let models = MLXModelSettingsViewModel.shared
     @State private var rejectionCount = 0
     @State private var baseHeight: CGFloat = 108
@@ -76,6 +77,8 @@ struct MiseEnPlaceDock: View {
             }
 
             HStack(spacing: 12) {
+                macroCalculationsButton
+
                 Spacer(minLength: 0)
                 PopupMenuButton(
                     items: models.modelItems.map { PopupMenuItem(value: $0.modelName, title: $0.displayName) },
@@ -311,6 +314,21 @@ struct MiseEnPlaceDock: View {
             .accessibilityLabel(promptButtonTitle)
             .help("\(promptButtonTitle) (⌘↩)")
         }
+    }
+
+    //* clickable even while a recipe is written, since the change is for the next one
+    private var macroCalculationsButton: some View {
+        SidebarIconButton(
+            iconName: "solar-fire",
+            iconTint: macroCalculationsEnabled ? .primary : .appSecondaryText,
+            isActive: macroCalculationsEnabled,
+            activeTint: framework.accentColor,
+            helpText: macroCalculationsEnabled ? "Macros: On (click to turn off)" : "Macros: Off (click to turn on)",
+            accessibilityLabel: "Macro Calculations",
+            action: {
+                macroCalculationsEnabled.toggle()
+            }
+        )
     }
 
     private var rejectAllButton: some View {

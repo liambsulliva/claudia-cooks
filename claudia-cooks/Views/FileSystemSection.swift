@@ -46,7 +46,6 @@ struct FileSystemSection: View {
     var onVisibleRecipesChange: ([UUID]) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
     @FocusState private var isSearchFocused: Bool
     @State private var searchQuery = ""
     @State private var selection = SidebarRecipeSelection()
@@ -477,18 +476,6 @@ struct FileSystemSection: View {
                 action: onOpenModelSetup
             )
 
-            SidebarIconButton(
-                iconName: "solar-fire",
-                iconTint: macroCalculationsEnabled ? .primary : .appSecondaryText,
-                isActive: macroCalculationsEnabled,
-                activeTint: accentColor,
-                helpText: macroCalculationsEnabled ? "Macros: On (click to turn off)" : "Macros: Off (click to turn on)",
-                accessibilityLabel: "Macro Calculations",
-                action: {
-                    macroCalculationsEnabled.toggle()
-                }
-            )
-
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
@@ -825,7 +812,7 @@ private struct SidebarRecipeDropDelegate: DropDelegate {
     }
 }
 
-private struct SidebarIconButton: View {
+struct SidebarIconButton: View {
     let iconName: String
     var iconTint: Color = .appSecondaryText
     var isActive: Bool = false
