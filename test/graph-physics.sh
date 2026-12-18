@@ -133,6 +133,42 @@ for seed in UInt64(1)...32 {
     kept.settle()
     check(kept, library(25), resized, seed)
 }
+
+func pair() -> (IngredientGraphData, IngredientGraphPhysics) {
+    let nodes = ["Rice", "Tofu"].map { IngredientGraphNode(id: $0, name: $0, amount: nil, category: nil, occurrenceCount: 1) }
+    let graph = IngredientGraphData(nodes: nodes, edges: [])
+    var p = IngredientGraphPhysics(graph: graph, size: size, seed: 3)
+    rest(&p)
+    return (graph, p)
+}
+do {
+    var (_, p) = pair()
+    let target = p.position(of: "Tofu")!
+    let start = CGPoint(x: target.x < size.width / 2 ? target.x + 260 : target.x - 260, y: target.y)
+    let zone: CGFloat = 104
+    var deepest: CGFloat = 0, jump: CGFloat = 0, turn: CGFloat = 0
+    var last = target, lastMove = CGVector.zero
+    func track() {
+        let now = p.position(of: "Tofu")!
+        let move = CGVector(dx: now.x - last.x, dy: now.y - last.y)
+        jump = max(jump, hypot(move.dx, move.dy))
+        turn = max(turn, hypot(move.dx - lastMove.dx, move.dy - lastMove.dy))
+        (last, lastMove) = (now, move)
+        deepest = max(deepest, zone - gap(now, p.position(of: "Rice")!))
+    }
+    for step in 1...40 {
+        let t = CGFloat(step) / 40
+        p.hold("Rice", at: CGPoint(x: start.x + (target.x - start.x) * t, y: start.y))
+        p.step(deltaTime: 1 / 60)
+        track()
+    }
+    p.release()
+    while !p.isSettled { p.step(deltaTime: 1 / 60); track() }
+    print("contact: sinks", deepest, "largest move in a frame", jump, "largest change between frames", turn)
+    expect(deepest > 12, "a dragged node can't sink into its neighbor")
+    expect(turn < 6, "contact is abrupt")
+    expect(hypot(lastMove.dx, lastMove.dy) < 0.5, "stops with a snap")
+}
 singleLinks /= CGFloat(graph.edges.filter { $0.recipeCount == 1 }.count * snapshots.count)
 sharedLinks /= CGFloat(graph.edges.filter { $0.recipeCount > 1 }.count * snapshots.count)
 print("mean distances", singleLinks, sharedLinks)
