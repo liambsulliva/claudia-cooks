@@ -28,9 +28,9 @@ struct GhostButtonStyle: ButtonStyle {
             return Color.primary.opacity(0.14)
         }
         if isActive {
-            return activeTint.opacity(isHovered ? 0.22 : 0.14)
+            return activeTint.opacity(isHovered && isEnabled ? 0.22 : 0.14)
         }
-        if isHovered {
+        if isHovered && isEnabled {
             return Color.primary.opacity(0.08)
         }
         return .clear

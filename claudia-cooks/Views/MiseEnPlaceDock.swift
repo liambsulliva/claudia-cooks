@@ -327,19 +327,26 @@ struct MiseEnPlaceDock: View {
         }
     }
 
-    //* clickable even while a recipe is written, since the change is for the next one
     private var macroCalculationsButton: some View {
-        SidebarIconButton(
+        let isLocked = isModelInUse || viewModel.isGenerating
+        let state = macroCalculationsEnabled ? "On" : "Off"
+
+        return SidebarIconButton(
             iconName: "solar-fire",
             iconTint: macroCalculationsEnabled ? .primary : .appSecondaryText,
             isActive: macroCalculationsEnabled,
             activeTint: framework.accentColor,
-            helpText: macroCalculationsEnabled ? "Macros: On (click to turn off)" : "Macros: Off (click to turn on)",
+            helpText: isLocked
+                ? "Macros: \(state) (can change once the recipe is written)"
+                : (macroCalculationsEnabled ? "Macros: On (click to turn off)" : "Macros: Off (click to turn on)"),
             accessibilityLabel: "Macro Calculations",
             action: {
                 macroCalculationsEnabled.toggle()
             }
         )
+        .disabled(isLocked)
+        .opacity(isLocked ? 0.45 : 1)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: isLocked)
     }
 
     private var rejectAllButton: some View {
