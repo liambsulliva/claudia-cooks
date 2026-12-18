@@ -280,12 +280,9 @@ private struct InteractiveIngredientGraphCanvas: View {
                             focusedNodeID = nil
                         })
 
-                    graphContent(visible: visible)
-                        .scaleEffect(viewport.scale, anchor: .topLeading)
-                        .offset(
-                            x: visible.minX + viewport.offset.width,
-                            y: visible.minY + viewport.offset.height
-                        )
+                    IngredientGraphZoom(scale: viewport.scale, offset: viewport.offset) { scale, offset in
+                        graphContent(visible: visible, size: geometry.size, scale: scale, offset: offset)
+                    }
                 }
                 .coordinateSpace(name: "ingredientGraphViewport")
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -349,11 +346,16 @@ private struct InteractiveIngredientGraphCanvas: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func graphContent(visible: CGRect) -> some View {
+    //* draws the graph at its zoomed size, since a scale effect would stretch the canvas and the bubbles' shadow layers as bitmaps
+    private func graphContent(visible: CGRect, size: CGSize? = nil, scale: CGFloat = 1, offset: CGSize = .zero) -> some View {
         let neighborNodeIDs = hoveredNeighborNodeIDs()
+        let origin = CGPoint(x: visible.minX + offset.width, y: visible.minY + offset.height)
+        let zoom = physics.scale * scale
 
-        return ZStack {
+        return ZStack(alignment: .topLeading) {
             Canvas { context, _ in
+                context.translateBy(x: origin.x, y: origin.y)
+                context.scaleBy(x: scale, y: scale)
                 drawEdges(in: &context)
             }
             .allowsHitTesting(false)
@@ -365,11 +367,11 @@ private struct InteractiveIngredientGraphCanvas: View {
                 IngredientGraphNodeBubble(
                     node: node,
                     radius: graph.radius(for: node),
+                    zoom: zoom,
                     isDragging: draggingNodeID == node.id,
                     highlight: highlight
                 )
-                .scaleEffect(physics.scale)
-                .position(center)
+                .position(x: origin.x + center.x * scale, y: origin.y + center.y * scale)
                 .gesture(nodeDragGesture(node: node, visible: visible))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(node.name)
@@ -381,7 +383,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                 .zIndex(nodeZIndex(for: node, highlight: highlight))
             }
         }
-        .frame(width: visible.width, height: visible.height)
+        .frame(width: (size ?? visible.size).width, height: (size ?? visible.size).height, alignment: .topLeading)
     }
 
     private func focusNodeID() -> String? {
@@ -828,9 +830,31 @@ private enum IngredientGraphNodeHighlight: Equatable {
     case dimmed
 }
 
+//* hands the zoom to its content as plain numbers, so an animated zoom redraws every frame
+private struct IngredientGraphZoom<Content: View>: View, Animatable {
+    var scale: CGFloat
+    var offset: CGSize
+    let content: (CGFloat, CGSize) -> Content
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(scale, AnimatablePair(offset.width, offset.height)) }
+        set {
+            scale = newValue.first
+            offset = CGSize(width: newValue.second.first, height: newValue.second.second)
+        }
+    }
+
+    var body: some View {
+        content(scale, offset)
+    }
+}
+
 private struct IngredientGraphNodeBubble: View {
+    private static let labelSize = NSFont.preferredFont(forTextStyle: .caption2).pointSize
+
     let node: IngredientGraphNode
-    let radius: CGFloat
+    let baseRadius: CGFloat
+    let zoom: CGFloat
     let isDragging: Bool
     var highlight: IngredientGraphNodeHighlight = .normal
 
@@ -844,6 +868,16 @@ private struct IngredientGraphNodeBubble: View {
     private var strokeOpacity: Double { isDimmed ? 0.22 : (isConnected ? 0.9 : 1) }
     private var iconOpacity: Double { isDimmed ? 0.35 : (isConnected ? 0.75 : 1) }
     private var shadowOpacity: Double { isDimmed ? 0.06 : (isDragging ? 0.35 : (isConnected ? 0.14 : 0.18)) }
+    private var radius: CGFloat { baseRadius * zoom }
+    private var pop: CGFloat { isDragging ? 1.06 : (isDimmed ? 0.94 : 1) }
+
+    init(node: IngredientGraphNode, radius: CGFloat, zoom: CGFloat, isDragging: Bool, highlight: IngredientGraphNodeHighlight) {
+        self.node = node
+        self.baseRadius = radius
+        self.zoom = zoom
+        self.isDragging = isDragging
+        self.highlight = highlight
+    }
 
     private var edgeOcclusionColor: Color {
         Color.appBackground
@@ -869,29 +903,29 @@ private struct IngredientGraphNodeBubble: View {
             Circle()
                 .strokeBorder(
                     nodeColor.opacity(strokeOpacity),
-                    lineWidth: isDragging ? 2.5 : 2
+                    lineWidth: (isDragging ? 2.5 : 2) * zoom * pop
                 )
 
-            IngredientIconView(ingredient: node.name, size: radius * 1.15)
+            IngredientIconView(ingredient: node.name, size: radius * pop * 1.15)
                 .opacity(iconOpacity)
         }
-        .frame(width: radius * 2, height: radius * 2)
+        .frame(width: radius * pop * 2, height: radius * pop * 2)
         .shadow(
             color: nodeColor.opacity(shadowOpacity),
-            radius: isDragging ? 10 : 4,
-            y: 2
+            radius: (isDragging ? 10 : 4) * zoom,
+            y: 2 * zoom
         )
-        .scaleEffect(isDragging ? 1.06 : (isDimmed ? 0.94 : 1))
+        .frame(width: radius * 2, height: radius * 2)
         .overlay(alignment: .top) {
             Text(node.name)
-                .font(.caption2.weight(.semibold))
+                .font(.system(size: Self.labelSize * zoom, weight: .semibold))
                 .foregroundStyle(labelColor)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 // a long name shows whole under the pointer, and stays within the label width otherwise
                 .fixedSize(horizontal: isFocused, vertical: true)
-                .frame(width: IngredientGraphPhysics.labelWidth)
-                .offset(y: radius * 2 + 5)
+                .frame(width: IngredientGraphPhysics.labelWidth * zoom)
+                .offset(y: radius * 2 + 5 * zoom)
                 .opacity(isDimmed ? 0.3 : 1)
         }
         .opacity(isDimmed ? 0.55 : 1)
