@@ -100,6 +100,20 @@ view.loadHTMLString(RecipeMarkdownDocument.html(markdown: paper, framework: .bow
 await until("the page loads") { coordinator.isDocumentLoaded }
 await run("document.body.spellcheck = false;")
 
+// MARK: - Text handed over early
+
+// losing the keyboard or pressing Command sends typed text at once, so a prompt or Quit never misses it
+for leave in ["document.querySelector('.recipe-body').blur();", "document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Meta' }));"] {
+    await caret(".recipe-body ol li:last-child")
+    let count = posts.count
+    await run("document.execCommand('insertText', false, ' Soon.'); \(leave)")
+    for _ in 0..<10 where posts.count == count { try? await Task.sleep(for: .milliseconds(10)) }
+    must(posts.count == count + 1 && posts.last!.contains("Soon."), "typed text waited")
+    try? await Task.sleep(for: .milliseconds(400))
+    must(posts.count == count + 1, "typed text was sent twice")
+}
+await show(paper)
+
 // MARK: - The label, the title and the text
 
 // the label can't be typed in, the title is plain text, and the rest is one editable block

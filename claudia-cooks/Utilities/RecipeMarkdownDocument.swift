@@ -495,6 +495,18 @@ enum RecipeMarkdownDocument {
                 }, 250);
             }
 
+            //* sends typed text at once when the page loses the keyboard or a shortcut such as Quit starts
+            function postPendingEdit() {
+                if (pendingPost === null) return;
+                var markdown = window.claudiaFlushPendingEdit();
+                if (markdown !== null) window.webkit.messageHandlers.markdownChange.postMessage(markdown);
+            }
+            window.addEventListener('blur', postPendingEdit);
+            document.body.addEventListener('focusout', postPendingEdit);
+            document.body.addEventListener('keydown', function(event) {
+                if (event.key === 'Meta') postPendingEdit();
+            });
+
             document.body.addEventListener('input', function(event) {
                 keepTitle();
                 if (!event.isComposing) tidyText();
