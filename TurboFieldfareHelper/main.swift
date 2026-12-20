@@ -12,7 +12,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 
 //! macOS leaves a child running when its parent crashes, and this one holds about 2 GB
 let parent = getppid()
-let parentWatch = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+let parentWatch = DispatchSource.makeTimerSource(queue: .main)
 parentWatch.schedule(deadline: .now() + 2, repeating: 2, leeway: .seconds(1))
 parentWatch.setEventHandler {
     if getppid() != parent { exit(0) }
