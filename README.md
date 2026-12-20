@@ -24,7 +24,7 @@ The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into ma
 - **Chips.** Times, temperatures and amounts become borderless chips, also while you type. Clicking one opens a modal with its conversions, and a time also gets a countdown timer. Once you close the modal, a running timer moves to a tag above the paper, where you can pause or dismiss it.
 - **Servings and units.** The servings picker at the paper's top left rescales the recipe, and the toggle at the top right switches it between metric and US units.
 - **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its estimated calories, protein, carbs and fat per serving. The numbers update when you accept an AI edit to the ingredients or servings, unless you typed them yourself.
-- **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper. When a change adds or drops an ingredient the picker lists, your picked ingredients change with it, and rejecting the change puts them back.
+- **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper. When a change adds or drops an ingredient the picker lists, your picked ingredients change with it, and rejecting the change puts them back. Bold, italic and struck-through text stays on the lines the change leaves alone.
 
 ## UI architecture (high level)
 
@@ -48,8 +48,15 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your fir
 
 ## Roadmap
 
+- **MyFitnessPal and Cronometer, in 1.1.0.** Send a recipe and its nutrition to either food diary.
 - **Qwen3.6-35B-A3B through TurboFieldfare.** Port Alibaba's 35B mixture-of-experts model (about 3B parameters active per token) to TurboFieldfare's SSD expert streaming, so a second built-in model runs on an 8 GB Mac. The port needs Metal kernels for the Qwen attention, router and expert layers, a `.gturbo` repack of the weights, and the Qwen tokenizer and chat template. A built-in model has to match Gemma 4 26B's recipe quality on that 8 GB Mac.
 
 ## Building
 
 Open `claudia-cooks.xcodeproj` in Xcode on macOS 26.4 or later, let it resolve the Swift packages, and run the **claudia-cooks** target. On first use, download Gemma 4 26B from the in-app setup sheet, then pick ingredients or type a prompt and press Generate (⌘↩). Custom models also start a new recipe on their own when the ingredients change.
+
+Run `scripts/run-text-suite.sh` for the text tests, or any script in `test/` on its own.
+
+## Releasing
+
+`scripts/release.sh` archives the app for Apple Silicon, signs it, has Apple notarize it and writes a zip with its checksum to `build/release`. It needs a Developer ID Application certificate in the keychain and a notary login saved once with `xcrun notarytool store-credentials claudia-cooks`. Pass `--unsigned` to check the build without either.
