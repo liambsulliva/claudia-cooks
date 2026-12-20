@@ -166,6 +166,31 @@ for text in [
 for text in ["2 cups flour", "1 1/2 tsp salt", "2 1/2-inch pieces ginger", "350 g rice", "3 eggs", "6 tbsp butter", "1 1/2 lb beef"] {
     line(text, 1, text)
 }
+// steps and tips scale their weights and volumes, and nothing else
+func step(_ text: String, _ factor: Double, _ expected: String) {
+    let scaled = RecipeServingsScaler.scaleText(text, by: factor)
+    if scaled != expected { failures.append("\(text) x\(factor) gave \(scaled), not \(expected)") }
+}
+step("Toss 300 g beets with 15 ml oil.", 2, "Toss 600 g beets with 30 ml oil.")
+step("Toss 300 g beets with 15 ml oil.", 0.5, "Toss 150 g beets with 7.5 ml oil.")
+step("Whisk in 2 tbsp butter, then 1/2 cup stock.", 2, "Whisk in 1/4 cup butter, then 1 cup stock.")
+step("Add 2-3 tbsp water and 1 1/2 cups rice.", 2, "Add 4-6 tbsp water and 3 cups rice.")
+step("Pour in 400 ml coconut milk (about 1 1/2 cups).", 0.5, "Pour in 200 ml coconut milk (about 3/4 cup).")
+step("Add one cup of stock and half a cup of cream.", 2, "Add 2 cups of stock and 1 cup of cream.")
+step("Melt 3 T butter with 1 t salt.", 2, "Melt 6 T butter with 2 t salt.")
+step("**Season** with 1/2 tsp salt; add 750 g potatoes.", 2, "**Season** with 1 tsp salt; add 1.5 kg potatoes.")
+step("Stir in 8 oz cheese.", 2, "Stir in 1 lb cheese.")
+for text in [
+    "Bake at 220°C for 20 minutes.", "Bake at 220 C for 25-30 minutes.", "Heat the oven to 350 F (175 °C).", "Preheat to 400°F.",
+    "Grease a 9-inch pan.", "Use a 9 x 13 inch dish.", "Cut into 2 cm pieces.", "Cut into 1/2-inch cubes.", "Slice 5 mm thick.",
+    "Step 2: rest for 1 hour.", "1. Mix well.", "Use 2% milk.", "Brine in 5 % salt.", "Add the 400 g can of tomatoes.",
+    "Open 2 x 400 g cans of beans.", "Fill four 6 oz ramekins.", "Serve 100 g per person.", "Add 1 tbsp to each bowl.",
+    "Whisk 2 eggs.", "Divide among 4 bowls and top each with 1 egg.", "Cook 2 to 3 minutes.", "Bake at gas mark 4.",
+    "Rest 10 min, then 1.25 hours more.", "Use the 21-25 count shrimp.", "A 14-oz can is enough.", "Mix 2 tazas de harina."
+] {
+    step(text, 2, text)
+    step(text, 0.5, text)
+}
 precondition(failures.isEmpty, "\n" + failures.joined(separator: "\n"))
 
 // structured entries keep their parts, even when the amount was split between the quantity and the name
@@ -181,6 +206,14 @@ func recipe(_ entries: [GeneratedIngredient], servings: Int = 4) -> GeneratedRec
 func entry(_ quantity: String?, _ name: String, _ variant: String? = nil) -> GeneratedIngredient {
     GeneratedIngredient(quantity: quantity, name: name, variant: variant)
 }
+let stepped = RecipeServingsScaler.scale(recipe([entry("300 g", "beets")]), to: 8)
+precondition(stepped.steps == ["Mix the flour and milk.", "Bake at 185°C for 20 minutes.", "Serve warm."])
+var withAmounts = recipe([entry("300 g", "beets")])
+withAmounts.steps = ["Toss 300 g beets with 15 ml oil.", "Bake at 220 C for 30 minutes."]
+withAmounts.tips = ["Save 2 tbsp of the oil."]
+let doubledSteps = RecipeServingsScaler.scale(withAmounts, to: 8)
+precondition(doubledSteps.steps == ["Toss 600 g beets with 30 ml oil.", "Bake at 220 C for 30 minutes."], "\(doubledSteps.steps)")
+precondition(doubledSteps.tips == ["Save 1/4 cup of the oil."], "\(doubledSteps.tips)")
 let scaledEntries = RecipeServingsScaler.scale(recipe([
     entry("2 cloves", "garlic"), entry("1", "1/2 cups flour"), entry("1", "onion"), entry("1", "cloves garlic"),
     entry(nil, "salt to taste"), entry("1 (14 oz) can", "tomatoes"), entry("4", "chicken", "thigh"), entry(nil, "2 lemons")
