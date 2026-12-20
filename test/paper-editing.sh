@@ -163,7 +163,8 @@ for _ in 0..<3 { await backspace() }
 await caret("h1")
 for _ in 0..<4 { await backspace() }
 must(await press("Enter"), "Return in the title was left to the page")
-expect(await saved(), paper.replacingOccurrences(of: "Chicken Bowl<", with: "Chicken Bowl Deluxe<"), "the title after the breaks were taken out")
+// the caret moving between the title and the text can send the title before Return does
+await until("the title after the breaks were taken out saves") { posts.last == paper.replacingOccurrences(of: "Chicken Bowl<", with: "Chicken Bowl Deluxe<") }
 must(await isTrue("document.activeElement.matches('.recipe-body') && document.querySelector('.recipe-body').contains(window.getSelection().focusNode)"))
 expect(await text("document.querySelector('h1').textContent"), "Chicken Bowl Deluxe", "the title after Return")
 must(await press("ArrowUp"), "the up arrow on the first line stayed in the text")

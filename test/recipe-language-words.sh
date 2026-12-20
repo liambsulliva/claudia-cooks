@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")/.."
+. "$(dirname "$0")/lib/build-core.sh"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 cat > "$out/main.swift" <<'SWIFT'
@@ -147,5 +147,4 @@ guard failures.isEmpty else {
 }
 print("Language words checks passed for \(RecipeLanguageWords.units.values.joined().count) unit names")
 SWIFT
-. test/lib/build-core.sh
 run_with_core "$out/main.swift"
