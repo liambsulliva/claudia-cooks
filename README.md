@@ -60,3 +60,7 @@ Run `scripts/run-text-suite.sh` for the text tests, or any script in `test/` on 
 ## Releasing
 
 `scripts/release.sh` archives the app for Apple Silicon, signs it, has Apple notarize it and writes a zip with its checksum to `build/release`. It needs a Developer ID Application certificate in the keychain and a notary login saved once with `xcrun notarytool store-credentials claudia-cooks`. Pass `--unsigned` to check the build without either.
+
+## License
+
+Claudia Cooks is under the [Don't Be a Dick Public License](LICENSE.md). `Packages/TurboFieldfareKit` keeps its own [Apache 2.0 license](Packages/TurboFieldfareKit/LICENSE).
