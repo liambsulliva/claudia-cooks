@@ -1,7 +1,7 @@
 #!/bin/sh
 # checks the page's own words in every language, and that a saved page still says which language it is in
 set -eu
-cd "$(dirname "$0")/.."
+. "$(dirname "$0")/lib/build-core.sh"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 cat > "$out/main.swift" <<'SWIFT'
@@ -58,5 +58,4 @@ for (headings, language) in [
 
 Check.finish("Page words")
 SWIFT
-. test/lib/build-core.sh
 run_with_core "$out/main.swift"

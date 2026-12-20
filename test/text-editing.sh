@@ -450,6 +450,41 @@ expect(restored, ["Shopping notes", "Shopping notes, and limes"], "notes handed 
 open()
 await settle()
 
+// an accepted edit, a servings change and a unit switch keep the styles on every line whose words stay the same
+let styled = paper
+    .replacingOccurrences(of: "A quick dinner.", with: "A *quick* dinner.")
+    .replacingOccurrences(of: "2 cups rice", with: "2 cups **rice**")
+    .replacingOccurrences(of: "Heat the oil.", with: "Heat the **oil**.")
+    .replacingOccurrences(of: "Rest the chicken.", with: "~~Rest~~ the chicken.")
+open(styled)
+await settle()
+await edit([call("set_title", to: "Styled Bowl")])
+model.acceptAllPendingRecipeEditChanges()
+for text in ["A *quick* dinner.", "- 2 cups **rice**", "1. Heat the **oil**.", "~~Rest~~ the chicken.", "Styled Bowl"] {
+    precondition(model.recipeMarkdown.contains(text), "\(text) is gone after an edit")
+}
+precondition(!saved.last!.ingredients.joined().contains("*"), "the recipe took the style marks")
+model.scaleRecipeServings(to: 4)
+precondition(model.recipeMarkdown.contains("- 4 cups rice") && model.recipeMarkdown.contains("1. Heat the **oil**."))
+open(styled)
+await settle()
+model.switchRecipeUnits(to: .metric)
+precondition(model.recipeMarkdown.contains("1. Heat the **oil**.") && !model.recipeMarkdown.contains("2 cups"))
+
+// a page with its ingredients or steps deleted isn't edited, since accepting would bring the old ones back
+for lines in ["- 1 lb chicken thighs\n- 2 cups rice\n- 1 tbsp olive oil\n", "1. Heat the oil.\n2. Cook the chicken.\n3. Serve over the rice.\n"] {
+    open()
+    await settle()
+    precondition(paper.contains(lines))
+    let emptied = paper.replacingOccurrences(of: lines, with: "")
+    model.typeRecipeMarkdown(emptied)
+    let sent = service.edits.count
+    precondition(!model.submitRecipeEditPrompt("add lime") && service.edits.count == sent && model.errorMessage != nil)
+    precondition(model.recipeMarkdown == emptied, "the typed page changed")
+}
+open()
+await settle()
+
 // text from disk is not typing, so it still drops the steps
 model.updateRecipeMarkdown(paper)
 precondition(!undo.canUndo && !undo.canRedo)
