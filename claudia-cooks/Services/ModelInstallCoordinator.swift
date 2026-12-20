@@ -20,6 +20,8 @@ final class ModelInstallCoordinator {
     private(set) var downloadError: String?
 
     @ObservationIgnored private var downloadTask: Task<Void, Never>?
+    //* counts downloads, so one that was cancelled can't change what a newer one shows
+    @ObservationIgnored private var downloadID = 0
 
     var isDownloading: Bool {
         activeDownloadModelName != nil
@@ -37,50 +39,56 @@ final class ModelInstallCoordinator {
         downloadProgress = .starting
         downloadError = nil
 
+        downloadID += 1
+        let id = downloadID
+        let previous = downloadTask
+        let report: @Sendable (MLXModelDownloadProgress) -> Void = { [weak self] progress in
+            Task { @MainActor in
+                guard let self, self.downloadID == id, self.isDownloading else { return }
+                self.downloadProgress = progress
+            }
+        }
+
         downloadTask = Task { [weak self] in
+            // a cancelled download holds the model folder until it has stopped
+            await previous?.value
             do {
+                try Task.checkCancellation()
                 if TurboFieldfareModelStore.isTurboFieldfareModel(modelName) {
-                    try await TurboFieldfareModelStore.installModel { [weak self] progress in
-                        Task { @MainActor in
-                            self?.downloadProgress = progress
-                        }
-                    }
+                    try await TurboFieldfareModelStore.installModel(progressHandler: report)
                 } else {
-                    try await MLXClient().downloadModel(modelName) { [weak self] progress in
-                        Task { @MainActor in
-                            self?.downloadProgress = progress
-                        }
-                    }
+                    try await MLXClient().downloadModel(modelName, progressHandler: report)
                 }
 
-                guard !Task.isCancelled else {
+                guard let self, self.downloadID == id, !Task.isCancelled else {
                     return
                 }
 
                 MLXModelPreferenceStore.preferredModelName = modelName
                 NotificationCenter.default.post(name: .activeModelSelectionDidChange, object: modelName)
-                self?.activeDownloadModelName = nil
-                self?.downloadProgress = nil
-                self?.downloadTask = nil
+                self.finishDownload()
                 onComplete?()
-            } catch is CancellationError {
-                self?.activeDownloadModelName = nil
-                self?.downloadProgress = nil
-                self?.downloadTask = nil
             } catch {
-                self?.activeDownloadModelName = nil
-                self?.downloadProgress = nil
-                self?.downloadError = error.localizedDescription
-                self?.downloadTask = nil
+                // a stopped download can also fail with the network's own cancelled error
+                guard let self, self.downloadID == id, !Task.isCancelled else {
+                    return
+                }
+                self.finishDownload()
+                if !(error is CancellationError) { self.downloadError = error.localizedDescription }
             }
         }
     }
 
     func cancelDownload() {
         downloadTask?.cancel()
-        downloadTask = nil
         activeDownloadModelName = nil
         downloadProgress = nil
+    }
+
+    private func finishDownload() {
+        activeDownloadModelName = nil
+        downloadProgress = nil
+        downloadTask = nil
     }
 
     func clearError() {
