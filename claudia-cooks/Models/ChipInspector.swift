@@ -20,6 +20,8 @@ struct InspectedChip: Equatable {
     var scale: String?
     // the recipe a timer was started from, once that may not be the open one
     var recipeID: UUID?
+    // the language the recipe is written in, which the modal and the timer tags speak
+    var language = RecipeGenerationLanguage.english
 }
 
 //* one per window, the paper opens the chip modal by setting the inspected chip

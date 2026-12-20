@@ -40,7 +40,11 @@ enum RecipeMarkdownMacroChart {
     }
 
     static func words(of lines: [String]) -> RecipePageWords {
-        RecipePageWords.language(ofHeadings: lines.compactMap { heading($0) }).pageWords
+        language(of: lines).pageWords
+    }
+
+    static func language(of lines: [String]) -> RecipeGenerationLanguage {
+        RecipePageWords.language(ofHeadings: lines.compactMap { heading($0) })
     }
 
     private static func isBlank(_ line: String) -> Bool {
