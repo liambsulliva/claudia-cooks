@@ -1,7 +1,7 @@
 #!/bin/sh
 # builds the app for release on a Mac, into build/release
-# usage: scripts/release.sh             signs with a Developer ID, has Apple notarize it and makes the zip to publish
-#        scripts/release.sh --unsigned  builds the same app with a local signature, to test on this Mac only
+# usage: scripts/release.sh                signs the app on this Mac only, which macOS asks people to allow once
+#        scripts/release.sh --developer-id  signs with a Developer ID and has Apple notarize it, which needs a paid Apple Developer account
 # NOTARY_PROFILE is the keychain profile made once with: xcrun notarytool store-credentials claudia-cooks
 # DEVELOPMENT_TEAM is the Apple team to sign for, the project's own when unset
 set -eu
@@ -12,7 +12,7 @@ app="$archive/Products/Applications/Claudia Cooks.app"
 rm -rf "$out"
 mkdir -p "$out"
 
-if [ "${1:-}" = --unsigned ]; then
+if [ "${1:-}" != --developer-id ]; then
     set -- CODE_SIGN_IDENTITY=-
 else
     git diff --quiet HEAD || { echo "commit or stash your changes first"; exit 1; }
