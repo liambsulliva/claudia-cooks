@@ -7,11 +7,14 @@ import AppKit
 import Darwin
 import Foundation
 import OSLog
+import os
 
 actor TurboFieldfareServerController {
     static let shared = TurboFieldfareServerController()
 
     private let logger = Logger(subsystem: "com.liambsullivan.claudia-cooks", category: "TurboFieldfareServer")
+    //* the helper's process id, readable while the app quits, when nothing can wait for the actor
+    private nonisolated static let runningHelper = OSAllocatedUnfairLock<pid_t?>(initialState: nil)
     private var process: Process?
     private var activePort: Int?
     private var startupTask: Task<URL, Error>?
@@ -46,11 +49,11 @@ actor TurboFieldfareServerController {
 
         do {
             let url = try await task.value
-            startupTask = nil
+            if startupTask == task { startupTask = nil }
             self.lastHealthyAt = ContinuousClock.now
             return url
         } catch {
-            startupTask = nil
+            if startupTask == task { startupTask = nil }
             throw error
         }
     }
@@ -82,11 +85,18 @@ actor TurboFieldfareServerController {
                 object: nil,
                 queue: .main
             ) { _ in
-                Task {
-                    await TurboFieldfareServerController.shared.stop()
-                }
+                //! the app exits as soon as this returns, so the helper has to be killed here and not in a task
+                Self.killHelper()
             }
         }
+    }
+
+    private nonisolated static func killHelper() {
+        runningHelper.withLock { pid in
+            if let pid { kill(pid, SIGKILL) }
+            pid = nil
+        }
+        try? FileManager.default.removeItem(at: TurboFieldfareModelStore.pidFileURL)
     }
 
     nonisolated static let expandedCacheMemoryFloorBytes: UInt64 = 16 * 1024 * 1024 * 1024
@@ -134,6 +144,8 @@ actor TurboFieldfareServerController {
 
         //! unload MLX before starting TurboFieldfare so both never share 8 GB RAM
         await MLXModelCache.shared.unload()
+        // the model can be switched while the other one unloads
+        try Task.checkCancellation()
         cleanupStalePidIfNeeded()
 
         let port = try allocateFreeLoopbackPort()
@@ -168,7 +180,13 @@ actor TurboFieldfareServerController {
             logCollector.append(line)
         }
 
+        child.terminationHandler = { ended in
+            let endedID = ended.processIdentifier
+            Self.runningHelper.withLock { if $0 == endedID { $0 = nil } }
+        }
         try child.run()
+        let childID = child.processIdentifier
+        Self.runningHelper.withLock { $0 = childID }
         self.process = child
         self.activePort = port
         writePidFile(pid: child.processIdentifier)
