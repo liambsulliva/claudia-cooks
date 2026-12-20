@@ -523,6 +523,11 @@ final class RecipeBuilderViewModel {
         guard currentRecipe?.hasMinimumRecipeContent == true else {
             return false
         }
+        //! an edit starts from the last page that read as a recipe, and accepting it would replace what was typed since
+        guard hasPendingRecipeEdit || RecipeMarkdownRecipeParser.parse(recipeMarkdown, framework: framework) != nil else {
+            errorMessage = "Add at least one ingredient and one step before you ask for a change."
+            return false
+        }
 
         syncPreviewMessage()
         startRecipeEdit(editPrompt)
@@ -1335,7 +1340,7 @@ final class RecipeBuilderViewModel {
         let renderedMarkdown = RecipeMarkdownRenderer.render(
             recipe: recipe,
             framework: framework
-        )
+        ).keepingStyles(of: recipeMarkdown)
 
         let committedRecipe = settle(recipe, as: renderedMarkdown)
         // selections changed during the review stay stale, so the dock offers Regenerate afterwards
