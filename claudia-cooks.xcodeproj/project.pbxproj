@@ -55,7 +55,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		3B1AAE5F2FCA988100588A05 /* claudia-cooks.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "claudia-cooks.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		3B1AAE5F2FCA988100588A05 /* Claudia Cooks.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Claudia Cooks.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3F00202FCAA00000588A05 /* TurboFieldfareServer */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = TurboFieldfareServer; sourceTree = BUILT_PRODUCTS_DIR; };
 		3B3F00212FCAA00000588A05 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		3B3F00222FCAA00000588A05 /* TurboFieldfareHelper.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TurboFieldfareHelper.entitlements; sourceTree = "<group>"; };
@@ -107,7 +107,7 @@
 		3B1AAE602FCA988100588A05 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				3B1AAE5F2FCA988100588A05 /* claudia-cooks.app */,
+				3B1AAE5F2FCA988100588A05 /* Claudia Cooks.app */,
 				3B3F00202FCAA00000588A05 /* TurboFieldfareServer */,
 			);
 			name = Products;
@@ -152,7 +152,7 @@
 				3B3F00152FCAA00000588A05 /* TurboFieldfareRepackCore */,
 			);
 			productName = "claudia-cooks";
-			productReference = 3B1AAE5F2FCA988100588A05 /* claudia-cooks.app */;
+			productReference = 3B1AAE5F2FCA988100588A05 /* Claudia Cooks.app */;
 			productType = "com.apple.product-type.application";
 		};
 		3B3F00402FCAA00000588A05 /* TurboFieldfareServer */ = {
@@ -379,6 +379,7 @@
 		3B1AAE6B2FCA988200588A05 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "claudia-cooks/claudia-cooks.entitlements";
@@ -392,14 +393,17 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_CFBundleDisplayName = "Claudia Cooks";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Liam Sullivan";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.liambsullivan.claudia-cooks";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = claudia_cooks;
+				PRODUCT_NAME = "Claudia Cooks";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -413,6 +417,7 @@
 		3B1AAE6C2FCA988200588A05 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ARCHS = arm64;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = "claudia-cooks/claudia-cooks.entitlements";
@@ -426,14 +431,17 @@
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_CFBundleDisplayName = "Claudia Cooks";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Liam Sullivan";
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.liambsullivan.claudia-cooks";
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_MODULE_NAME = claudia_cooks;
+				PRODUCT_NAME = "Claudia Cooks";
 				REGISTER_APP_GROUPS = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
