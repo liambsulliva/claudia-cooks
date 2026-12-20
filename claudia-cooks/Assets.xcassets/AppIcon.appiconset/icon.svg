@@ -1,14 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- placeholder icon, render at 1024 with headless chromium on a clear background, then resize with magick -->
+<svg width="1024" height="1024" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- render at 1024 with headless chromium on a clear background, then resize with magick -->
   <defs>
-    <linearGradient id="warm" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFA63D"/>
-      <stop offset="1" stop-color="#EC4324"/>
-    </linearGradient>
-    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
-      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000000" flood-opacity="0.3"/>
-    </filter>
+    <linearGradient id="warm" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFA63D"/><stop offset="1" stop-color="#EC4324"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#000000" flood-opacity="0.3"/></filter>
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#warm)" filter="url(#shadow)"/>
-  <path transform="translate(236 217.3) scale(24)" fill="#F5F5F5" d="M12.8324 21.8013C15.9583 21.1747 20 18.926 20 13.1112C20 7.8196 16.1267 4.29593 13.3415 2.67685C12.7235 2.31757 12 2.79006 12 3.50492V5.3334C12 6.77526 11.3938 9.40711 9.70932 10.5018C8.84932 11.0607 7.92052 10.2242 7.816 9.20388L7.73017 8.36604C7.6304 7.39203 6.63841 6.80075 5.85996 7.3946C4.46147 8.46144 3 10.3296 3 13.1112C3 20.2223 8.28889 22.0001 10.9333 22.0001C11.0871 22.0001 11.2488 21.9955 11.4171 21.9858C10.1113 21.8742 8 21.064 8 18.4442C8 16.3949 9.49507 15.0085 10.631 14.3346C10.9365 14.1533 11.2941 14.3887 11.2941 14.7439V15.3331C11.2941 15.784 11.4685 16.4889 11.8836 16.9714C12.3534 17.5174 13.0429 16.9454 13.0985 16.2273C13.1161 16.0008 13.3439 15.8564 13.5401 15.9711C14.1814 16.3459 15 17.1465 15 18.4442C15 20.4922 13.871 21.4343 12.8324 21.8013Z"/>
+  <g transform="translate(361.5 442.8) rotate(-8) scale(1.306)"><path fill="#F5F5F5" fill-rule="evenodd" d="M -60 -20 C -64 -56 -20 -70 10 -58 C 40 -74 76 -44 64 -12 C 84 18 56 58 20 52 C -6 72 -54 60 -56 30 C -80 18 -76 -10 -60 -20 Z M 2 -26 A 26 26 0 1 0 2.1 -26 Z"/></g>
+  <g transform="translate(571.0 357.6) rotate(-20) scale(1.172)"><path fill="none" stroke="#F5F5F5" stroke-width="34" stroke-linecap="round" stroke-linejoin="round" d="M -70 10 C -40 -30 -20 40 10 0 C 40 -40 60 20 74 -6"/></g>
+  <g transform="translate(677.0 458.3) rotate(10) scale(1.045)"><path fill="#F5F5F5" fill-rule="evenodd" d="M -50 50 V -10 C -70 -20 -66 -60 -30 -60 C -14 -72 14 -72 30 -60 C 66 -60 70 -20 50 -10 V 50 Q 50 60 40 60 H -40 Q -50 60 -50 50 Z"/></g>
+  <g transform="translate(518.2 469.9) rotate(150) scale(1.046)"><path fill="#F5F5F5" fill-rule="evenodd" d="M -80 -6 C -40 -56 40 -60 82 -14 C 90 -4 82 8 70 4 C 30 -14 -20 -12 -58 14 C -74 24 -90 8 -80 -6 Z"/></g>
+  <g transform="translate(456.1 306.8) rotate(0) scale(0.937)"><circle r="48" fill="#F5F5F5"/></g>
+  <g transform="translate(552.0 280.0) rotate(0) scale(1.196)"><circle r="20" fill="#F5F5F5"/></g>
+  <g transform="translate(491.5 452.5) rotate(0) scale(0.919)"><circle r="20" fill="#F5F5F5"/></g>
+  <path fill="#F5F5F5" d="M 259.41 566 H 764.59 Q 780.59 566 776.59 580 A 272 272 0 0 1 247.41 580 Q 243.41 566 259.41 566 Z"/>
 </svg>
