@@ -62,6 +62,7 @@ struct FrameworkDetailView: View {
                     if !isLibraryEmpty {
                         ToolbarItem(placement: .primaryAction) {
                             ScreenModePicker(selection: $screenMode)
+                                .padding(.trailing, ScreenModePicker.trailingInset)
                         }
                         .sharedBackgroundVisibility(.hidden)
                     }

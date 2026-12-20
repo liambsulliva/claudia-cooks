@@ -33,6 +33,8 @@ struct ScreenModePicker: View {
     static let inset: CGFloat = 3
     static let innerRadius = outerRadius - inset
     static let thumbTravel = segmentWidth * CGFloat(FrameworkDetailScreenMode.allCases.count - 1)
+    //* the toolbar leaves 7 pt above the picker and 3.5 pt beside it, so this makes the two gaps match
+    static let trailingInset: CGFloat = 3.5
 
     @Binding var selection: FrameworkDetailScreenMode
 
