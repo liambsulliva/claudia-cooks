@@ -15,4 +15,11 @@ struct SavedRecipe: Identifiable, Codable, Hashable {
     var isBlank: Bool = false
     var selections: StoredRecipeSelections = StoredRecipeSelections()
     var ingredientEntries: [GeneratedIngredient] = []
+
+    func withNewID() -> SavedRecipe {
+        SavedRecipe(
+            id: UUID(), title: title, framework: framework, createdAt: createdAt, updatedAt: updatedAt, fileName: fileName,
+            isBlank: isBlank, selections: selections, ingredientEntries: ingredientEntries
+        )
+    }
 }

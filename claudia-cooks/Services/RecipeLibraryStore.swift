@@ -602,7 +602,8 @@ final class RecipeLibraryStore {
     private func load() {
         do {
             try ensureLibraryDirectory()
-            try migrateManifestToFrontmatterIfNeeded()
+            // a damaged manifest must not hide the recipes beside it
+            try? migrateManifestToFrontmatterIfNeeded()
             reloadRecipesFromDisk()
             try migrateLegacyFileNamesIfNeeded()
         } catch {
@@ -660,6 +661,7 @@ final class RecipeLibraryStore {
             loadedMarkdownCache[recipe.id] = body
         }
 
+        giveCopiesTheirOwnID(&loadedRecipes, markdown: &loadedMarkdownCache, documents: &loadedDocuments)
         let sortedRecipes = ordered(loadedRecipes)
         recordExternalPreferenceDiffs(
             previousMarkdownCache: previousMarkdownCache,
@@ -677,6 +679,33 @@ final class RecipeLibraryStore {
         }
 
         errorMessage = nil
+    }
+
+    //* a file copied in another app still names the original's id, and two recipes with one id save over each other
+    private func giveCopiesTheirOwnID(
+        _ loaded: inout [SavedRecipe],
+        markdown: inout [UUID: String],
+        documents: inout [String: String]
+    ) {
+        for (id, files) in Dictionary(grouping: loaded.indices, by: { loaded[$0].id }) where files.count > 1 {
+            let original = files.first { index in recipes.contains { $0.id == id && $0.fileName == loaded[index].fileName } }
+                ?? files.min { loaded[$0].fileName.count < loaded[$1].fileName.count }
+            for index in files {
+                let contents = documents[loaded[index].fileName] ?? ""
+                let body = RecipeMarkdownFrontmatter.renderableBody(contents)
+                guard index != original else {
+                    markdown[id] = body
+                    continue
+                }
+                loaded[index] = loaded[index].withNewID()
+                markdown[loaded[index].id] = body
+                let fileName = loaded[index].fileName
+                let document = RecipeMarkdownFrontmatter.document(for: loaded[index], body: body)
+                if (try? document.write(to: libraryURL.appendingPathComponent(fileName), atomically: true, encoding: .utf8)) != nil {
+                    documents[fileName] = document
+                }
+            }
+        }
     }
 
     private func shouldLoadRecipeFile(named fileName: String) -> Bool {

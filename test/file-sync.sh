@@ -275,7 +275,40 @@ func watching() async {
     withExtendedLifetime(watcher) {}
 }
 
+// a file duplicated in Finder becomes its own recipe, and the original keeps its id
+@MainActor
+func copiedFiles() {
+    let library = Library()
+    defer { library.remove() }
+    let store = library.open()
+    let id = store.add("Rice")
+    library.write(library.read("Rice.md").replacingOccurrences(of: "Cook the rice.", with: "Copied."), to: "Rice copy.md")
+    store.syncFromDisk()
+    precondition(store.recipes.count == 2 && Set(store.recipes.map(\.id)).count == 2, "a copy shares its original's id")
+    precondition(store.body(id)!.contains("Cook the rice."), "the original took the copy's text")
+    let copy = store.recipes.first { $0.id != id }!
+    precondition(store.body(copy.id)!.contains("Copied."), "the copy lost its text")
+
+    let reopened = library.open()
+    precondition(Set(reopened.recipes.map(\.id)) == [id, copy.id], "the ids changed after a relaunch")
+    reopened.delete(recipe: reopened.recipe(for: copy.id)!)
+    precondition(reopened.recipes.map(\.id) == [id] && reopened.body(id)!.contains("Cook the rice."))
+    precondition(library.names.count == 1, "\(library.names)")
+}
+
+@MainActor
+func damagedManifest() {
+    let library = Library()
+    defer { library.remove() }
+    let id = library.open().add("Rice")
+    library.write("{ not json", to: "manifest.json")
+    let store = library.open()
+    precondition(store.recipes.map(\.id) == [id] && store.errorMessage == nil, "a damaged manifest hid the recipes")
+}
+
 Task { @MainActor in
+    copiedFiles()
+    damagedManifest()
     caseOnlyRename()
     collidingTitles()
     roundTrips()
