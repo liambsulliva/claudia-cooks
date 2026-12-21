@@ -56,6 +56,8 @@ struct ContentView: View {
         .fixedSize()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { Color.appBackground.ignoresSafeArea() }
+        .containerBackground(Color.appBackground, for: .window)
+        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 }
 

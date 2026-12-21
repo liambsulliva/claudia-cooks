@@ -25,17 +25,31 @@ private struct ThemedWindowBackgroundModifier: ViewModifier {
     }
 }
 
+private final class WindowObserverView: NSView {
+    var onWindowChange: ((NSWindow) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window {
+            onWindowChange?(window)
+        }
+    }
+}
+
 private struct ThemedWindowBackground: NSViewRepresentable {
     // a new theme reruns updateNSView, which repaints the window colour
     let themeID: String
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
+    func makeNSView(context: Context) -> WindowObserverView {
+        let view = WindowObserverView(frame: .zero)
         view.isHidden = true
+        view.onWindowChange = { window in
+            window.backgroundColor = .appBackground
+        }
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
+    func updateNSView(_ nsView: WindowObserverView, context: Context) {
         DispatchQueue.main.async {
             nsView.window?.backgroundColor = .appBackground
         }
@@ -86,19 +100,15 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
         Coordinator()
     }
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
+    func makeNSView(context: Context) -> WindowObserverView {
+        let view = WindowObserverView(frame: .zero)
         view.isHidden = true
         return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async {
-            guard let window = nsView.window else {
-                return
-            }
-
-            let coordinator = context.coordinator
+    func updateNSView(_ nsView: WindowObserverView, context: Context) {
+        let coordinator = context.coordinator
+        let configure: (NSWindow) -> Void = { window in
             let modeChanged = coordinator.lastMode != mode
             coordinator.resizeDelegate.mode = mode
 
@@ -108,6 +118,14 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
 
             apply(mode: mode, to: window, animateTransition: modeChanged)
             coordinator.lastMode = mode
+        }
+
+        nsView.onWindowChange = configure
+        DispatchQueue.main.async {
+            guard let window = nsView.window else {
+                return
+            }
+            configure(window)
         }
     }
 
@@ -121,6 +139,7 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
 
             var styleMask = window.styleMask
             styleMask.remove(.resizable)
+            styleMask.insert(.fullSizeContentView)
             window.styleMask = styleMask
 
             let size = AppWindowMetrics.pickerSize
