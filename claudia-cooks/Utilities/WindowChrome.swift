@@ -131,12 +131,11 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
 
     private func apply(mode: AppWindowMode, to window: NSWindow, animateTransition: Bool) {
         window.backgroundColor = .appBackground
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
 
         switch mode {
         case .frameworkPicker:
-            window.titlebarAppearsTransparent = true
-            window.titlebarSeparatorStyle = .none
-
             var styleMask = window.styleMask
             styleMask.remove(.resizable)
             styleMask.insert(.fullSizeContentView)
@@ -153,9 +152,6 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
             }
 
         case .builder:
-            window.titlebarAppearsTransparent = false
-            window.titlebarSeparatorStyle = .automatic
-
             var styleMask = window.styleMask
             styleMask.insert(.resizable)
             window.styleMask = styleMask

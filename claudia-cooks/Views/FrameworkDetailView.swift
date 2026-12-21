@@ -50,12 +50,7 @@ struct FrameworkDetailView: View {
                 .disabled(showFrameworkPicker)
         } detail: {
             detailContent
-                .overlay(alignment: .top) {
-                    Color.appBackground
-                        .ignoresSafeArea(edges: .top)
-                        .frame(height: 0)
-                        .allowsHitTesting(false)
-                }
+                .background { Color.appBackground.ignoresSafeArea() }
                 .navigationTitle(isLibraryEmpty ? "" : activeFramework.title)
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 .toolbar {
