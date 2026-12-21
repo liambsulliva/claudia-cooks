@@ -240,17 +240,88 @@ await settle()
 precondition(model.recipeMarkdown.contains("115 g flour") && model.recipeMarkdown.contains("2 eggs"))
 precondition(model.recipeMarkdown != original)
 
-// a recipe written in both systems comes back as written, and asking for the same units again leaves it alone
+// a recipe written in both systems converts every amount and temperature each way, and undo brings back what was written
+var failures: [String] = []
+func expect(_ condition: Bool, _ what: String) { if !condition { failures.append(what) } }
+func expectHeat(_ text: String, _ system: CookingMeasurementSystem, _ expected: String) {
+    let converted = RecipeUnitConverter.convertTemperatures(in: text, to: system)
+    expect(converted == expected, "\(text) gave \(converted)")
+}
+
+expectHeat("Fry at 180°C, then bake in a 350°F oven.", .metric, "Fry at 180°C, then bake in a 180°C oven.")
+expectHeat("Fry at 180°C, then bake in a 350°F oven.", .usCustomary, "Fry at 350°F, then bake in a 350°F oven.")
+expectHeat("Bake at 180°C (350°F), then rest.", .usCustomary, "Bake at 180°C (350°F), then rest.")
+expectHeat("Bake at 350°F/180°C.", .metric, "Bake at 350°F/180°C.")
+expectHeat("Bake at 180°C (160°C fan) or 350°F.", .metric, "Bake at 180°C (160°C fan) or 350°F.")
+let mixedRecipe = pancakes([("200 g", "flour"), ("1 cup", "milk"), ("2 tbsp", "butter"), ("500 ml", "stock")], oven: "350°F")
+let allMetric = RecipeUnitConverter.convert(mixedRecipe, to: .metric)
+let allCustomary = RecipeUnitConverter.convert(mixedRecipe, to: .usCustomary)
+expect(allMetric.markdownIngredientLines == ["200 g flour", "240 ml milk", "30 ml butter", "500 ml stock"], "metric lines \(allMetric.markdownIngredientLines)")
+expect(allMetric.steps[1] == "Bake at 180°C for 20 minutes.", "metric oven \(allMetric.steps[1])")
+expect(allCustomary.markdownIngredientLines == ["7 oz flour", "1 cup milk", "2 tbsp butter", "2 cups stock"], "US lines \(allCustomary.markdownIngredientLines)")
+expect(allCustomary.steps == mixedRecipe.steps, "US steps \(allCustomary.steps)")
+expect(RecipeUnitConverter.isMixed(mixedRecipe) && !RecipeUnitConverter.isMixed(allMetric) && !RecipeUnitConverter.isMixed(allCustomary), "isMixed")
+expect(!RecipeUnitConverter.isMixed(pancakes([("2 g", "saffron"), ("1 cup", "milk")], oven: "350°F (180°C)")), "a page that can only go one way is not mixed")
+
 let mixed = original.replacingOccurrences(of: "250 ml milk", with: "1 cup milk")
-model.loadRecipeState(selections: RecipeSelections(), hadPersistedGeneratedRecipe: true)
-model.updateRecipeMarkdown(mixed)
-precondition(model.recipeMeasurementSystem == .metric)
+let tied = original.replacingOccurrences(of: "2 eggs", with: "2 tbsp butter").replacingOccurrences(of: "185°C", with: "375°F")
+let mixedMetric = original.replacingOccurrences(of: "250 ml milk", with: "240 ml milk")
+func page() -> String {
+    model.recipeMarkdown.split(separator: "\n").filter { $0.hasPrefix("- ") || $0.hasPrefix("2. ") }.joined(separator: " | ")
+}
+func openMixed(_ markdown: String) {
+    model.loadRecipeState(selections: RecipeSelections(), hadPersistedGeneratedRecipe: true)
+    model.updateRecipeMarkdown(markdown)
+}
+
+// metric leads, so the toggle used to show metric on a page with a cup on it
+openMixed(mixed)
+expect(model.recipeMeasurementSystem == nil && model.isRecipeInMixedUnits, "a mixed page shows \(String(describing: model.recipeMeasurementSystem))")
+model.switchRecipeUnits(to: .metric)
+await settle()
+expect(model.recipeMarkdown == mixedMetric && model.recipeMeasurementSystem == .metric && !model.isRecipeInMixedUnits, "metric first left \(page())")
 model.switchRecipeUnits(to: .usCustomary)
 await settle()
-precondition(model.recipeMarkdown.contains("4 oz flour") && model.recipeMeasurementSystem == .usCustomary)
+expect(model.recipeMarkdown == switched && model.recipeMeasurementSystem == .usCustomary, "US after metric left \(page())")
+undo.undo()
+undo.undo()
+expect(model.recipeMarkdown == mixed, "undo after two switches left \(page())")
+
+// US first, then metric has to convert the cup, not put it back
+openMixed(mixed)
+model.switchRecipeUnits(to: .usCustomary)
+await settle()
+expect(model.recipeMarkdown == switched && model.recipeMeasurementSystem == .usCustomary, "US first left \(page())")
 model.switchRecipeUnits(to: .metric)
+await settle()
+expect(model.recipeMarkdown == mixedMetric && model.recipeMeasurementSystem == .metric, "metric after US left \(page())")
 model.switchRecipeUnits(to: .metric)
-precondition(model.recipeMarkdown == mixed && model.recipeMeasurementSystem == .metric)
+await settle()
+expect(model.recipeMarkdown == mixedMetric, "metric twice left \(page())")
+model.switchRecipeUnits(to: .usCustomary)
+await settle()
+expect(model.recipeMarkdown == switched, "US again left \(page())")
+
+// a tie between the systems still switches, and its steps follow
+openMixed(tied)
+expect(model.recipeMeasurementSystem == nil && model.isRecipeInMixedUnits, "a tied page shows \(String(describing: model.recipeMeasurementSystem))")
+model.switchRecipeUnits(to: .metric)
+await settle()
+expect(model.recipeMarkdown == original.replacingOccurrences(of: "2 eggs", with: "30 ml butter").replacingOccurrences(of: "185°C", with: "190°C"), "tie to metric left \(page())")
+model.switchRecipeUnits(to: .usCustomary)
+await settle()
+expect(model.recipeMarkdown == switched.replacingOccurrences(of: "2 eggs", with: "2 tbsp butter"), "tie to US left \(page())")
+
+// a page in one system still comes back exactly as written
+openMixed(original)
+model.switchRecipeUnits(to: .usCustomary)
+await settle()
+model.switchRecipeUnits(to: .metric)
+await settle()
+expect(model.recipeMarkdown == original && model.recipeMeasurementSystem == .metric && !model.isRecipeInMixedUnits, "a metric page came back as \(page())")
+
+failures.forEach { fputs("FAIL \($0)\n", stderr) }
+precondition(failures.isEmpty, "\(failures.count) mixed-unit checks failed")
 
 print("Both directions, rounding, counts, temperatures, undo, exact restore and the off states pass")
 SWIFT

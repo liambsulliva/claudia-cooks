@@ -25,6 +25,8 @@ struct StackedPaperPreview: View {
     var recipeEditUndoManager: UndoManager?
     var recipeEditReviewUndoRevision: Int = 0
     var measurementSystem: CookingMeasurementSystem? = nil
+    //* a recipe in both systems shows the toggle with neither side on
+    var hasMixedUnits: Bool = false
     var canSwitchUnits: Bool = true
     var onSwitchUnits: ((CookingMeasurementSystem) -> Void)?
     //* nil hides the picker, for a blank page
@@ -119,7 +121,7 @@ struct StackedPaperPreview: View {
                         }
                         Spacer(minLength: 0)
                         if let measurementSystem {
-                            MeasurementUnitToggle(system: measurementSystem) { system in
+                            MeasurementUnitToggle(system: hasMixedUnits ? nil : measurementSystem) { system in
                                 onSwitchUnits?(system)
                             }
                             .disabled(!canSwitchUnits)

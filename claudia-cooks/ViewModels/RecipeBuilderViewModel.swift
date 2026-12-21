@@ -103,9 +103,15 @@ final class RecipeBuilderViewModel {
         canSwitchRecipeUnits && promptError == nil
     }
 
-    //* the units the paper's amounts are in, or nil when it has none to tell by
+    //* the units the paper's amounts are in, or nil when it has none to tell by or mixes both
     var recipeMeasurementSystem: CookingMeasurementSystem? {
-        adjustmentOnPaper?.system ?? currentRecipe.flatMap { RecipeUnitConverter.system(of: $0) }
+        if let system = adjustmentOnPaper?.system { return system }
+        return isRecipeInMixedUnits ? nil : currentRecipe.flatMap { RecipeUnitConverter.system(of: $0) }
+    }
+
+    //* true while the paper has amounts or temperatures in both systems, so neither side of the toggle is on
+    var isRecipeInMixedUnits: Bool {
+        !isGenerating && adjustmentOnPaper?.system == nil && currentRecipe.map { RecipeUnitConverter.isMixed($0) } == true
     }
 
     var recipeServings: Int? {
@@ -618,11 +624,13 @@ final class RecipeBuilderViewModel {
         }
 
         if next.system == nil {
-            guard RecipeUnitConverter.convert(recipe, to: system) != recipe else {
+            let written = next.origin.recipe
+            guard RecipeUnitConverter.convert(written, to: system) != written else {
                 return
             }
-            // a recipe can mix units, so its own text counts as the system it was switched away from
-            next.origin.system = system == .metric ? .usCustomary : .metric
+            // a recipe written in both systems has no side to put back, so each switch converts it from the text as written
+            let other: CookingMeasurementSystem = system == .metric ? .usCustomary : .metric
+            next.origin.system = RecipeUnitConverter.convert(written, to: other) == written ? other : nil
         }
         next.system = system
         apply(next)

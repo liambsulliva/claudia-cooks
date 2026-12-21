@@ -254,6 +254,7 @@ struct FrameworkDetailView: View {
             recipeEditUndoManager: viewModel.recipeEditUndoManagerForPreview,
             recipeEditReviewUndoRevision: session.reviewUndoRevision,
             measurementSystem: shownMeasurementSystem,
+            hasMixedUnits: viewModel.isRecipeInMixedUnits,
             canSwitchUnits: viewModel.canSwitchRecipeUnits,
             onSwitchUnits: { system in
                 preferredMeasurementSystem = system
