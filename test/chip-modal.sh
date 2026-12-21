@@ -294,7 +294,19 @@ await until("a column gives every tag its buttons") { buttons("Pause").count == 
 hosting.rootView = screen(clearHeight: 60)
 await until("the pile leaves only the first tag's buttons") { buttons("Pause").count == 1 && buttons("Dismiss").count == 1 }
 timers.started.forEach(timers.reset)
-print("Timer tags pause, resume, open, dismiss and pile up")
+
+// a timer from a German page speaks German on its tag and in its modal
+hosting.rootView = screen(clearHeight: 300)
+var german = InspectedChip(kind: .time, text: "10 Minuten", line: "Köcheln", recipeID: recipe)
+german.language = .german
+timers.start(ChipTimers.Key(german, recipeID: recipe), duration: 600)
+await until("the tag speaks German") { buttons("Pausieren").count == 1 && buttons("Entfernen").count == 1 && buttons("Pause").isEmpty }
+buttons("Timer, Köcheln")[0].press()
+await until("the modal speaks German") { buttons("Schließen").count == 1 && buttons("Zurücksetzen").count == 1 && buttons("Close").isEmpty }
+buttons("Schließen")[0].press()
+await until("the German tag comes back") { buttons("Timer, Köcheln").count == 1 }
+timers.started.forEach(timers.reset)
+print("Timer tags pause, resume, open, dismiss, pile up and speak the page's language")
 SWIFT
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     Models/*.swift Utilities/RecipeMarkdownIngredientsParser.swift Utilities/RecipeMarkdownFrontmatter.swift \

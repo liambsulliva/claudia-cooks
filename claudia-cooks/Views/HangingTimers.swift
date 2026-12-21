@@ -160,6 +160,7 @@ private struct HangingTimerTag: View {
 
     private func tag(_ countdown: ChipCountdown) -> some View {
         let isFinished = countdown.state == .finished
+        let words = key.language.chipWords
 
         return TimelineView(.periodic(from: .now, by: countdown.isRunning ? 0.25 : 60)) { timeline in
             let remaining = countdown.remaining(at: max(timeline.date, .now))
@@ -168,7 +169,7 @@ private struct HangingTimerTag: View {
                 HStack(spacing: 8) {
                     ring(countdown, remaining: remaining)
 
-                    Text(isFinished ? "Done" : ChipDuration.clock(remaining))
+                    Text(isFinished ? words.done : ChipDuration.clock(remaining))
                         .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
                         .foregroundStyle(countdown.isRunning || isFinished ? Color.primary : Color.appSecondaryText)
                         .fixedSize()
@@ -191,9 +192,9 @@ private struct HangingTimerTag: View {
             .buttonStyle(.plain)
             .clickablePointer()
             .help(key.line)
-            .accessibilityLabel("Timer, \(key.line)")
+            .accessibilityLabel("\(words.timer), \(key.line)")
             .accessibilityValue(
-                isFinished ? "Done" : "\(ChipDuration.split(remaining.rounded(.up)))\(countdown.isRunning ? "" : ", paused")"
+                isFinished ? words.done : ChipDuration.split(remaining.rounded(.up), words: words) + (countdown.isRunning ? "" : ", \(words.paused)")
             )
             .overlay(alignment: .leading) {
                 if !isFinished, showsText {
@@ -235,7 +236,8 @@ private struct HangingTimerTag: View {
 
     //* lies over the ring, which draws the icon
     private func pauseButton(_ countdown: ChipCountdown) -> some View {
-        let title = countdown.isRunning ? "Pause" : "Resume"
+        let words = key.language.chipWords
+        let title = countdown.isRunning ? words.pause : words.resume
 
         return Button {
             if countdown.isRunning {
@@ -268,7 +270,7 @@ private struct HangingTimerTag: View {
                 .frame(width: 24, height: 24)
         }
         .buttonStyle(GhostButtonStyle())
-        .help("Dismiss")
-        .accessibilityLabel("Dismiss")
+        .help(key.language.chipWords.dismiss)
+        .accessibilityLabel(key.language.chipWords.dismiss)
     }
 }

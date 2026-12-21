@@ -163,6 +163,7 @@ struct ChipModalCard: View {
             if let duration = details.duration {
                 ChipTimerSection(
                     key: ChipTimers.Key(chip, recipeID: recipeID),
+                    words: chip.language.chipWords,
                     duration: duration,
                     rows: details.rows,
                     timers: timers,
@@ -213,7 +214,7 @@ struct ChipModalCard: View {
                     .frame(width: 26, height: 26)
             }
             .buttonStyle(GhostButtonStyle())
-            .accessibilityLabel("Close")
+            .accessibilityLabel(chip.language.chipWords.close)
         }
     }
 }
@@ -265,6 +266,7 @@ private struct ChipRows: View {
 
 private struct ChipTimerSection: View {
     let key: ChipTimers.Key
+    let words: ChipWords
     let duration: ChipDuration
     let rows: [ChipRow]
     let timers: ChipTimers
@@ -290,8 +292,8 @@ private struct ChipTimerSection: View {
                             .foregroundStyle(countdown.state == .idle ? Color.appSecondaryText : Color.primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                            .accessibilityLabel("Time left")
-                            .accessibilityValue(ChipDuration.split(countdown.remaining(at: now).rounded(.up)))
+                            .accessibilityLabel(words.timeLeft)
+                            .accessibilityValue(ChipDuration.split(countdown.remaining(at: now).rounded(.up), words: words))
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ChipModalHost.space)) } action: { frame in
                                 onMoveClock(TimerLaunch(key: key, frame: frame))
                             }
@@ -318,7 +320,9 @@ private struct ChipTimerSection: View {
         case .running, .paused: seconds = [countdown.remaining(at: now)]
         case .finished: return []
         }
-        return [ChipRow(label: "Ends", value: ChipDuration.endText(after: seconds, from: now))]
+        // an English page keeps the Mac's own clock, where another language writes its own
+        let locale = key.language == .english ? Locale.current : words.locale
+        return [ChipRow(label: words.ends, value: ChipDuration.endText(after: seconds, from: now, locale: locale, joiner: words.spacedTo))]
     }
 
     private var resetButton: some View {
@@ -331,12 +335,12 @@ private struct ChipTimerSection: View {
                 .frame(width: 36, height: 36)
         }
         .buttonStyle(GhostButtonStyle())
-        .help("Reset")
-        .accessibilityLabel("Reset")
+        .help(words.reset)
+        .accessibilityLabel(words.reset)
     }
 
     private func playButton(_ countdown: ChipCountdown) -> some View {
-        let title = countdown.isRunning ? "Pause" : "Start"
+        let title = countdown.isRunning ? words.pause : words.start
 
         return Button {
             if countdown.isRunning {

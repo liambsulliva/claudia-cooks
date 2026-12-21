@@ -143,6 +143,17 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     var onInspectChip: ((InspectedChip) -> Void)? = nil
     var formatter: RecipeTextFormatter? = nil
 
+    //* the chip a click on the paper names, in the language of the page it sits on
+    static func inspectedChip(_ payload: [String: String], markdown: String) -> InspectedChip? {
+        guard let kind = payload["kind"].flatMap(InspectedChip.Kind.init(rawValue:)), let text = payload["text"], !text.isEmpty else { return nil }
+        var chip = InspectedChip(kind: kind, text: text, line: payload["line"] ?? text)
+        if kind == .temp, !ChipTemperature.namesScale(text) {
+            chip.scale = RecipeMarkdownChipRules.scale(in: payload["page"] ?? "")
+        }
+        chip.language = RecipeMarkdownMacroChart.language(of: markdown.components(separatedBy: "\n"))
+        return chip
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(
             onMarkdownChange: onMarkdownChange,
@@ -402,12 +413,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             switch message.name {
             case "inspectChip":
                 guard let payload = message.body as? [String: String],
-                      let kind = payload["kind"].flatMap(InspectedChip.Kind.init(rawValue:)),
-                      let text = payload["text"], !text.isEmpty else { return }
-                var chip = InspectedChip(kind: kind, text: text, line: payload["line"] ?? text)
-                if kind == .temp, !ChipTemperature.namesScale(text) {
-                    chip.scale = RecipeMarkdownChipRules.scale(in: payload["page"] ?? "")
-                }
+                      let chip = MarkdownRecipePreview.inspectedChip(payload, markdown: lastMarkdown ?? "") else { return }
                 onInspectChip?(chip)
             case "inspectIngredient":
                 guard let payload = message.body as? [String: String],

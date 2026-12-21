@@ -67,6 +67,7 @@ enum RecipeGenerationLanguage: String, CaseIterable, Codable, Identifiable, Send
     var nativeName: String { details.nativeName }
     var promptLanguageName: String { details.englishName }
     var recognizerLanguage: NLLanguage { NLLanguage(rawValue: details.code) }
+    var locale: Locale { Locale(identifier: details.code) }
 
     // MARK: - Settings
 
