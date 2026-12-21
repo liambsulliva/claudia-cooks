@@ -130,6 +130,7 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
     }
 
     private func apply(mode: AppWindowMode, to window: NSWindow, animateTransition: Bool) {
+        window.isOpaque = true
         window.backgroundColor = .appBackground
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
