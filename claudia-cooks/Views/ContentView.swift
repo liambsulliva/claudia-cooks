@@ -6,58 +6,17 @@
 import SwiftUI
 
 struct ContentView: View {
-    @Environment(RecipeLibraryStore.self) private var libraryStore
     //* lives as long as the window, so a recipe goes on generating while others are opened or added
-    @State private var session: RecipeSessionController?
+    @State private var session: RecipeSessionController
 
-    private var windowMode: AppWindowMode {
-        session == nil ? .frameworkPicker : .builder
+    init(libraryStore: RecipeLibraryStore) {
+        _session = State(initialValue: RecipeSessionController(libraryStore: libraryStore))
     }
 
     var body: some View {
-        Group {
-            if let session {
-                FrameworkDetailView(session: session)
-            } else {
-                frameworkPickerRoot
-            }
-        }
-        .modifier(BuilderMinimumWindowSize(mode: windowMode))
-        .windowChrome(mode: windowMode)
-        .onAppear(perform: openBuilderIfRecipesExist)
-    }
-
-    private func openBuilderIfRecipesExist() {
-        guard session == nil, let mostRecent = libraryStore.recipes.first else {
-            return
-        }
-
-        openBuilder(for: mostRecent.id, framework: mostRecent.framework)
-    }
-
-    private func openBuilder(for recipeID: UUID, framework: RecipeFramework) {
-        session = RecipeSessionController(
-            recipeID: recipeID,
-            framework: framework,
-            libraryStore: libraryStore
-        )
-    }
-
-    private var frameworkPickerRoot: some View {
-        RecipeFrameworksSection { framework in
-            openBuilder(for: UUID(), framework: framework)
-        }
-        .padding(32)
-        .frame(
-            width: AppWindowMetrics.pickerSize.width,
-            height: AppWindowMetrics.pickerSize.height,
-            alignment: .top
-        )
-        .fixedSize()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { Color.appBackground.ignoresSafeArea() }
-        .containerBackground(Color.appBackground, for: .window)
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        FrameworkDetailView(session: session)
+            .modifier(BuilderMinimumWindowSize(mode: .builder))
+            .windowChrome(mode: .builder)
     }
 }
 
@@ -73,8 +32,9 @@ private struct BuilderMinimumWindowSize: ViewModifier {
 }
 
 #Preview {
-    ContentView()
-        .environment(RecipeLibraryStore())
+    let store = RecipeLibraryStore()
+    ContentView(libraryStore: store)
+        .environment(store)
         .environment(IngredientCatalogStore())
         .frame(width: 800, height: 700)
 }

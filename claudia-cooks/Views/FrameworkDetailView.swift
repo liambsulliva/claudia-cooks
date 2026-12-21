@@ -335,6 +335,7 @@ struct FrameworkDetailView: View {
             },
             onDeleteRecipes: { session.delete($0) },
             onAddMore: {
+                guard !isLibraryEmpty else { return }
                 recipeHover.recipeID = nil
                 withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) {
                     showFrameworkPicker = true

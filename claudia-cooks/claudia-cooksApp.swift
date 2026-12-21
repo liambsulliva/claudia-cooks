@@ -13,7 +13,7 @@ struct ClaudiasCookingApp: App {
     var body: some Scene {
         //! one window, since a second one would save its own copy of the same recipes
         Window("Claudia Cooks", id: "main") {
-            ContentView()
+            ContentView(libraryStore: libraryStore)
                 .environment(libraryStore)
                 .environment(ingredientCatalog)
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
@@ -29,8 +29,8 @@ struct ClaudiasCookingApp: App {
                 }
         }
         .defaultSize(
-            width: AppWindowMetrics.pickerSize.width,
-            height: AppWindowMetrics.pickerSize.height
+            width: AppWindowMetrics.builderDefaultSize.width,
+            height: AppWindowMetrics.builderDefaultSize.height
         )
         .windowResizability(.contentMinSize)
 

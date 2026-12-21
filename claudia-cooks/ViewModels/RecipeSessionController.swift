@@ -25,11 +25,14 @@ final class RecipeSessionController {
         framework: RecipeFramework,
         libraryStore: RecipeLibraryStore,
         generationService: RecipeGenerationService? = nil,
-        mlxSetup: MLXSetupViewModel? = nil
+        mlxSetup: MLXSetupViewModel? = nil,
+        ensureBlank: Bool = true
     ) {
         let service = generationService ?? RecipeGenerationService()
         let setup = mlxSetup ?? MLXSetupViewModel(generationService: service)
-        libraryStore.ensureBlankSession(sessionID: recipeID, framework: framework)
+        if ensureBlank {
+            libraryStore.ensureBlankSession(sessionID: recipeID, framework: framework)
+        }
 
         let builder = Self.makeBuilder(
             for: recipeID,
@@ -43,7 +46,34 @@ final class RecipeSessionController {
         self.mlxSetup = setup
         activeRecipeID = recipeID
         activeBuilder = builder
-        builders = [recipeID: builder]
+        builders = ensureBlank ? [recipeID: builder] : [:]
+    }
+
+    //* opens the most recent recipe, or starts empty on the starter screen without creating a blank file
+    convenience init(
+        libraryStore: RecipeLibraryStore,
+        generationService: RecipeGenerationService? = nil,
+        mlxSetup: MLXSetupViewModel? = nil
+    ) {
+        if let mostRecent = libraryStore.recipes.first {
+            self.init(
+                recipeID: mostRecent.id,
+                framework: mostRecent.framework,
+                libraryStore: libraryStore,
+                generationService: generationService,
+                mlxSetup: mlxSetup,
+                ensureBlank: true
+            )
+        } else {
+            self.init(
+                recipeID: UUID(),
+                framework: .handhelds,
+                libraryStore: libraryStore,
+                generationService: generationService,
+                mlxSetup: mlxSetup,
+                ensureBlank: false
+            )
+        }
     }
 
     //* every recipe with a generation or an edit prompt running or waiting for its turn

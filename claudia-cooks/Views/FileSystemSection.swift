@@ -193,11 +193,13 @@ struct FileSystemSection: View {
 
                 SidebarIconButton(
                     iconName: "solar-add-circle",
-                    iconTint: .primary,
+                    iconTint: recipes.isEmpty ? .appSecondaryText : .primary,
                     helpText: "New Recipe (⌘N)",
                     accessibilityLabel: "New Recipe",
                     action: onAddMore
                 )
+                .opacity(recipes.isEmpty ? 0.35 : 1)
+                .disabled(recipes.isEmpty)
                 .keyboardShortcut("n", modifiers: .command)
             }
 
