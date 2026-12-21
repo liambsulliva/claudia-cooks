@@ -55,13 +55,6 @@ struct FrameworkDetailView: View {
                     Color.appBackground
                         .ignoresSafeArea(edges: .top)
                         .frame(height: 0)
-                        .overlay(alignment: .bottom) {
-                            if !isLibraryEmpty {
-                                Rectangle()
-                                    .fill(Color(nsColor: .separatorColor))
-                                    .frame(height: 1)
-                            }
-                        }
                         .allowsHitTesting(false)
                 }
                 .navigationTitle(isLibraryEmpty ? "" : activeFramework.title)
