@@ -23,6 +23,11 @@ enum RecipeUnitConverter {
         return converted
     }
 
+    //* true when switching either way would change the recipe, because it has amounts or temperatures in both systems
+    static func isMixed(_ recipe: GeneratedRecipe) -> Bool {
+        convert(recipe, to: .metric) != recipe && convert(recipe, to: .usCustomary) != recipe
+    }
+
     //* the units most of the recipe's amounts and temperatures are in, or nil when neither system leads
     static func system(of recipe: GeneratedRecipe) -> CookingMeasurementSystem? {
         let amounts = recipe.markdownIngredientLines.compactMap { amount(in: $0)?.unit.isMetric }
@@ -63,12 +68,16 @@ enum RecipeUnitConverter {
     static func convertTemperatures(in text: String, to system: CookingMeasurementSystem, scale: String? = nil) -> String {
         let wantsCelsius = system == .metric
         let all = temperatures(in: text, scale: scale)
-        let shown = all.filter { $0.isCelsius == wantsCelsius }.compactMap { $0.numbers.first.flatMap { Double(text[$0]) } }
         // a temperature given both ways already shows the one asked for, and the others in the text still convert
         let found = all.filter { temperature in
             guard temperature.isCelsius != wantsCelsius, let degrees = temperature.numbers.first.flatMap({ Double(text[$0]) }) else { return false }
             let value = Double(wantsCelsius ? celsius(fromFahrenheit: degrees) : fahrenheit(fromCelsius: degrees))
-            return !shown.contains { abs($0 - value) <= (wantsCelsius ? 8 : 15) }
+            return !all.contains { other in
+                guard other.isCelsius == wantsCelsius, let shown = other.numbers.first.flatMap({ Double(text[$0]) }),
+                      abs(shown - value) <= (wantsCelsius ? 8 : 15) else { return false }
+                let (first, second) = other.unit.upperBound <= temperature.numbers[0].lowerBound ? (other, temperature) : (temperature, other)
+                return isBothWays(text[first.unit.upperBound..<max(first.unit.upperBound, second.numbers[0].lowerBound)])
+            }
         }
         guard !found.isEmpty else {
             return text
@@ -231,6 +240,14 @@ enum RecipeUnitConverter {
         pattern: #"(?<![.,])(?<!\#(BareTemperature.letter))(?!(?<=\d/)\d{1,2}(?!\d))(\d{1,3})(?:\s*(?:[-–—~〜～到至]|to)\s*(\d{1,3}))?(\s*(?:°|º|degrees|deg\.?)?\s*)"#
             + #"(Fahrenheit|Celsius|fahrenheit|celsius|F|C|℉|℃)(?![A-Za-z])"#
     )
+
+    //* words that can sit between a temperature and the same one in the other scale, as in 180°C (160°C fan) or 350°F
+    private static let bothWaysWords: Set<String> = ["or", "fan", "forced", "convection", "conventional", "c", "f", "deg", "degrees", "celsius", "fahrenheit"]
+
+    //! a different step at the same heat, as in fry at 180°C, then bake at 350°F, still converts
+    private static func isBothWays(_ gap: Substring) -> Bool {
+        gap.split { !$0.isLetter }.allSatisfy { bothWaysWords.contains($0.lowercased()) }
+    }
 
     private static func temperatures(in text: String, scale: String? = nil) -> [Temperature] {
         let marked = markedTemperatures(in: text)

@@ -306,7 +306,7 @@ func builder(_ markdown: String, _ framework: RecipeFramework = .bowls, entries:
 func goesAndReturns(_ model: RecipeBuilderViewModel, _ what: String) async {
     var saved: (recipe: GeneratedRecipe, markdown: String)?
     model.onRecipeGenerated = { saved = ($0, $1) }
-    let (start, recipe) = (model.recipeMarkdown, model.currentRecipe)
+    let (written, isMixed) = (model.recipeMarkdown, model.isRecipeInMixedUnits)
     guard let servings = model.recipeServings else { return Check.that(false, "\(what) has no servings") }
     func check(_ state: String) {
         Check.equal(model.currentRecipe?.ingredients, parse(model.recipeMarkdown, model.framework)?.ingredients, "\(what) \(state), the recipe beside its paper")
@@ -319,10 +319,17 @@ func goesAndReturns(_ model: RecipeBuilderViewModel, _ what: String) async {
     let home = model.recipeMeasurementSystem ?? pick(CookingMeasurementSystem.allCases)
     model.switchRecipeUnits(to: other(home))
     // with nothing to convert the paper has no units to come back from
-    let hasUnits = model.recipeMarkdown != start
+    let hasUnits = model.recipeMarkdown != written
     check("in the other units")
     if hasUnits { model.switchRecipeUnits(to: home) }
-    Check.equal(model.recipeMarkdown, start, "\(what) to \(other(home)) and back")
+    // a recipe in both systems comes back with every amount in the home units, and stays that way from then on
+    let (start, recipe) = (model.recipeMarkdown, model.currentRecipe)
+    if isMixed {
+        Check.that(!model.isRecipeInMixedUnits && model.recipeMeasurementSystem == home, "\(what) in \(home) is still mixed")
+        model.switchRecipeUnits(to: other(home))
+        model.switchRecipeUnits(to: home)
+    }
+    Check.equal(model.recipeMarkdown, isMixed ? start : written, "\(what) to \(other(home)) and back")
     for count in [1, 3, 7, 24, 1000] where count != servings {
         model.scaleRecipeServings(to: count)
         check("for \(count)")

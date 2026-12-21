@@ -6,7 +6,7 @@
 import SwiftUI
 
 struct MeasurementUnitToggle: View {
-    let system: CookingMeasurementSystem
+    let system: CookingMeasurementSystem?
     let onSelect: (CookingMeasurementSystem) -> Void
 
     @Environment(\.isEnabled) private var isEnabled
