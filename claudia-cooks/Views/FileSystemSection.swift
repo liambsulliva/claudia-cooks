@@ -177,7 +177,7 @@ struct FileSystemSection: View {
     }
 
     private var sidebarTopBar: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 2) {
             HStack(spacing: 6) {
                 Text("Cabinet")
                     .font(.subheadline.weight(.semibold))
