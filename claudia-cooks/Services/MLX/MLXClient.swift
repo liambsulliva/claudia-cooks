@@ -263,13 +263,15 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             progressHandler: nil
         )
 
+        let shownRecipe = sanitizePromptText(RecipeEditReply.labelled(recipe))
         let session = ChatSession(
             container,
             instructions: recipeEditSystemPrompt(
                 language: RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
             ),
             generateParameters: GenerateParameters(
-                maxTokens: 700,
+                //* a call writes its line in full, so an edit of every line needs about a token for each character of the recipe
+                maxTokens: max(700, shownRecipe.utf8.count),
                 temperature: 0.1,
                 topP: 0.9,
                 repetitionPenalty: 1.05
@@ -282,7 +284,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         var toolCalls: [RecipeEditToolCall] = []
         for try await generation in session.streamDetails(
             to: recipeEditUserPrompt(
-                recipe: recipe,
+                shownRecipe: shownRecipe,
                 framework: framework,
                 editPrompt: editPrompt
             ),
@@ -531,10 +533,18 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         add_section, replace_section, remove_section,
         scale_servings, set_units.
 
-        Use 1-based indexes. For replacements and removals, include the original text in "from".
-        For additions and replacements, include the new text in "to".
-        Optional sections have no index or "from". Name each one by its "heading".
-        To change only the serving count or the unit system, call scale_servings or set_units alone. The app recalculates every amount.
+        The recipe shows each line under a label: T is the title, S the summary, I an ingredient, P a step, K a tip, X an optional section and N the nutrition.
+        The number in a label is the line's "index", so I2 is index 2 of the ingredients, counted as the recipe shows it before any of your edits. An add goes right after the line its index names.
+        For additions and replacements, put the new text in "to", without its label. Write an ingredient as quantity | name | note, the way the recipe shows it, one ingredient for each call.
+        Optional sections have no index. Name each one by its "heading" as the recipe shows it, even when you write the section in another language.
+        When a food is swapped, call a replace tool for each line that names it, from the title to the tips, and write that line again naming the new food. Never remove a line for a swap.
+        When a food is taken out, remove its ingredient line, and replace each other line that names it with the same text without that food.
+        Leave every line the request does not touch as it is, and never remove a step, tip or section that does not name the food.
+        For example, for "mushrooms instead of ham" in a recipe that names ham in T, S, I2 and P1, call set_title, set_summary, replace_ingredient with index 2 and replace_step with index 1, each naming mushrooms in place of ham.
+        For "no peas" in a recipe that names peas in T, S, I3 and P3, call set_title, set_summary, remove_ingredient with index 3 and replace_step with index 3, each without peas.
+        To change only the serving count or the unit system, call scale_servings or set_units alone. The app recalculates every amount, so never write the new amounts yourself.
+        To write the recipe in another language, replace the title, the summary and every ingredient, step, tip and section.
+        Answer a vague request with two or three small improvements.
         Return only the smallest set of tool calls needed to satisfy the user's edit request.\(ingredientTranslationSuffix(language))\(measurementSystemPromptSuffix)
         \(language.jsonReminder)
         """
@@ -543,19 +553,19 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
     private var recipeEditToolSchemas: [ToolSpec] {
         let indexProperty = [
             "type": "integer",
-            "description": "1-based position in the recipe section."
-        ] as [String: any Sendable]
-        let fromProperty = [
-            "type": "string",
-            "description": "The exact original text being replaced or removed."
+            "description": "The number in the line's label, such as 2 for I2 or P2."
         ] as [String: any Sendable]
         let toProperty = [
             "type": "string",
             "description": "The new text to add or replace with."
         ] as [String: any Sendable]
+        let ingredientProperty = [
+            "type": "string",
+            "description": "One ingredient as quantity | name | note, such as 2 | carrots | diced."
+        ] as [String: any Sendable]
         let headingProperty = [
             "type": "string",
-            "description": "The section's heading, such as Storage."
+            "description": "The section's heading as the recipe shows it now, such as Storage, even when the new text is in another language."
         ] as [String: any Sendable]
         let sectionTextProperty = [
             "type": "string",
@@ -577,21 +587,21 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             ),
             recipeEditToolSchema(
                 name: "add_ingredient",
-                description: "Add an ingredient line.",
-                properties: ["index": indexProperty, "to": toProperty],
+                description: "Add an ingredient line after the ingredient at index.",
+                properties: ["index": indexProperty, "to": ingredientProperty],
                 required: ["to"]
             ),
             recipeEditToolSchema(
                 name: "replace_ingredient",
                 description: "Replace an existing ingredient line.",
-                properties: ["index": indexProperty, "from": fromProperty, "to": toProperty],
-                required: ["to"]
+                properties: ["index": indexProperty, "to": ingredientProperty],
+                required: ["index", "to"]
             ),
             recipeEditToolSchema(
                 name: "remove_ingredient",
                 description: "Remove an ingredient line.",
-                properties: ["index": indexProperty, "from": fromProperty],
-                required: []
+                properties: ["index": indexProperty],
+                required: ["index"]
             ),
             recipeEditToolSchema(
                 name: "add_step",
@@ -602,14 +612,14 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             recipeEditToolSchema(
                 name: "replace_step",
                 description: "Replace an existing recipe step.",
-                properties: ["index": indexProperty, "from": fromProperty, "to": toProperty],
-                required: ["to"]
+                properties: ["index": indexProperty, "to": toProperty],
+                required: ["index", "to"]
             ),
             recipeEditToolSchema(
                 name: "remove_step",
                 description: "Remove a recipe step.",
-                properties: ["index": indexProperty, "from": fromProperty],
-                required: []
+                properties: ["index": indexProperty],
+                required: ["index"]
             ),
             recipeEditToolSchema(
                 name: "add_tip",
@@ -620,14 +630,14 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             recipeEditToolSchema(
                 name: "replace_tip",
                 description: "Replace an existing recipe tip.",
-                properties: ["index": indexProperty, "from": fromProperty, "to": toProperty],
-                required: ["to"]
+                properties: ["index": indexProperty, "to": toProperty],
+                required: ["index", "to"]
             ),
             recipeEditToolSchema(
                 name: "remove_tip",
                 description: "Remove a recipe tip.",
-                properties: ["index": indexProperty, "from": fromProperty],
-                required: []
+                properties: ["index": indexProperty],
+                required: ["index"]
             ),
             recipeEditToolSchema(
                 name: "add_section",
@@ -871,25 +881,16 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         )
     }
 
+    //* each line under its label, so the model has nothing to count, and no list of the lines that name each food, which a small model reads as lines to remove
     private func recipeEditUserPrompt(
-        recipe: GeneratedRecipe,
+        shownRecipe: String,
         framework: RecipeFramework,
         editPrompt: String
     ) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let recipeJSON = (try? encoder.encode(recipe))
-            .flatMap { String(data: $0, encoding: .utf8) }
-            ?? "{}"
-
-        return """
+        """
         Framework: \(sanitizePromptText(framework.title))
 
-        Current recipe JSON:
-        \(recipeJSON)
-
-        User edit request:
-        \(sanitizePromptText(editPrompt))
+        \(RecipeEditPrompt.request(sanitizePromptText(editPrompt), recipe: shownRecipe))
 
         Call the smallest set of recipe edit tools needed to satisfy the request. Do not include unchanged content.
         """

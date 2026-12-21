@@ -354,11 +354,13 @@ for (name, text) in [
     ("an action and a section", #"{"action": "replace", "section": "steps", "index": 2, "value": "Stir well."}"#),
     ("a marker for an index", #"{"name": "replace_instruction", "args": {"line": "P2", "content": "Stir well."}}"#),
     ("single quotes", call.replacingOccurrences(of: "\"", with: "'")), ("a cut end", String(call.dropLast(3))),
-    ("the name as a key", #"{"replace_step": {"index": 2, "text": "Stir well."}}"#)
+    ("the name as a key", #"{"replace_step": {"index": 2, "text": "Stir well."}}"#),
+    ("a label in the text", #"{"name": "replace_step", "arguments": {"index": 2, "to": "P2: Stir well."}}"#)
 ] { Check.equal(edits(text), stir, "a tool call as \(name)") }
 Check.equal(edits(#"{"name":"set_title","arguments":{"to":"Lime Bowl"}}"# + "\n" + #"{"name":"remove_step","arguments":{"index":2}}"#), ["set_title Lime Bowl", "remove_step 2"], "one call per line")
 Check.equal(edits(#"{"name":"replace_ingredient","arguments":{"index":2,"ingredient":{"quantity":"1 cup","name":"tofu","variant":"firm"}}}"#), ["replace_ingredient 2 1 cup firm tofu"], "an ingredient as an object")
 Check.equal(edits(#"{"name":"add_ingredient","arguments":{"quantity":"1","name":"lime"}}"#), ["add_ingredient 1 lime"], "an ingredient beside its call")
+Check.equal(edits(#"{"name":"replace_ingredient","arguments":{"index":2,"to":"I2: 1 cup | tofu | firm"}}"#), ["replace_ingredient 2 1 cup firm tofu"], "an ingredient with its label")
 Check.equal(RecipeResponseParser.edits(from: #"{"name":"set_macros","arguments":{"servings":2,"calories":300,"protein_g":20,"carbs_g":30,"fat_g":10}}"#, to: base).first?.arguments.macros,
             RecipeMacros(servings: 2, calories: 300, proteinGrams: 20, carbsGrams: 30, fatGrams: 10), "macros as an object")
 Check.equal(edits(#"{"title": "Lime Bowl"}"#), ["set_title Lime Bowl"], "a title on its own")
