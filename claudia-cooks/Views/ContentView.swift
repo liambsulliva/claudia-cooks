@@ -54,7 +54,8 @@ struct ContentView: View {
             alignment: .top
         )
         .fixedSize()
-        .background(Color.appBackground)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Color.appBackground.ignoresSafeArea() }
     }
 }
 

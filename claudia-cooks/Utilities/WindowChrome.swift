@@ -116,6 +116,9 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
 
         switch mode {
         case .frameworkPicker:
+            window.titlebarAppearsTransparent = true
+            window.titlebarSeparatorStyle = .none
+
             var styleMask = window.styleMask
             styleMask.remove(.resizable)
             window.styleMask = styleMask
@@ -131,6 +134,9 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
             }
 
         case .builder:
+            window.titlebarAppearsTransparent = false
+            window.titlebarSeparatorStyle = .automatic
+
             var styleMask = window.styleMask
             styleMask.insert(.resizable)
             window.styleMask = styleMask
