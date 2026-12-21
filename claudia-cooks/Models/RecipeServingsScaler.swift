@@ -20,6 +20,8 @@ enum RecipeServingsScaler {
         } else {
             scaled.applyStructuredIngredientEntries(recipe.ingredientEntries.map { scale($0, by: factor) })
         }
+        scaled.steps = recipe.steps.map { scaleText($0, by: factor) }
+        scaled.tips = recipe.tips.map { scaleText($0, by: factor) }
         var macros = scaled.macros ?? RecipeMacros()
         macros.servings = servings
         scaled.macros = macros
@@ -29,6 +31,29 @@ enum RecipeServingsScaler {
     //* scales the amount a line starts with, and any equal amount written beside it, as in 1 cup (240 ml) milk
     static func scaleLine(_ line: String, by factor: Double) -> String {
         apply(edits(in: line[...], by: factor), to: line[...])
+    }
+
+    //* scales the weights and volumes in a step or a tip, and leaves times, heats, sizes, shares and bare counts alone
+    static func scaleText(_ text: String, by factor: Double) -> String {
+        var found: [Edit] = []
+        var index = text.startIndex
+        while index < text.endIndex {
+            guard opensAmount(at: index, in: text), let amount = RecipeAmount.leading(text[index...]) else {
+                index = text.index(after: index)
+                continue
+            }
+            if let unit = amount.unit, isMeasured(unit, of: amount, in: text) {
+                let scaled = edits(in: text[index..<unit.endWithStop], by: factor)
+                // a range or a unit read another way than the line reader does is left as written
+                if scaled.count == 1, scaled[0].range.upperBound >= unit.end {
+                    found += scaled
+                    index = unit.endWithStop
+                    continue
+                }
+            }
+            index = max(amount.numberEnd, text.index(after: index))
+        }
+        return apply(found, to: text[...])
     }
 
     static func scale(_ ingredient: GeneratedIngredient, by factor: Double) -> GeneratedIngredient {
@@ -169,6 +194,39 @@ enum RecipeServingsScaler {
 
     private static func number(in text: Substring) -> Number? {
         RecipeNumber.leading(text).map { Number(value: $0.value, end: $0.end, usesComma: $0.usesComma) }
+    }
+
+    // MARK: - Amounts in running text
+
+    private static let vessels: Set<String> = RecipeAmount.containers.union([
+        "pan", "pans", "dish", "dishes", "skillet", "skillets", "pot", "pots", "saucepan", "casserole", "ramekin", "ramekins",
+        "mold", "molds", "mould", "moulds", "glass", "glasses", "mug", "mugs", "tray", "trays", "springform", "jug"
+    ])
+    private static let shares: Set<String> = ["each", "per", "apiece"]
+
+    //* a number at the start of a word, so the 2 in 1.25, 9x13 or step2 is no amount of its own
+    private static func opensAmount(at index: String.Index, in text: String) -> Bool {
+        let character = text[index]
+        let isWord = character.isLetter && RecipeNumber.isWord(String(text[index...].prefix(while: \.isLetter)))
+        guard (character.isASCII && character.isNumber) || RecipeNumber.fractions[character] != nil || isWord else {
+            return false
+        }
+        guard index > text.startIndex else { return true }
+        let before = text[text.index(before: index)]
+        if before.isLetter || before.isNumber || ".,/⁄∕#$×".contains(before) { return false }
+        // the end of a range the line reader didn't take, as in 21-25
+        guard "-‑–".contains(before), text.index(before: index) > text.startIndex else { return true }
+        return !text[text.index(text.index(before: index), offsetBy: -1)].isNumber
+    }
+
+    //* a weight or a volume of food, and not the size of a pan, a can or a piece, nor a share such as 100 g per person
+    private static func isMeasured(_ unit: WrittenUnit, of amount: RecipeAmount, in text: String) -> Bool {
+        guard !unit.isLocal, !unit.isHyphenated, !unit.unit.isLength else { return false }
+        // a lone letter is a cup or a spoon only after a small amount, since 220 C is an oven
+        if ["c", "t"].contains(unit.word.lowercased()), (amount.high ?? amount.low).value >= 10 { return false }
+        let phrase = text[unit.endWithStop...].prefix { !",.;:!?()".contains($0) }
+        let after = phrase.split { !$0.isLetter }.prefix(3).map { $0.lowercased() }
+        return !after.prefix(2).contains { vessels.contains($0) } && !after.contains { shares.contains($0) }
     }
 
     // MARK: - Units

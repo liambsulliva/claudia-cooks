@@ -15,6 +15,7 @@ enum RecipeMarkdownFrontmatter {
         var isBlank: Bool
         var selections: StoredRecipeSelections
         var ingredientEntries: [GeneratedIngredient]
+        var original: RecipeOriginal?
 
         init(from recipe: SavedRecipe) {
             id = recipe.id
@@ -25,6 +26,7 @@ enum RecipeMarkdownFrontmatter {
             isBlank = recipe.isBlank
             selections = recipe.selections
             ingredientEntries = recipe.ingredientEntries
+            original = recipe.original
         }
 
         init(from decoder: Decoder) throws {
@@ -37,6 +39,7 @@ enum RecipeMarkdownFrontmatter {
             isBlank = try container.decodeIfPresent(Bool.self, forKey: .isBlank) ?? false
             selections = try container.decodeIfPresent(StoredRecipeSelections.self, forKey: .selections) ?? StoredRecipeSelections()
             ingredientEntries = try container.decodeIfPresent([GeneratedIngredient].self, forKey: .ingredientEntries) ?? []
+            original = try? container.decodeIfPresent(RecipeOriginal.self, forKey: .original)
         }
 
         func savedRecipe(fileName: String) -> SavedRecipe {
@@ -49,7 +52,8 @@ enum RecipeMarkdownFrontmatter {
                 fileName: fileName,
                 isBlank: isBlank,
                 selections: selections,
-                ingredientEntries: GeneratedIngredient.sanitized(ingredientEntries)
+                ingredientEntries: GeneratedIngredient.sanitized(ingredientEntries),
+                original: original
             )
         }
     }

@@ -656,25 +656,58 @@ final class RecipeBuilderViewModel {
     private func apply(_ next: RecipeAdjustment) {
         let origin = next.origin
         registerRecipeEditUndo(restoring: captureRecipeEditSnapshot())
-        if next.system == origin.system, next.servings == origin.recipe.servingCount {
+        if next.isOrigin {
             restoreRecipeEditSnapshot(RecipeEditUndoSnapshot(
                 pendingRecipeEdit: nil, recipeMarkdown: origin.markdown, currentRecipe: origin.currentRecipe,
                 hasTypedNutrition: hasTypedNutrition
             ))
             onRecipeGenerated?(origin.currentRecipe, origin.markdown)
         } else {
-            var recipe = origin.recipe
-            if let servings = next.servings {
-                recipe = RecipeServingsScaler.scale(recipe, to: servings)
-            }
-            if let system = next.system, system != origin.system {
-                recipe = RecipeUnitConverter.convert(recipe, to: system)
-            }
-            commitRecipeEdit(recipe)
+            commitRecipeEdit(Self.adjustedRecipe(next), adjusting: next)
             recipeEditReviewUndoRevision += 1
         }
         adjustment = next
         adjustment?.markdown = recipeMarkdown
+    }
+
+    private static func adjustedRecipe(_ next: RecipeAdjustment) -> GeneratedRecipe {
+        let origin = next.origin
+        var recipe = origin.recipe
+        if let servings = next.servings {
+            recipe = RecipeServingsScaler.scale(recipe, to: servings)
+        }
+        if let system = next.system, system != origin.system {
+            recipe = RecipeUnitConverter.convert(recipe, to: system)
+        }
+        return recipe
+    }
+
+    //* what a relaunch needs to go back to the text as written, or nil while the paper shows that text
+    var recipeOriginal: RecipeOriginal? {
+        guard let adjustment = adjustmentOnPaper, !adjustment.isOrigin else {
+            return nil
+        }
+        return RecipeOriginal(markdown: adjustment.origin.markdown, system: adjustment.origin.system, shownSystem: adjustment.system)
+    }
+
+    //* takes back the text as written from a saved file, unless the paper no longer reads as what that text scales to
+    func restoreOriginal(_ original: RecipeOriginal?) {
+        guard let original, adjustmentOnPaper == nil, let current = currentRecipe,
+              var written = RecipeMarkdownRecipeParser.parse(original.markdown, framework: framework) else {
+            return
+        }
+        written.applyStructuredIngredientEntries(Self.entries(for: written.ingredients, stored: current.ingredientEntries))
+        let next = RecipeAdjustment(
+            markdown: recipeMarkdown,
+            origin: RecipeAdjustment.Origin(markdown: original.markdown, currentRecipe: written, recipe: written, system: original.system),
+            system: original.shownSystem,
+            servings: current.servingCount
+        )
+        guard !next.isOrigin,
+              RecipeMarkdownFrontmatter.hasSameBody(rendered(Self.adjustedRecipe(next)).markdown, recipeMarkdown) else {
+            return
+        }
+        adjustment = next
     }
 
     //* the current recipe, with the paper's own ingredient lines when typing has moved them off the stored entries
@@ -762,6 +795,10 @@ final class RecipeBuilderViewModel {
         var origin: Origin
         var system: CookingMeasurementSystem?
         var servings: Int?
+
+        var isOrigin: Bool {
+            system == origin.system && servings == origin.recipe.servingCount
+        }
     }
 
     private func captureRecipeEditSnapshot() -> RecipeEditUndoSnapshot {
@@ -1333,19 +1370,24 @@ final class RecipeBuilderViewModel {
         return recipe
     }
 
-    private func commitRecipeEdit(_ recipe: GeneratedRecipe) {
-        var recipe = recipe
-        // the headings follow an edit that translated the recipe
-        if let language = recipe.writtenLanguage(), language != currentRecipe?.writtenLanguage() { recipe.language = language }
-        let renderedMarkdown = RecipeMarkdownRenderer.render(
-            recipe: recipe,
-            framework: framework
-        ).keepingStyles(of: recipeMarkdown)
-
+    //* an adjustment goes in before the recipe is saved, so the save keeps the text as written
+    private func commitRecipeEdit(_ recipe: GeneratedRecipe, adjusting next: RecipeAdjustment? = nil) {
+        let (recipe, renderedMarkdown) = rendered(recipe)
         let committedRecipe = settle(recipe, as: renderedMarkdown)
+        if var next {
+            next.markdown = recipeMarkdown
+            adjustment = next
+        }
         // selections changed during the review stay stale, so the dock offers Regenerate afterwards
         lastGeneratedSelections = lastGeneratedSelections ?? selections
         onRecipeGenerated?(committedRecipe, renderedMarkdown)
+    }
+
+    private func rendered(_ recipe: GeneratedRecipe) -> (recipe: GeneratedRecipe, markdown: String) {
+        var recipe = recipe
+        // the headings follow an edit that translated the recipe
+        if let language = recipe.writtenLanguage(), language != currentRecipe?.writtenLanguage() { recipe.language = language }
+        return (recipe, RecipeMarkdownRenderer.render(recipe: recipe, framework: framework).keepingStyles(of: recipeMarkdown))
     }
 
     private func syncPreviewMessage() {

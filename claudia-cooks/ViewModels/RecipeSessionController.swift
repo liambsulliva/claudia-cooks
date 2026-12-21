@@ -146,6 +146,7 @@ final class RecipeSessionController {
         )
         if let saved, let markdown = libraryStore.recipeMarkdown(for: saved) {
             builder.updateRecipeMarkdown(markdown, preservedIngredientEntries: saved.ingredientEntries)
+            builder.restoreOriginal(saved.original)
         }
 
         // each builder saves to its own recipe, whichever one is open when its work finishes
@@ -168,7 +169,8 @@ final class RecipeSessionController {
                 framework: builder.framework,
                 recipeMarkdown: markdown,
                 selections: builder.acceptedSelections,
-                ingredientEntries: GeneratedIngredient.sanitized(recipe.ingredientEntries)
+                ingredientEntries: GeneratedIngredient.sanitized(recipe.ingredientEntries),
+                original: builder.recipeOriginal
             )
         }
         return builder
@@ -272,7 +274,8 @@ final class RecipeSessionController {
         libraryStore.scheduleMarkdownSave(
             markdown,
             for: recipeID,
-            ingredientEntries: builder?.currentRecipe?.ingredientEntries
+            ingredientEntries: builder?.currentRecipe?.ingredientEntries,
+            original: builder?.recipeOriginal
         )
     }
 

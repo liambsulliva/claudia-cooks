@@ -165,6 +165,7 @@ final class RecipeLibraryStore {
         let recipeID: UUID
         let markdown: String
         let ingredientEntries: [GeneratedIngredient]?
+        let original: RecipeOriginal?
     }
 
     static let blankPageTitle = "Blank Page"
@@ -274,6 +275,7 @@ final class RecipeLibraryStore {
         _ markdown: String,
         for recipeID: UUID,
         ingredientEntries: [GeneratedIngredient]? = nil,
+        original: RecipeOriginal? = nil,
         delay: Duration = .milliseconds(350)
     ) {
         if pendingMarkdownSave?.recipeID != recipeID {
@@ -284,7 +286,8 @@ final class RecipeLibraryStore {
         pendingMarkdownSave = PendingMarkdownSave(
             recipeID: recipeID,
             markdown: markdown,
-            ingredientEntries: ingredientEntries
+            ingredientEntries: ingredientEntries,
+            original: original
         )
         markdownSaveTask = Task { [weak self] in
             do {
@@ -307,7 +310,8 @@ final class RecipeLibraryStore {
         updateRecipeMarkdown(
             pending.markdown,
             for: pending.recipeID,
-            ingredientEntries: pending.ingredientEntries
+            ingredientEntries: pending.ingredientEntries,
+            original: pending.original
         )
     }
 
@@ -323,7 +327,8 @@ final class RecipeLibraryStore {
     func updateRecipeMarkdown(
         _ markdown: String,
         for recipeID: UUID,
-        ingredientEntries: [GeneratedIngredient]? = nil
+        ingredientEntries: [GeneratedIngredient]? = nil,
+        original: RecipeOriginal? = nil
     ) {
         guard recipe(for: recipeID) != nil else {
             return
@@ -341,6 +346,7 @@ final class RecipeLibraryStore {
 
             recipes[index].isBlank = false
             recipes[index].updatedAt = Date()
+            recipes[index].original = original
 
             if let ingredientEntries {
                 let sanitized = GeneratedIngredient.sanitized(ingredientEntries)
@@ -374,6 +380,7 @@ final class RecipeLibraryStore {
             guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
                 return false
             }
+            recipes[index].original = nil
             let fileName = try writeRecipeDocument(recipes[index], body: body)
             recipes[index].fileName = fileName
             markdownCache[recipeID] = body
@@ -395,6 +402,7 @@ final class RecipeLibraryStore {
             recipes[index].title = Self.blankPageTitle
             recipes[index].isBlank = true
             recipes[index].updatedAt = Date()
+            recipes[index].original = nil
 
             let fileName = try writeRecipeDocument(recipes[index], body: "")
             recipes[index].fileName = fileName
@@ -421,6 +429,7 @@ final class RecipeLibraryStore {
             var body = try recipeBody(for: renamed)
             renamed.title = title
             renamed.updatedAt = Date()
+            renamed.original = nil
             if !renamed.isBlank {
                 body = SidebarRecipeRename.markdown(body, titled: title, framework: renamed.framework)
             }
@@ -475,7 +484,8 @@ final class RecipeLibraryStore {
         framework: RecipeFramework,
         recipeMarkdown: String,
         selections: RecipeSelections,
-        ingredientEntries: [GeneratedIngredient] = []
+        ingredientEntries: [GeneratedIngredient] = [],
+        original: RecipeOriginal? = nil
     ) {
         dropPendingMarkdownSave(for: sessionID)
 
@@ -494,6 +504,7 @@ final class RecipeLibraryStore {
                 recipes[existingIndex].updatedAt = now
                 recipes[existingIndex].isBlank = false
                 recipes[existingIndex].selections = selections.stored
+                recipes[existingIndex].original = original
                 if !ingredientEntries.isEmpty {
                     recipes[existingIndex].ingredientEntries = ingredientEntries
                 }
@@ -508,7 +519,8 @@ final class RecipeLibraryStore {
                         fileName: previousFileName,
                         isBlank: false,
                         selections: selections.stored,
-                        ingredientEntries: ingredientEntries
+                        ingredientEntries: ingredientEntries,
+                        original: original
                     )
                 )
             }
@@ -888,6 +900,8 @@ final class RecipeLibraryStore {
     private func recipe(_ recipe: SavedRecipe, adoptingExternalBody body: String) -> SavedRecipe {
         var updated = recipe
         updated.isBlank = body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        //! the text as written no longer scales to this body, so going back to it would undo the change made in the other app
+        updated.original = nil
         guard let parsedRecipe = RecipeMarkdownRecipeParser.parse(body, framework: recipe.framework) else {
             return updated
         }

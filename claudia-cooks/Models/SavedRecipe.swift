@@ -15,11 +15,20 @@ struct SavedRecipe: Identifiable, Codable, Hashable {
     var isBlank: Bool = false
     var selections: StoredRecipeSelections = StoredRecipeSelections()
     var ingredientEntries: [GeneratedIngredient] = []
+    var original: RecipeOriginal?
 
     func withNewID() -> SavedRecipe {
         SavedRecipe(
             id: UUID(), title: title, framework: framework, createdAt: createdAt, updatedAt: updatedAt, fileName: fileName,
-            isBlank: isBlank, selections: selections, ingredientEntries: ingredientEntries
+            isBlank: isBlank, selections: selections, ingredientEntries: ingredientEntries, original: original
         )
     }
+}
+
+//* the text a recipe was written with before its servings or units changed, so going back gives it word for word
+struct RecipeOriginal: Codable, Hashable {
+    var markdown: String
+    //* the units the written text counts as, and the ones the page was switched to
+    var system: CookingMeasurementSystem?
+    var shownSystem: CookingMeasurementSystem?
 }
