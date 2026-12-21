@@ -177,6 +177,7 @@ struct RecipeEditToolArguments: Equatable, Sendable {
         "ingredient", "item", "entry", "description"
     ]
     private static let indexText = ModelPattern(#"^\s*(?:[ipk]|step|ingredient|tip|line)?\s*#?(\d{1,3})\s*$"#)
+    private static let listLabel = ModelPattern(#"^\s*[ipk]\d{1,3}\s*:\s*"#)
 
     private static let headingKeys = ["heading", "header", "title", "name", "section", "sectionname", "label", "topic"]
     private static let bodyKeys = ["body", "to", "text", "content", "value", "newtext", "newvalue", "new", "replacement", "updated", "with", "description", "lines"]
@@ -201,6 +202,15 @@ struct RecipeEditToolArguments: Equatable, Sendable {
         self.value = words(["value"])
         title = words(["title"])
         summary = words(["summary"])
+
+        // a model shown the recipe as labelled lines can copy the label, as in "P3: Simmer.", into the text
+        if ["ingredient", "step", "tip"].contains(where: name.hasSuffix) {
+            let unlabelled = { (text: String) in Self.listLabel.replacing(in: text, with: "") }
+            from = from.map(unlabelled)
+            to = to.map(unlabelled)
+            text = text.map(unlabelled)
+            self.value = self.value.map(unlabelled)
+        }
 
         // a list number in front of new text belongs to the list and not to the line
         if ["add", "replace"].contains(where: name.hasPrefix), ["ingredient", "step", "tip"].contains(where: name.hasSuffix) {
