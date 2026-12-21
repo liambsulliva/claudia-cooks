@@ -62,7 +62,7 @@ let roast: GeneratedRecipe = {
     recipe.applyStructuredIngredientEntries([
         GeneratedIngredient(quantity: "300 g", name: "beets"), GeneratedIngredient(quantity: "15 ml", name: "olive oil"),
         GeneratedIngredient(quantity: "125 ml", name: "yogurt"), GeneratedIngredient(quantity: "2", name: "eggs"),
-        GeneratedIngredient(quantity: "1/2 tsp", name: "salt")
+        GeneratedIngredient(quantity: "3 g", name: "salt")
     ])
     return recipe
 }()
