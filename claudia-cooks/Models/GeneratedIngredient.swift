@@ -127,7 +127,14 @@ struct GeneratedIngredient: Codable, Equatable, Hashable, Sendable {
            let cut = Self.cutNames[IngredientNameKey.key(addition)] {
             return "\(base) \(cut)"
         }
-        return "\(addition) \(base)"
+        return "\(addition == "florets" && isSingle ? "floret" : addition) \(base)"
+    }
+
+    //* an amount of one or less with no unit, as in 1 or 1/2
+    private var isSingle: Bool {
+        let amount = quantity?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard let number = RecipeNumber.leading(amount[...]), number.end == amount.endIndex else { return false }
+        return number.value <= 1
     }
 
     // the variants that follow their ingredient, as in chicken thighs

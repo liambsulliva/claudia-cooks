@@ -74,6 +74,9 @@ Check.equal(RecipeResponseParser.recipe(from: "T: Bowl\nI:\n1. 1.5 cups | flour\
 Check.equal(RecipeResponseParser.recipe(from: "T: Bowl\nI:\n1. 1 lb | rice\n2. 450 g |", isComplete: false)?.ingredients, ["1 lb rice"], "a row cut before its name")
 Check.equal(RecipeResponseParser.recipe(from: "T: Bowl\nI:\n1. 1 lb | rice\n2. 450 g", isComplete: false)?.ingredients, ["1 lb rice"], "a row cut in its amount")
 Check.equal(GeneratedIngredient(quantity: "to taste", name: "salt").displayLine, "salt, to taste", "an amount that follows its name")
+for (amount, line) in [("1", "1 floret broccoli"), ("1/2", "1/2 floret broccoli"), ("2", "2 florets broccoli"), ("1 cup", "1 cup florets broccoli")] {
+    Check.equal(GeneratedIngredient(quantity: amount, name: "broccoli", variant: "florets").displayLine, line, "florets that agree with their amount")
+}
 Check.equal(RecipeResponseParser.recipe(from: #"{"title":"A","ingredients":[{"quantity":"1","unit":"none","name":"lime","variant":"n/a"},{"quantity":null,"name":"2 cups rice"}],"steps":["Go."]}"#)?.ingredients,
             ["1 lime", "2 cups rice"], "placeholders in JSON")
 
