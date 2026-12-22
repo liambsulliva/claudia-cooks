@@ -63,7 +63,7 @@ enum IngredientIcon {
         "sheet", "bit", "stick", "block", "heart", "tip", "end", "bone", "skin", "bunch", "puree", "pulp", "piece", "ribbon", "matchstick",
     ])
 
-    // Game Icons names, each asset is the name with a food- prefix
+    // Game Icons names besides ginger, each asset is the name with a food- prefix
     static let itemsByIcon: [String: [String]] = [
         "chicken-leg": ["Chicken"],
         "salmon": ["Salmon", "Trout", "Arctic Char"],
@@ -93,7 +93,8 @@ enum IngredientIcon {
         "tacos": ["Tortilla", "Taco Shell", "Tostada"],
         "potato": ["Potatoes", "Sweet Potato", "Potato Starch", "French Fries", "Tater Tot", "Hash Brown"],
         "banana": ["Banana", "Plantain"],
-        "root-tip": ["Cassava", "Celery Root", "Ginger", "Galangal", "Turmeric Root", "Horseradish", "Jicama", "Yam", "Wasabi"],
+        "ginger": ["Ginger", "Galangal", "Turmeric Root"],
+        "root-tip": ["Cassava", "Celery Root", "Horseradish", "Jicama", "Yam", "Wasabi"],
         "carrot": ["Carrots", "Parsnips", "Vegetable", "Veggie"],
         "three-leaves": [
             "Spinach", "Kale", "Arugula", "Chard", "Salad", "Greens", "Watercress", "Microgreens", "Mesclun",
