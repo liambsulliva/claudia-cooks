@@ -25,7 +25,7 @@ The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into ma
 - **Servings and units.** The servings picker at the paper's top left rescales the recipe, and the toggle at the top right switches it between metric and US units.
 - **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its estimated calories, protein, carbs and fat per serving. The numbers update when you accept an AI edit to the ingredients or servings, unless you typed them yourself.
 - **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper. When a change adds or drops an ingredient the picker lists, your picked ingredients change with it, and rejecting the change puts them back. Bold, italic and struck-through text stays on the lines the change leaves alone.
-- **MyFitnessPal.** The MyFitnessPal icon under the sidebar turns the recipe's ingredients into weights and plain food names for its recipe importer, such as "454 g chicken breast, raw". You check the list, and Claudia Cooks copies it and opens your MyFitnessPal recipes in the browser. A small panel stays on top with the ingredients, name and servings to paste. The app signs in to nothing and uploads nothing, so only what you paste leaves the Mac.
+- **MyFitnessPal.** The MyFitnessPal icon under the sidebar turns the recipe's ingredients into weights and plain food names for its recipe importer, such as "454 g chicken breast, raw". You check the list, and Claudia Cooks copies it and opens your MyFitnessPal recipes in the browser, ready to paste. The app signs in to nothing and uploads nothing, so only what you paste leaves the Mac.
 
 ## UI architecture (high level)
 

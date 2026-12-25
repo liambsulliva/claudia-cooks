@@ -30,8 +30,9 @@ private struct DiaryExportHost: ViewModifier {
 }
 
 private struct DiaryExportModal: View {
-    @Bindable var export: DiaryExport
+    let export: DiaryExport
     let tint: Color
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         ZStack {
@@ -46,22 +47,37 @@ private struct DiaryExportModal: View {
             DiaryExportCard(export: export, tint: tint)
                 .padding(24)
         }
+        .focusable()
+        .focused($isFocused)
+        .focusEffectDisabled()
+        .onKeyPress(.escape) {
+            export.close()
+            return .handled
+        }
         .onExitCommand(perform: export.close)
+        // typing would otherwise still go to the paper behind the card
+        .onAppear { DispatchQueue.main.async { isFocused = true } }
     }
 }
 
 struct DiaryExportCard: View {
     @Bindable var export: DiaryExport
     let tint: Color
-    @FocusState private var isNameFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            DiaryHeader(title: "Send to MyFitnessPal", onClose: export.close)
-
-            HStack(spacing: 10) {
-                field("Name", text: $export.name, isFocused: $isNameFocused)
-                field("Servings", text: $export.servings).frame(width: 92)
+            HStack {
+                Text("Send to MyFitnessPal")
+                    .font(.title3.weight(.semibold))
+                Spacer(minLength: 8)
+                Button(action: export.close) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(Color.appSecondaryText)
+                        .frame(width: 26, height: 26)
+                }
+                .buttonStyle(GhostButtonStyle())
+                .accessibilityLabel("Close")
             }
 
             ViewThatFits(in: .vertical) {
@@ -97,27 +113,12 @@ struct DiaryExportCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Send to MyFitnessPal")
         .accessibilityAddTraits(.isModal)
-        // typing would otherwise still go to the paper behind the card
-        .onAppear { DispatchQueue.main.async { isNameFocused = true } }
     }
 
     private var rows: some View {
         VStack(spacing: 6) {
             ForEach($export.lines) { $line in
                 DiaryLineRow(line: $line, tint: tint) { export.edit(line.id, to: $0) }
-            }
-        }
-    }
-
-    private func field(_ title: String, text: Binding<String>, isFocused: FocusState<Bool>.Binding? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Color.appSecondaryText)
-            if let isFocused {
-                TextField(title, text: text).modifier(DiaryFieldStyle()).focused(isFocused)
-            } else {
-                TextField(title, text: text).modifier(DiaryFieldStyle())
             }
         }
     }
@@ -165,27 +166,6 @@ private struct DiaryFieldStyle: ViewModifier {
             .overlay {
                 if let outline { shape.strokeBorder(outline.opacity(0.7), lineWidth: 1) }
             }
-    }
-}
-
-struct DiaryHeader: View {
-    let title: String
-    let onClose: () -> Void
-
-    var body: some View {
-        HStack {
-            Text(title)
-                .font(.title3.weight(.semibold))
-            Spacer(minLength: 8)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(Color.appSecondaryText)
-                    .frame(width: 26, height: 26)
-            }
-            .buttonStyle(GhostButtonStyle())
-            .accessibilityLabel("Close")
-        }
     }
 }
 
