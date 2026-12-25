@@ -83,8 +83,9 @@ struct FrameworkBuildScreenLayout {
 
     //* where the formatting buttons go, with x from the sheet's leading edge and y from its bottom edge
     //* leadingClearance is how far the dock reaches into the preview, from the preview's leading edge
+    //* trailingWidth is what the button for the original file takes at the other end
     static func formattingBar(
-        previewSize: CGSize, depth: Int, hasActions: Bool, leadingClearance: CGFloat
+        previewSize: CGSize, depth: Int, hasActions: Bool, leadingClearance: CGFloat, trailingWidth: CGFloat = 0
     ) -> (x: CGFloat, y: CGFloat, columns: Int) {
         func length(_ count: Int) -> CGFloat {
             CGFloat(count) * formattingButtonSize + CGFloat(count - 1) * formattingButtonSpacing
@@ -97,8 +98,9 @@ struct FrameworkBuildScreenLayout {
         let isAboveDock = sheetBottom + y + formattingButtonSize <= previewSize.height - paperDockOverlap
         let lead = isAboveDock ? 0 : max(0, leadingClearance - sheetX)
         // the one row of six folds into shorter ones where the dock leaves less room
-        let columns = [6, 3].first { sheet.width - lead >= length($0) } ?? 2
-        return (min(lead, max(0, sheet.width - length(columns))), y, columns)
+        let width = sheet.width - trailingWidth
+        let columns = [6, 3].first { width - lead >= length($0) } ?? 2
+        return (min(lead, max(0, width - length(columns))), y, columns)
     }
 
     static func sheetScale(depth: Int) -> CGFloat {

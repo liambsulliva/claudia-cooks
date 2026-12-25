@@ -34,7 +34,7 @@ let typed = [
     "extra virgin olive oil": "food-olive", "Rice Noodles": "food-noodles", "swiss": "food-cheese-wedge",
     "couscous": "food-grain", "peanut butter": "food-peanut", "butter": "food-butter",
     "Salt": "food-salt-shaker", "kosher salt": "food-salt-shaker", "Oil": "food-jug", "neutral oil for frying": "food-jug",
-    "Vinegar": "food-square-bottle", "sliced celery stalks": "food-leek", "peeled celery root": "food-root-tip",
+    "Vinegar": "food-square-bottle", "sliced celery stalks": "food-leek", "peeled celery root": "food-root-tip", "grated fresh ginger": "food-ginger",
     "sliced almonds": "food-almond", "almond milk": "food-milk-carton", "almond flour": "food-flour", "Paneer": "food-cheese-wedge",
     "boneless, skinless chicken thighs": "food-chicken-leg", "peeled and diced carrots": "food-carrot", "onion diced": "food-bulb",
     "chicken wing sauce": "food-ketchup", "low-sodium chicken broth": "food-cooking-pot", "chicken sausage": "food-sausage",

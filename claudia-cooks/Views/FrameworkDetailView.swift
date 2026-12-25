@@ -27,6 +27,10 @@ struct FrameworkDetailView: View {
     private var preferredMeasurementSystem: CookingMeasurementSystem?
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
     @State private var nutritionFiller: RecipeNutritionFiller?
+    @State private var isChoosingFiles = false
+    @State private var showsOriginal = false
+    @AppStorage(RecipeGenerationLanguagePreferenceStore.userDefaultsKey)
+    private var languageChoice = RecipeGenerationLanguagePreferenceStore.defaultChoice
 
     private var viewModel: RecipeBuilderViewModel {
         session.activeBuilder
@@ -50,6 +54,7 @@ struct FrameworkDetailView: View {
                 .disabled(showFrameworkPicker)
         } detail: {
             detailContent
+                .recipeDropZone(isEnabled: !showFrameworkPicker, onDrop: importFiles)
                 .background { Color.appBackground.ignoresSafeArea() }
                 .overlay(alignment: .top) {
                     Color.appBackground
@@ -99,8 +104,10 @@ struct FrameworkDetailView: View {
             if showFrameworkPicker {
                 FrameworkPickerOverlay(
                     onSelect: selectFrameworkFromOverlay,
-                    onClose: closeFrameworkPicker
+                    onClose: closeFrameworkPicker,
+                    onChooseFile: { isChoosingFiles = true }
                 )
+                .recipeDropZone(onDrop: importFiles)
                 .transition(.opacity)
             }
         }
@@ -114,6 +121,20 @@ struct FrameworkDetailView: View {
             )
         }
         .interactiveDismissDisabled(mlxSetup.isPullingModel)
+        .focusedSceneValue(\.chooseRecipeFiles) { isChoosingFiles = true }
+        .fileImporter(
+            isPresented: $isChoosingFiles,
+            allowedContentTypes: RecipeSourceKind.contentTypes,
+            allowsMultipleSelection: true
+        ) { result in
+            if let files = try? result.get(), !files.isEmpty { importFiles(files) }
+        }
+        .onChange(of: session.activeRecipeID) { showsOriginal = false }
+        .onChange(of: viewModel.asksForModel, initial: true) { _, asks in
+            guard asks else { return }
+            viewModel.asksForModel = false
+            mlxSetup.presentModelSetup()
+        }
         .onDisappear(perform: libraryStore.flushPendingMarkdownSave)
         .onChange(of: libraryStore.recipes) { previousRecipes, _ in
             session.libraryDidChange(from: previousRecipes)
@@ -169,7 +190,11 @@ struct FrameworkDetailView: View {
 
     //* the frameworks to start the first recipe from, once the last one is deleted
     private var starterScreen: some View {
-        RecipeFrameworksSection(onSelect: startRecipe)
+        RecipeFrameworksSection(
+            onChooseFile: { isChoosingFiles = true },
+            importFailure: session.importFailures.first.map { "\($0.title). \($0.error.localizedDescription)" },
+            onSelect: startRecipe
+        )
             .frame(maxWidth: 900)
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -189,6 +214,9 @@ struct FrameworkDetailView: View {
             )
             .frame(width: layout.builder.width, height: layout.builder.height)
             .position(x: layout.builder.midX, y: layout.builder.midY)
+            .opacity(showsOriginal ? 0 : 1)
+            .disabled(showsOriginal)
+            .accessibilityHidden(showsOriginal)
         }
         .background(Color.appBackground)
         .backgroundExtensionEffect(isEnabled: columnVisibility != .detailOnly)
@@ -196,6 +224,15 @@ struct FrameworkDetailView: View {
         .overlay {
             GeometryReader { editor in
                 let layout = FrameworkBuildScreenLayout(size: editor.size, dockHeight: dockHeight)
+
+                if showsOriginal {
+                    let clearance = FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: dockHeight)
+                    let height = max(layout.builder.height - clearance, 0)
+                    RecipeOriginalView(files: originals)
+                        .frame(width: max(layout.builder.width - 32, 0), height: height)
+                        .position(x: layout.builder.midX, y: layout.builder.minY + height / 2)
+                        .transition(.opacity)
+                }
 
                 EditorPanelsLayout {
                     previewPanel(
@@ -241,7 +278,7 @@ struct FrameworkDetailView: View {
             selectedSheetID: session.activeRecipeID,
             isGenerating: viewModel.isGenerating,
             promptError: viewModel.promptError,
-            pendingDiff: viewModel.promptError == nil ? viewModel.pendingRecipeEdit : nil,
+            pendingDiff: viewModel.promptError == nil && session.importFailures.isEmpty ? viewModel.pendingRecipeEdit : nil,
             onMarkdownChange: { recipeID, markdown in
                 session.updateMarkdown(markdown, for: recipeID)
             },
@@ -270,9 +307,41 @@ struct FrameworkDetailView: View {
             onConsumeSceneIntro: {
                 viewModel.consumeRecipeIntro()
             },
-            formattingBarLeadingClearance: formattingBarLeadingClearance
+            formattingBarLeadingClearance: formattingBarLeadingClearance,
+            importedFile: viewModel.recipeImport?.preview,
+            importFailure: session.importFailures.first,
+            onDismissImportFailure: session.dismissImportFailure,
+            translationLanguage: translationLanguage,
+            onTranslate: translateShownRecipe,
+            isShowingOriginal: viewModel.recipeImport == nil && !originals.isEmpty ? showsOriginal : nil,
+            onToggleOriginal: {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { showsOriginal.toggle() }
+            },
+            onPickFramework: session.changeFramework
         )
         .background(Color.appBackground)
+    }
+
+    private var originals: [URL] {
+        libraryStore.recipe(for: editingRecipeID).map(libraryStore.originals) ?? []
+    }
+
+    private func importFiles(_ files: [URL]) {
+        closeFrameworkPicker()
+        showEditor { session.importFiles(files) }
+    }
+
+    //* the app's language, while the open recipe is written in another one
+    private var translationLanguage: RecipeGenerationLanguage? {
+        guard viewModel.canTranslateRecipe, let written = viewModel.recipeLanguage, written != languageChoice.language else {
+            return nil
+        }
+        return languageChoice.language
+    }
+
+    private func translateShownRecipe(to language: RecipeGenerationLanguage) {
+        libraryStore.flushPendingMarkdownSave()
+        viewModel.translateRecipe(to: language)
     }
 
     //* the units the paper is in, then the stored setting, then the ones the Mac's region uses
@@ -306,6 +375,7 @@ struct FrameworkDetailView: View {
             recipes: libraryStore.recipes,
             selectedRecipeID: editingRecipeID,
             generatingRecipeIDs: session.generatingRecipeIDs,
+            waitingRecipeIDs: session.waitingRecipeIDs,
             accentColor: activeFramework.accentColor,
             activeModelDisplayName: viewModel.activeModelDisplayName,
             isModelReady: mlxSetup.modelAvailability == nil,

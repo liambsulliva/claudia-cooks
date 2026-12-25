@@ -261,7 +261,7 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Utilities/AppPalette.swift Utilities/ThemeStore.swift Services/RecipeAnimationsPreferenceStore.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
     Views/FrameworkBuildScreenLayout.swift Views/MarkdownRecipePreview.swift Views/StackedPaperPreview.swift Views/ServingsPicker.swift \
-    Views/MeasurementUnitToggle.swift Views/PromptErrorPageView.swift Views/BlankPageView.swift Views/GhostButtonStyle.swift \
+    Views/MeasurementUnitToggle.swift Views/PromptErrorPageView.swift Views/RecipeOriginalView.swift Views/BlankPageView.swift Views/GhostButtonStyle.swift \
     Views/ClickablePointer.swift Views/SolarIcon.swift Views/PopupMenuButton.swift Views/PopupMenuPlacement.swift \
     Views/RecipeFramework+Style.swift Views/IngredientCategory+Style.swift \
     "$out/Harness.swift" "$out/main.swift" -o "$out/test"

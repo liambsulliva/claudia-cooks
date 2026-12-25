@@ -56,21 +56,25 @@ struct MiseEnPlaceDock: View {
             }
 
             HStack(alignment: .top, spacing: 6) {
-                TextField(promptPlaceholder, text: promptBinding, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.body)
-                    .lineLimit(1...4)
-                    .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
-                    .padding(.horizontal, 7)
-                    .padding(.top, ingredients.isEmpty ? 6 : 0)
-                    .contentShape(Rectangle())
-                    .focused($isPromptFocused)
-                    .simultaneousGesture(TapGesture().onEnded { isPromptFocused = true })
-                    .pointerStyle(.horizontalText)
-                    .onKeyPress(.return, phases: .down) { _ in
-                        submitPrompt()
-                        return .handled
-                    }
+                if let progress = viewModel.recipeImport {
+                    importTag(progress)
+                } else {
+                    TextField(promptPlaceholder, text: promptBinding, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .font(.body)
+                        .lineLimit(1...4)
+                        .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
+                        .padding(.horizontal, 7)
+                        .padding(.top, ingredients.isEmpty ? 6 : 0)
+                        .contentShape(Rectangle())
+                        .focused($isPromptFocused)
+                        .simultaneousGesture(TapGesture().onEnded { isPromptFocused = true })
+                        .pointerStyle(.horizontalText)
+                        .onKeyPress(.return, phases: .down) { _ in
+                            submitPrompt()
+                            return .handled
+                        }
+                }
 
                 if ingredients.isEmpty, showsResetSelections {
                     resetSelectionsButton
@@ -127,7 +131,7 @@ struct MiseEnPlaceDock: View {
         }
         .background {
             // ⌘. works in every state, also while the button shows the spinner
-            if viewModel.isGenerating {
+            if viewModel.isGenerating || viewModel.recipeImport != nil {
                 Button("Stop") { viewModel.stopGeneration() }
                     .keyboardShortcut(".", modifiers: .command)
                     .opacity(0)
@@ -258,6 +262,9 @@ struct MiseEnPlaceDock: View {
         if hasEditText {
             return .send
         }
+        if viewModel.recipeImport != nil {
+            return .stop
+        }
         if viewModel.isGenerating {
             return viewModel.isWaitingForText ? .wait : .stop
         }
@@ -383,6 +390,23 @@ struct MiseEnPlaceDock: View {
         .help("Reset selections")
         .accessibilityLabel("Reset selections")
         .transition(.opacity.combined(with: .scale(scale: 0.96)))
+    }
+
+    //* the file being read takes the prompt's place until it is a recipe
+    private func importTag(_ progress: RecipeImportProgress) -> some View {
+        HStack(spacing: 6) {
+            SolarIcon("solar-document-text", size: 13)
+            Text(progress.fileName)
+                .font(.callout.weight(.medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 9)
+        .frame(height: 26)
+        .background(Color.primary.opacity(0.08), in: Capsule())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(progress.fileName)
     }
 
     private func ingredientTags(_ ingredients: [ActiveIngredientItem]) -> some View {

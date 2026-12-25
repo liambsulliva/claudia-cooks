@@ -181,6 +181,7 @@ enum RecipeMarkdownDocument {
         };
         window.claudiaInitScene();
         \(RecipeMarkdownIngredientIcons.script)
+        \(frameworkLabelScript)
         \(RecipeMarkdownRichChips.script)
         \(motionScript)
         \(updateBodyScript)
@@ -403,6 +404,17 @@ enum RecipeMarkdownDocument {
                 return true;
             };
         })();
+        """
+
+    //* asks the app for its framework menu, at the lower left corner of the label
+    private static let frameworkLabelScript = """
+        document.addEventListener('click', function(event) {
+            var label = event.target.closest ? event.target.closest('.framework-label') : null;
+            var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pickFramework;
+            if (!label || !handler) return;
+            var box = label.getBoundingClientRect();
+            handler.postMessage({ x: box.left, y: box.bottom + 4 });
+        });
         """
 
     private static let reviewScript = """
@@ -1867,6 +1879,19 @@ enum RecipeMarkdownDocument {
             -webkit-user-select: none;
             user-select: none;
         }
+        .framework-label:not(:empty) { width: fit-content; cursor: pointer; }
+        .framework-label:not(:empty)::after {
+            content: "";
+            display: inline-block;
+            width: .3em;
+            height: .3em;
+            margin: 0 0 .2em .5em;
+            border: solid currentColor;
+            border-width: 0 1.5px 1.5px 0;
+            transform: rotate(45deg);
+            opacity: .55;
+        }
+        .framework-label:hover::after { opacity: 1; }
         h1.recipe-title {
             margin: 0 0 8px;
             font-size: 1.45rem;

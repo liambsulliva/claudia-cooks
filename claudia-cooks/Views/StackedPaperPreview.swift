@@ -40,6 +40,17 @@ struct StackedPaperPreview: View {
     var onConsumeSceneIntro: (() -> Bool)? = nil
     //* how far the dock reaches into this view, from its leading edge, which the formatting buttons stay right of
     var formattingBarLeadingClearance: CGFloat = 0
+    //* the file being imported onto the active sheet, which shows until the model writes
+    var importedFile: URL? = nil
+    var importFailure: RecipeImportFailure? = nil
+    var onDismissImportFailure: (() -> Void)? = nil
+    //* the language to offer a translation to, for a recipe in another one
+    var translationLanguage: RecipeGenerationLanguage? = nil
+    var onTranslate: ((RecipeGenerationLanguage) -> Void)? = nil
+    //* nil hides the button, for a recipe with no original file
+    var isShowingOriginal: Bool? = nil
+    var onToggleOriginal: (() -> Void)? = nil
+    var onPickFramework: ((RecipeFramework) -> Void)? = nil
 
     @Environment(IngredientInspector.self) private var ingredientInspector: IngredientInspector?
     @Environment(ChipInspector.self) private var chipInspector: ChipInspector?
@@ -56,7 +67,7 @@ struct StackedPaperPreview: View {
     }
 
     private var showsFormattingBar: Bool {
-        promptError == nil && pendingDiff == nil && !isGenerating
+        promptError == nil && importFailure == nil && pendingDiff == nil && !isGenerating
             && sheets.first { $0.id == selectedSheetID }?.markdown?.isEmpty == false
     }
 
@@ -120,6 +131,10 @@ struct StackedPaperPreview: View {
                             .disabled(!canScaleServings)
                         }
                         Spacer(minLength: 0)
+                        if let translationLanguage {
+                            RecipeTranslateButton(language: translationLanguage) { onTranslate?(translationLanguage) }
+                                .layoutPriority(-1)
+                        }
                         if let measurementSystem {
                             MeasurementUnitToggle(system: hasMixedUnits ? nil : measurementSystem) { system in
                                 onSwitchUnits?(system)
@@ -132,13 +147,21 @@ struct StackedPaperPreview: View {
                     .zIndex(Double(orderedSheets.count) + 2)
                 }
 
+                let fullBar = formattingBar(in: geometry.size, trailingWidth: RecipeOriginalButton.fullWidth + 8)
+                let isOriginalCompact = fullBar.columns < RecipeTextFormat.allCases.count
+                if let isShowingOriginal {
+                    RecipeOriginalButton(isShowing: isShowingOriginal, isCompact: isOriginalCompact) { onToggleOriginal?() }
+                        .frame(width: layout.width, height: layout.height, alignment: .topTrailing)
+                        .offset(y: layout.height + fullBar.y)
+                        .zIndex(Double(orderedSheets.count) + 2)
+                }
+
                 if showsFormattingBar {
-                    let bar = FrameworkBuildScreenLayout.formattingBar(
-                        previewSize: geometry.size,
-                        depth: max(orderedSheets.count - 1, 0),
-                        hasActions: showsActions,
-                        leadingClearance: formattingBarLeadingClearance
-                    )
+                    let bar = isShowingOriginal == nil
+                        ? formattingBar(in: geometry.size, trailingWidth: 0)
+                        : isOriginalCompact
+                            ? formattingBar(in: geometry.size, trailingWidth: FrameworkBuildScreenLayout.formattingButtonSize + 8)
+                            : fullBar
                     RecipeFormattingBar(formatter: formatter, columns: bar.columns)
                         .frame(width: layout.width, height: layout.height, alignment: .topLeading)
                         .offset(x: bar.x, y: layout.height + bar.y)
@@ -168,6 +191,16 @@ struct StackedPaperPreview: View {
         }
     }
 
+    private func formattingBar(in size: CGSize, trailingWidth: CGFloat) -> (x: CGFloat, y: CGFloat, columns: Int) {
+        FrameworkBuildScreenLayout.formattingBar(
+            previewSize: size,
+            depth: max(orderedSheets.count - 1, 0),
+            hasActions: showsActions,
+            leadingClearance: formattingBarLeadingClearance,
+            trailingWidth: trailingWidth
+        )
+    }
+
     private func scene(isActive: Bool) -> RecipeSceneMode {
         guard Self.drawsScenes, showsRecipeAnimations else { return .off }
         return isActive && isStreamingRecipe ? .hidden : .settled
@@ -176,8 +209,21 @@ struct StackedPaperPreview: View {
     @ViewBuilder
     private func paperView(for sheet: PaperSheet, isActive: Bool) -> some View {
         Group {
-            if isActive, let promptError {
-                FramedPromptErrorPage(error: promptError)
+            if isActive, let importFailure {
+                FramedPromptErrorPage(
+                    title: importFailure.title,
+                    message: importFailure.error.localizedDescription,
+                    onDismiss: onDismissImportFailure
+                )
+            } else if isActive, let promptError {
+                FramedPromptErrorPage(title: promptError.title, message: promptError.localizedDescription)
+            } else if isActive, let importedFile, sheet.markdown?.isEmpty != false {
+                OriginalPage(file: importedFile)
+                    .opacity(0.45)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .clipped()
+                    .accessibilityHidden(true)
             } else if let markdown = sheet.markdown {
                 FramedMarkdownPreview(
                     markdown: markdown,
@@ -202,7 +248,8 @@ struct StackedPaperPreview: View {
                     consumeIntro: isActive ? onConsumeSceneIntro : nil,
                     onInspectIngredient: ingredientInspector?.inspect,
                     onInspectChip: chipInspector?.inspect,
-                    formatter: isActive ? formatter : nil
+                    formatter: isActive ? formatter : nil,
+                    onPickFramework: isActive && !isGenerating ? onPickFramework : nil
                 )
             } else if isActive, let pendingDiff, pendingDiff.hasChanges {
                 FramedMarkdownPreview(
@@ -220,7 +267,8 @@ struct StackedPaperPreview: View {
                     recipeEditUndoManager: recipeEditUndoManager,
                     recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
                     scene: scene(isActive: true),
-                    onInspectIngredient: ingredientInspector?.inspect
+                    onInspectIngredient: ingredientInspector?.inspect,
+                    onPickFramework: isGenerating ? nil : onPickFramework
                 )
             } else {
                 FramedBlankPagePreview(framework: sheet.framework)
@@ -242,6 +290,59 @@ struct StackedPaperPreview: View {
 
     private var stackAnimationKey: String {
         orderedSheets.map(\.id.uuidString).joined(separator: "-") + "-\(selectedSheetID.uuidString)-\(isGenerating)"
+    }
+}
+
+private struct RecipeTranslateButton: View {
+    let language: RecipeGenerationLanguage
+    let action: () -> Void
+
+    var body: some View {
+        let title = "Translate to \(language.promptLanguageName)"
+
+        Button(action: action) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 5) {
+                    Image(systemName: "translate")
+                    Text(title)
+                }
+                .fixedSize()
+                Image(systemName: "translate")
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Color.appSecondaryText)
+            .padding(.horizontal, 8)
+            .frame(height: 28)
+        }
+        .buttonStyle(GhostButtonStyle())
+        .help(title)
+        .accessibilityLabel(title)
+    }
+}
+
+private struct RecipeOriginalButton: View {
+    static let fullWidth: CGFloat = 112
+
+    let isShowing: Bool
+    let isCompact: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let title = isShowing ? "Hide original" : "Show original"
+        let size = FrameworkBuildScreenLayout.formattingButtonSize
+
+        Button(action: action) {
+            HStack(spacing: 5) {
+                SolarIcon("solar-document-text", size: 13)
+                if !isCompact { Text(title) }
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(isShowing ? Color.primary : Color.appSecondaryText)
+            .frame(width: isCompact ? size : Self.fullWidth, height: size)
+        }
+        .buttonStyle(GhostButtonStyle(isActive: isShowing, activeTint: .primary))
+        .help(title)
+        .accessibilityLabel(title)
     }
 }
 

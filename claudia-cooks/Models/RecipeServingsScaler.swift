@@ -412,7 +412,7 @@ enum RecipeServingsScaler {
         "bag", "block", "bottle", "box", "can", "carton", "container", "jar", "pack", "package", "packet", "tin", "tub"
     ]
     private static let portions: Set<String> = [
-        "ball", "bulb", "bunch", "clove", "cube", "dash", "drop", "ear", "fillet", "handful", "head", "knob", "leaf", "loaf",
+        "ball", "bulb", "bunch", "clove", "cube", "dash", "drop", "ear", "fillet", "floret", "handful", "head", "knob", "leaf", "loaf",
         "piece", "pinch", "rib", "scoop", "sheet", "slice", "sprig", "stalk", "stick", "strip", "wedge"
     ]
     private static let countedFoods: Set<String> = [
