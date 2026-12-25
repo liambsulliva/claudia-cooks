@@ -13,7 +13,7 @@ nonisolated enum TurboFieldfareError: Error {
 
 nonisolated enum TurboFieldfareModelStore {
     static let modelIdentifier = "turbofieldfare/gemma-4-26b-a4b-it"
-    static let serverModelID = "gemma-4-26b-a4b-it"
+    static let serverModelID = ProcessInfo.processInfo.environment["MODEL_ID"] ?? "gemma-4-26b-a4b-it"
     static let isHardwareSupported = true
     static let recommendedMaxContext = 8192
     static func isInstalled() -> Bool { true }
@@ -226,6 +226,34 @@ func sampleFixtures() async throws {
     }
 }
 
+// MARK: - Recipes from another model
+
+struct TimedRecipe: Codable {
+    var name: String
+    var isAccepted: Bool
+    var run: Run?
+    var reply: String
+    var recipe: String?
+}
+
+func timeRecipes(label: String) async throws {
+    let file = root.appendingPathComponent("build/recipes-\(label).json")
+    var timed: [TimedRecipe] = []
+    for prompt in prompts.recipes {
+        stopIfMemoryIsShort()
+        prefer(prompt, units: prompt.units)
+        Exchange.last = nil
+        if ProcessInfo.processInfo.environment["SAVED"] == "1" { Exchange.savedReply = saved(prompt.name) }
+        let recipe = try? await TurboFieldfareBackend().generateRecipe(framework: prompt.framework, selections: prompt.selections, onPartialResponse: nil)
+        timed.append(TimedRecipe(
+            name: prompt.name, isAccepted: recipe != nil, run: Exchange.last?.run, reply: Exchange.savedReply ?? Exchange.last?.text ?? "",
+            recipe: recipe.map(RecipeLineFormatParser.formatRecipe)
+        ))
+        try encoder.encode(timed).write(to: file)
+        print("\(prompt.name): \(recipe == nil ? "REFUSED" : "accepted"), \(Exchange.last?.run.completionTokens ?? 0) tokens, \(Exchange.last?.run.seconds ?? 0) s")
+    }
+}
+
 // MARK: - Timed edits
 
 struct EditSet: Decodable {
@@ -297,6 +325,8 @@ func replayEdits(label: String) throws {
 
 if mode == "replay" {
     try replayEdits(label: CommandLine.arguments[3])
+} else if mode == "recipes" {
+    try await timeRecipes(label: CommandLine.arguments[3])
 } else if mode == "edits" {
     try await timeEdits(label: CommandLine.arguments[3], bases: Array(CommandLine.arguments.dropFirst(4)))
 } else {
