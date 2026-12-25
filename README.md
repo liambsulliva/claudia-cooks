@@ -25,6 +25,7 @@ The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into ma
 - **Servings and units.** The servings picker at the paper's top left rescales the recipe, and the toggle at the top right switches it between metric and US units.
 - **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its estimated calories, protein, carbs and fat per serving. The numbers update when you accept an AI edit to the ingredients or servings, unless you typed them yourself.
 - **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper. When a change adds or drops an ingredient the picker lists, your picked ingredients change with it, and rejecting the change puts them back. Bold, italic and struck-through text stays on the lines the change leaves alone.
+- **MyFitnessPal.** The MyFitnessPal icon under the sidebar turns the recipe's ingredients into weights and plain food names for its recipe importer, such as "454 g chicken breast, raw". You check the list, and Claudia Cooks copies it and opens your MyFitnessPal recipes in the browser, ready to paste. The app signs in to nothing and uploads nothing, so only what you paste leaves the Mac.
 
 ## Importing recipes
 
@@ -54,11 +55,11 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your fir
 - **Swift packages:** `TurboFieldfareKit` (in `Packages/`), `MLXLLM` and `MLXLMCommon` (via `mlx-swift-lm`), `HuggingFace` (via `swift-huggingface`) for custom model downloads, and `Tokenizers` (via `swift-transformers`)
 - **Ingredient icons:** from [Game Icons](https://game-icons.net) by Lorc, Delapouite, Sbed, Caro Asercion, Rihlsul, Skoll, SeregaCthtuf and other contributors, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), resized to a 24 point canvas in `Assets.xcassets/FoodIcons`
 - **Interface icons:** the Bold style of [Solar](https://github.com/480-Design/Solar-Icon-Set) by 480 Design, with the Outline magnifying glass, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `Assets.xcassets/SolarIcons`
+- **MyFitnessPal icon:** a trademark of MyFitnessPal, Inc., which isn't affiliated with this app, in `Assets.xcassets/BrandIcons`
 - **Ingredient facts:** nutrition and cup weights from [USDA FoodData Central](https://fdc.nal.usda.gov/) SR Legacy and Foundation Foods, and refrigerated storage times from [USDA FoodKeeper](https://catalog.data.gov/dataset/fsis-foodkeeper-data), bundled offline in `claudia-cooks/Resources/IngredientFacts.json` and `FoodNutrition.json`
 
 ## Roadmap
 
-- **MyFitnessPal and Cronometer, in 1.1.0.** Send a recipe and its nutrition to either food diary.
 - **Qwen3.6-35B-A3B through TurboFieldfare.** Port Alibaba's 35B mixture-of-experts model (about 3B parameters active per token) to TurboFieldfare's SSD expert streaming, so a second built-in model runs on an 8 GB Mac. The port needs Metal kernels for the Qwen attention, router and expert layers, a `.gturbo` repack of the weights, and the Qwen tokenizer and chat template. A built-in model has to match Gemma 4 26B's recipe quality on that 8 GB Mac.
 
 ## Installing

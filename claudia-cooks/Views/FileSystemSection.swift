@@ -43,6 +43,8 @@ struct FileSystemSection: View {
     let onDeleteRecipes: ([SavedRecipe]) -> Void
     let onAddMore: () -> Void
     let onOpenModelSetup: () -> Void
+    //* nil while the open recipe can't be sent
+    var onSendToMyFitnessPal: (() -> Void)? = nil
     var allowsKeyboardNavigation = true
     //* true while ⌘⌫ rejects the changes in review on the open recipe
     var reservesCommandDelete = false
@@ -489,6 +491,17 @@ struct FileSystemSection: View {
                 action: onOpenModelSetup
             )
 
+            SidebarIconButton(
+                iconName: "brand-myfitnesspal",
+                iconSize: 20,
+                iconTint: .primary,
+                helpText: "Send to MyFitnessPal",
+                accessibilityLabel: "Send to MyFitnessPal",
+                action: { onSendToMyFitnessPal?() }
+            )
+            .disabled(onSendToMyFitnessPal == nil)
+            .opacity(onSendToMyFitnessPal == nil ? 0.35 : 1)
+
             DonationButton()
 
             Spacer(minLength: 0)
@@ -862,6 +875,7 @@ private struct SidebarRecipeDropDelegate: DropDelegate {
 
 struct SidebarIconButton: View {
     let iconName: String
+    var iconSize: CGFloat = 17
     var iconTint: Color = .appSecondaryText
     var isActive: Bool = false
     var activeTint: Color = .accentColor
@@ -873,7 +887,7 @@ struct SidebarIconButton: View {
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .topTrailing) {
-                SolarIcon(iconName, size: 17)
+                SolarIcon(iconName, size: iconSize)
                     .foregroundStyle(iconTint)
                     .frame(width: 28, height: 28)
 
