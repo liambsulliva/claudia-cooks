@@ -93,6 +93,7 @@ struct FramedMarkdownPreview: View {
     var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
     var onInspectChip: ((InspectedChip) -> Void)? = nil
     var formatter: RecipeTextFormatter? = nil
+    var onPickFramework: ((RecipeFramework) -> Void)? = nil
 
     var body: some View {
         MarkdownRecipePreview(
@@ -111,7 +112,8 @@ struct FramedMarkdownPreview: View {
             consumeIntro: consumeIntro,
             onInspectIngredient: onInspectIngredient,
             onInspectChip: onInspectChip,
-            formatter: formatter
+            formatter: formatter,
+            onPickFramework: onPickFramework
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
@@ -142,6 +144,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
     var onInspectChip: ((InspectedChip) -> Void)? = nil
     var formatter: RecipeTextFormatter? = nil
+    var onPickFramework: ((RecipeFramework) -> Void)? = nil
 
     //* the chip a click on the paper names, in the language of the page it sits on
     static func inspectedChip(_ payload: [String: String], markdown: String) -> InspectedChip? {
@@ -171,6 +174,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         context.coordinator.webView = webView
         context.coordinator.onInspectChip = onInspectChip
         context.coordinator.formatter = formatter
+        context.coordinator.onPickFramework = onPickFramework
         formatter?.attach(to: webView)
         load(into: webView, coordinator: context.coordinator)
         return webView
@@ -183,6 +187,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         context.coordinator.onInspectIngredient = onInspectIngredient
         context.coordinator.onInspectChip = onInspectChip
         context.coordinator.formatter = formatter
+        context.coordinator.onPickFramework = onPickFramework
         formatter?.attach(to: webView)
         webView.recipeEditUndoManager = recipeEditUndoManager
 
@@ -350,6 +355,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         var onDenyPendingChange: ((UUID) -> Void)?
         var onInspectIngredient: ((String, IngredientCategory?) -> Void)?
         var onInspectChip: ((InspectedChip) -> Void)?
+        var onPickFramework: ((RecipeFramework) -> Void)?
 
         init(
             onMarkdownChange: ((String) -> Void)?,
@@ -419,6 +425,10 @@ struct MarkdownRecipePreview: NSViewRepresentable {
                 guard let payload = message.body as? [String: String],
                       let name = payload["name"], !name.isEmpty else { return }
                 onInspectIngredient?(name, payload["category"].flatMap(IngredientCategory.init(rawValue:)))
+            case "pickFramework":
+                if let point = message.body as? [String: Double] {
+                    showFrameworkMenu(at: NSPoint(x: point["x"] ?? 0, y: point["y"] ?? 0))
+                }
             case "formatState":
                 formatter?.receive(message.body, from: webView)
             case "markdownChange":
@@ -448,6 +458,25 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             default:
                 return
             }
+        }
+
+        private func showFrameworkMenu(at point: NSPoint) {
+            guard onPickFramework != nil, let webView else { return }
+            let menu = NSMenu()
+            for framework in RecipeFramework.allCases {
+                let item = NSMenuItem(title: framework.title, action: #selector(pickFramework), keyEquivalent: "")
+                item.target = self
+                item.representedObject = framework.rawValue
+                item.image = NSImage(systemSymbolName: framework.icon, accessibilityDescription: nil)
+                item.state = framework == lastFramework ? .on : .off
+                menu.addItem(item)
+            }
+            menu.popUp(positioning: nil, at: point, in: webView)
+        }
+
+        @objc private func pickFramework(_ item: NSMenuItem) {
+            guard let framework = (item.representedObject as? String).flatMap(RecipeFramework.init(rawValue:)) else { return }
+            onPickFramework?(framework)
         }
 
         private func messageBodyString(from body: Any) -> String? {
@@ -544,6 +573,7 @@ final class RecipePreviewWebView: WKWebView {
         configuration.userContentController.add(messageHandler, name: "inspectIngredient")
         configuration.userContentController.add(messageHandler, name: "inspectChip")
         configuration.userContentController.addScriptMessageHandler(chipDetector, contentWorld: .page, name: "detectChips")
+        configuration.userContentController.add(messageHandler, name: "pickFramework")
         configuration.userContentController.add(messageHandler, name: "formatState")
         configuration.userContentController.add(messageHandler, name: "markdownChange")
         configuration.userContentController.add(messageHandler, name: "scrollChange")
@@ -560,6 +590,12 @@ final class RecipePreviewWebView: WKWebView {
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    //* a dropped file is imported by the window, and never pasted into the page
+    override func registerForDraggedTypes(_ newTypes: [NSPasteboard.PasteboardType]) {
+        let files: Set<String> = ["public.file-url", "NSFilenamesPboardType", "NSFilesPromisePboardType"]
+        super.registerForDraggedTypes(newTypes.filter { !files.contains($0.rawValue) })
+    }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 

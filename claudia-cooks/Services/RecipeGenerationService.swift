@@ -60,7 +60,7 @@ final class ModelTurnQueue {
 }
 
 @MainActor
-final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredientPrewarmProviding {
+final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredientPrewarmProviding, RecipeTextProviding {
     private let mlx = MLXClient()
     private let turbo = TurboFieldfareBackend.shared
 
@@ -198,6 +198,34 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
                     editPrompt: editPrompt,
                     onPartialPatch: onPartialPatch
                 )
+            }
+        } catch let error as MLXClientError {
+            throw RecipeGenerationError.mlx(error)
+        } catch let error as TurboFieldfareError {
+            throw RecipeGenerationError.turboFieldfare(error)
+        }
+    }
+
+    //* every model gets the context the built-in one has on this Mac
+    var contextLength: Int { TurboFieldfareModelStore.recommendedMaxContext }
+
+    func writeText(
+        _ request: IdleModelRequest,
+        onStart: () -> Void,
+        onPartialText: @escaping @Sendable (String) -> Void
+    ) async throws -> String {
+        IngredientContextStore.shared.userWorkDidBegin()
+        defer { IngredientContextStore.shared.userWorkDidEnd() }
+
+        do {
+            return try await ModelTurnQueue.shared.run {
+                try await requireModel()
+                onStart()
+                await InferenceActivityTracker.shared.begin()
+                defer {
+                    Task { await InferenceActivityTracker.shared.end() }
+                }
+                return try await activeBackend.writeIdleText(request, onPartialText: onPartialText)
             }
         } catch let error as MLXClientError {
             throw RecipeGenerationError.mlx(error)

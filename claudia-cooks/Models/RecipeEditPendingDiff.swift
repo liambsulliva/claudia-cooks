@@ -13,8 +13,8 @@ struct RecipeEditPendingChange: Identifiable, Equatable, Sendable {
 }
 
 //* tracks every line against the last accepted recipe, so a later edit to a changed line stays one change
-struct RecipeEditPendingDiff: Equatable, Sendable {
-    struct Line: Identifiable, Equatable, Sendable {
+struct RecipeEditPendingDiff: Codable, Hashable, Sendable {
+    struct Line: Identifiable, Codable, Hashable, Sendable {
         var id = UUID()
         var base: String?
         var proposed: String?
@@ -28,7 +28,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         }
     }
 
-    struct Text: Identifiable, Equatable, Sendable {
+    struct Text: Identifiable, Codable, Hashable, Sendable {
         var id = UUID()
         var base: String
         var proposed: String
@@ -38,7 +38,7 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
         }
     }
 
-    struct Macros: Identifiable, Equatable, Sendable {
+    struct Macros: Identifiable, Codable, Hashable, Sendable {
         var id = UUID()
         var base: RecipeMacros?
         var proposed: RecipeMacros?
@@ -213,6 +213,11 @@ struct RecipeEditPendingDiff: Equatable, Sendable {
             || Self.resolve(changeID, in: &steps, accepting: accepting)
             || Self.resolve(changeID, in: &tips, accepting: accepting)
             || Self.resolve(changeID, in: &extras, accepting: accepting)
+    }
+
+    //* accepts every change but the ones that were waiting before
+    mutating func acceptAll(except waiting: Set<UUID>) {
+        for change in changes where !waiting.contains(change.id) { accept(change.id) }
     }
 
     mutating func updateAcceptedNutrition(_ updated: RecipeMacros) {

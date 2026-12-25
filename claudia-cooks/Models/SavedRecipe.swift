@@ -16,6 +16,13 @@ struct SavedRecipe: Identifiable, Codable, Hashable {
     var selections: StoredRecipeSelections = StoredRecipeSelections()
     var ingredientEntries: [GeneratedIngredient] = []
     var original: RecipeOriginal?
+    //* the files an imported recipe came from
+    var source: RecipeSource?
+    //* changes from an import that nobody has accepted or rejected yet
+    var review: RecipeEditPendingDiff?
+
+    //* true from the drop until the model has read the file
+    var isImporting: Bool { source?.isRead == false }
 
     func withNewID() -> SavedRecipe {
         SavedRecipe(

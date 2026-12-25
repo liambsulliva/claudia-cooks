@@ -19,6 +19,11 @@ final class RecipeSessionController {
     @ObservationIgnored private let generationService: RecipeGenerationService
     //* recipes another app changed while a prompt was running on them
     @ObservationIgnored private var deferredExternalEditIDs: Set<UUID> = []
+    @ObservationIgnored private let fileReader: (any RecipeFileReading)?
+    //* what a stopped or failed import goes back to, where nil is the blank page it took over
+    @ObservationIgnored private var importReturns: [UUID: UUID?] = [:]
+    @ObservationIgnored private var importTask: Task<Void, Never>?
+    private(set) var importFailures: [RecipeImportFailure] = []
 
     init(
         recipeID: UUID,
@@ -26,6 +31,7 @@ final class RecipeSessionController {
         libraryStore: RecipeLibraryStore,
         generationService: RecipeGenerationService? = nil,
         mlxSetup: MLXSetupViewModel? = nil,
+        fileReader: (any RecipeFileReading)? = nil,
         ensureBlank: Bool = true
     ) {
         let service = generationService ?? RecipeGenerationService()
@@ -47,13 +53,17 @@ final class RecipeSessionController {
         activeRecipeID = recipeID
         activeBuilder = builder
         builders = ensureBlank ? [recipeID: builder] : [:]
+        self.fileReader = fileReader
+        watchImport(in: builder, for: recipeID)
+        resumeImports()
     }
 
     //* opens the most recent recipe, or starts empty on the starter screen without creating a blank file
     convenience init(
         libraryStore: RecipeLibraryStore,
         generationService: RecipeGenerationService? = nil,
-        mlxSetup: MLXSetupViewModel? = nil
+        mlxSetup: MLXSetupViewModel? = nil,
+        fileReader: (any RecipeFileReading)? = nil
     ) {
         if let mostRecent = libraryStore.recipes.first {
             self.init(
@@ -62,6 +72,7 @@ final class RecipeSessionController {
                 libraryStore: libraryStore,
                 generationService: generationService,
                 mlxSetup: mlxSetup,
+                fileReader: fileReader,
                 ensureBlank: true
             )
         } else {
@@ -71,6 +82,7 @@ final class RecipeSessionController {
                 libraryStore: libraryStore,
                 generationService: generationService,
                 mlxSetup: mlxSetup,
+                fileReader: fileReader,
                 ensureBlank: false
             )
         }
@@ -79,6 +91,11 @@ final class RecipeSessionController {
     //* every recipe with a generation or an edit prompt running or waiting for its turn
     var generatingRecipeIDs: Set<UUID> {
         Set(builders.filter { $0.value.isGenerating }.keys)
+    }
+
+    //* imports in line behind another recipe, or behind a model that isn't downloaded
+    var waitingRecipeIDs: Set<UUID> {
+        Set(builders.filter { $0.value.recipeImport?.isWaiting == true }.keys)
     }
 
     //* one count over all builders, so switching recipes doesn't look like an undo
@@ -149,13 +166,15 @@ final class RecipeSessionController {
     }
 
     private func makeBuilder(for recipeID: UUID, framework: RecipeFramework) -> RecipeBuilderViewModel {
-        Self.makeBuilder(
+        let builder = Self.makeBuilder(
             for: recipeID,
             framework: framework,
             libraryStore: libraryStore,
             generationService: generationService,
             mlxSetup: mlxSetup
         )
+        watchImport(in: builder, for: recipeID)
+        return builder
     }
 
     private static func makeBuilder(
@@ -177,6 +196,11 @@ final class RecipeSessionController {
         if let saved, let markdown = libraryStore.recipeMarkdown(for: saved) {
             builder.updateRecipeMarkdown(markdown, preservedIngredientEntries: saved.ingredientEntries)
             builder.restoreOriginal(saved.original)
+            if let review = saved.review {
+                builder.restoreImportReview(review)
+                // a file changed outside the app no longer matches its suggestions
+                if builder.pendingRecipeEdit == nil { libraryStore.updateReview(nil, for: recipeID) }
+            }
         }
 
         // each builder saves to its own recipe, whichever one is open when its work finishes
@@ -188,6 +212,9 @@ final class RecipeSessionController {
         }
         builder.onRecipeTextRestored = { markdown in
             libraryStore.scheduleMarkdownSave(markdown, for: recipeID, ingredientEntries: nil)
+        }
+        builder.onImportReviewChanged = { review in
+            libraryStore.updateReview(review, for: recipeID)
         }
         builder.onRecipeGenerated = { [weak builder] recipe, markdown in
             guard let builder else {
@@ -204,6 +231,171 @@ final class RecipeSessionController {
             )
         }
         return builder
+    }
+
+    // MARK: - Importing
+
+    var canImport: Bool { fileReader != nil }
+
+    //* makes a recipe of each file, opens the first and leaves the recipe that was open as it is
+    func importFiles(_ droppedFiles: [URL]) {
+        guard canImport else { return }
+        // a drag gives photos in any order, and their names keep the order they were taken in
+        let files = droppedFiles.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        importFailures = []
+        var pages: [(id: UUID, kind: RecipeSourceKind)] = []
+        let opened = files.compactMap(importOwnRecipe)
+        // each new row goes on top, so the last file goes first
+        for file in files.reversed() where !isOwnRecipe(file) {
+            guard let kind = RecipeSourceKind(fileExtension: file.pathExtension) else { continue }
+            let isFirst = file == files.first { !isOwnRecipe($0) && RecipeSourceKind(fileExtension: $0.pathExtension) != nil }
+            let blankID = isFirst ? untouchedPageID : nil
+            let recipeID = blankID ?? UUID()
+            guard libraryStore.addImport(of: [file], kind: kind, for: recipeID, framework: activeBuilder.framework) else { continue }
+            importReturns[recipeID] = .some(blankID == nil ? activeRecipeID : nil)
+            pages.insert((recipeID, kind), at: 0)
+        }
+        for page in pages { holdImport(page.id) }
+        if let first = pages.first?.id ?? opened.first { open(first) }
+
+        start(pages)
+    }
+
+    private func start(_ pages: [(id: UUID, kind: RecipeSourceKind)]) {
+        let photos = pages.filter { $0.kind == .photo }.map(\.id)
+        for page in pages where page.kind != .photo || photos.count == 1 { runImport(page.id) }
+        if photos.count > 1 { runPhotoImports(photos) }
+    }
+
+    //* the open page, when nothing has been typed, picked or generated on it
+    private var untouchedPageID: UUID? {
+        guard let recipe = libraryStore.recipe(for: activeRecipeID), isBlankSheet(recipe), recipe.title == RecipeLibraryStore.blankPageTitle,
+              !activeBuilder.isBusy, !activeBuilder.selections.hasGenerationInput, activeBuilder.promptDraft.isEmpty else {
+            return nil
+        }
+        return recipe.id
+    }
+
+    private func isOwnRecipe(_ file: URL) -> Bool { ownRecipe(in: file) != nil }
+
+    private func ownRecipe(in file: URL) -> (recipe: SavedRecipe, body: String)? {
+        guard RecipeSourceKind(fileExtension: file.pathExtension) == .markdown else { return nil }
+        let isScoped = file.startAccessingSecurityScopedResource()
+        defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        let (metadata, body) = RecipeMarkdownFrontmatter.split(text)
+        guard let recipe = metadata?.savedRecipe(fileName: ""), !recipe.isBlank else { return nil }
+        return (recipe, RecipeMarkdownFrontmatter.renderableBody(body))
+    }
+
+    //* a file this app saved goes in as it is, without the model
+    private func importOwnRecipe(_ file: URL) -> UUID? {
+        guard let (recipe, body) = ownRecipe(in: file) else { return nil }
+        let recipeID = UUID()
+        libraryStore.upsert(
+            sessionID: recipeID,
+            title: recipe.title,
+            framework: recipe.framework,
+            recipeMarkdown: body,
+            selections: RecipeSelections(stored: recipe.selections),
+            ingredientEntries: recipe.ingredientEntries,
+            original: recipe.original
+        )
+        return libraryStore.recipe(for: recipeID)?.id
+    }
+
+    private func holdImport(_ recipeID: UUID) {
+        guard let recipe = libraryStore.recipe(for: recipeID), let source = recipe.source else { return }
+        let builder = builders[recipeID] ?? makeBuilder(for: recipeID, framework: recipe.framework)
+        builders[recipeID] = builder
+        if recipeID != activeRecipeID { builder.didClose() }
+        let preview = libraryStore.originals(of: recipe).first
+        builder.holdImport(RecipeImportProgress(
+            fileName: preview?.lastPathComponent ?? source.files.first.map { ($0 as NSString).lastPathComponent } ?? recipe.title,
+            preview: preview
+        ))
+    }
+
+    private func runImport(_ recipeID: UUID, text: RecipeImportText? = nil) {
+        guard let fileReader, let recipe = libraryStore.recipe(for: recipeID) else { return }
+        let files = libraryStore.originals(of: recipe)
+        builders[recipeID]?.runImport {
+            if let text { return text }
+            guard !files.isEmpty else { throw RecipeImportError.unreadable }
+            return try await fileReader.text(of: files)
+        }
+    }
+
+    //* reads the text of every photo first, since one with no title of its own is the next page of the one before
+    private func runPhotoImports(_ recipeIDs: [UUID]) {
+        guard let fileReader else { return }
+        importTask = Task { [weak self, previous = importTask] in
+            await previous?.value
+            var texts: [RecipeImportText] = []
+            for recipeID in recipeIDs {
+                let files = self?.libraryStore.recipe(for: recipeID).map { self?.libraryStore.originals(of: $0) ?? [] } ?? []
+                texts.append((try? await fileReader.text(of: files)) ?? RecipeImportText(lines: [], isScanned: true))
+            }
+            guard let self else { return }
+            for group in RecipePhotoPages.groups(texts) {
+                // a page that was stopped or deleted meanwhile stays gone
+                let pages = group.filter { self.libraryStore.recipe(for: recipeIDs[$0])?.isImporting == true }
+                guard let lead = pages.first else { continue }
+                let first = recipeIDs[lead]
+                var text = texts[lead]
+                for page in pages.dropFirst() {
+                    let wasOpen = activeRecipeID == recipeIDs[page]
+                    libraryStore.joinImport(recipeIDs[page], to: first)
+                    if wasOpen { open(first) }
+                    drop([recipeIDs[page]])
+                    text = text + texts[page]
+                }
+                runImport(first, text: text)
+            }
+        }
+    }
+
+    //* picks up the files that were still waiting when the app quit
+    private func resumeImports() {
+        guard fileReader != nil else { return }
+        let pages = libraryStore.recipes.filter { $0.isImporting && $0.isBlank }
+        for recipe in pages {
+            importReturns[recipe.id] = .some(libraryStore.recipes.first { !$0.isImporting }?.id)
+            holdImport(recipe.id)
+        }
+        start(pages.compactMap { recipe in recipe.source.map { (recipe.id, $0.kind) } })
+    }
+
+    private func watchImport(in builder: RecipeBuilderViewModel, for recipeID: UUID) {
+        builder.onImportFailed = { [weak self, weak builder] error in
+            guard let self else { return }
+            if let error, let recipe = libraryStore.recipe(for: recipeID) {
+                let name = libraryStore.originals(of: recipe).first?.lastPathComponent ?? recipe.title
+                importFailures.append(RecipeImportFailure(fileName: name, error: error))
+            }
+            leaveImport(recipeID, builder: builder)
+        }
+    }
+
+    //* takes back the page of an import that came to nothing, and opens the recipe from before it
+    private func leaveImport(_ recipeID: UUID, builder: RecipeBuilderViewModel?) {
+        let previous = importReturns.removeValue(forKey: recipeID) ?? nil
+        guard let recipe = libraryStore.recipe(for: recipeID) else { return }
+        guard let previous else {
+            libraryStore.resetImport(recipeID)
+            return
+        }
+        if activeRecipeID == recipeID, previous != recipeID { open(previous) }
+        delete(recipe)
+    }
+
+    func dismissImportFailure() {
+        if !importFailures.isEmpty { importFailures.removeFirst() }
+    }
+
+    func changeFramework(to framework: RecipeFramework) {
+        libraryStore.flushPendingMarkdownSave()
+        activeBuilder.changeFramework(to: framework)
     }
 
     private static func isGenerated(_ recipe: SavedRecipe) -> Bool {
@@ -249,6 +441,7 @@ final class RecipeSessionController {
     private func drop(_ recipeIDs: Set<UUID>) {
         deferredExternalEditIDs.subtract(recipeIDs)
         for recipeID in recipeIDs {
+            importReturns.removeValue(forKey: recipeID)
             builders.removeValue(forKey: recipeID)?.discard()
         }
 
@@ -272,7 +465,7 @@ final class RecipeSessionController {
                 id: recipe.id,
                 markdown: markdown(for: recipe),
                 isBlank: isBlankSheet(recipe),
-                framework: recipe.framework
+                framework: recipe.id == activeRecipeID ? activeBuilder.framework : recipe.framework
             )
         }
     }

@@ -26,6 +26,16 @@ The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into ma
 - **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its estimated calories, protein, carbs and fat per serving. The numbers update when you accept an AI edit to the ingredients or servings, unless you typed them yourself.
 - **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper. When a change adds or drops an ingredient the picker lists, your picked ingredients change with it, and rejecting the change puts them back. Bold, italic and struck-through text stays on the lines the change leaves alone.
 
+## Importing recipes
+
+Drop a PDF, a Markdown file or a photo on the window, or use File > Import (⇧⌘I). Each file becomes one recipe, and several photos dropped together join up when one is a further page of the photo before it.
+
+- **Reading.** `RecipeFileReader` takes the text out of the file, with Apple's Vision for photos and scanned pages. The active model copies that text into a recipe through `RecipeImporter`, and every model gets the same prompt. A Markdown file this app saved goes in without the model.
+- **Checking.** `RecipeImportCheck` compares each line with the words in the file. A fix the file backs up goes in, and anything else waits on the paper as a change to accept or reject, including ingredients and steps the file leaves out. The sidebar shows how many are left, and the saved recipe leaves them out until you accept them.
+- **The original.** The library keeps a copy of the file until you delete the recipe, and Show original opens it beside the recipe.
+- **Framework.** The model picks one, and a click on its name at the top of the paper changes it.
+- **Language.** An import keeps the file's language, and a button above the paper translates a recipe into the language chosen in Settings.
+
 ## UI architecture (high level)
 
 | Layer | Role |

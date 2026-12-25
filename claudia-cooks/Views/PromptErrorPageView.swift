@@ -6,10 +6,12 @@
 import SwiftUI
 
 struct FramedPromptErrorPage: View {
-    let error: RecipePromptError
+    let title: String
+    let message: String
+    var onDismiss: (() -> Void)?
 
     var body: some View {
-        PromptErrorPageView(error: error)
+        PromptErrorPageView(title: title, message: message, onDismiss: onDismiss)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -22,7 +24,9 @@ struct FramedPromptErrorPage: View {
 }
 
 struct PromptErrorPageView: View {
-    let error: RecipePromptError
+    let title: String
+    let message: String
+    var onDismiss: (() -> Void)?
 
     static let red = Color(red: 0.824, green: 0.29, blue: 0.294)
     private static let deepRed = Color(red: 0.6, green: 0.13, blue: 0.14)
@@ -37,24 +41,33 @@ struct PromptErrorPageView: View {
                     .foregroundStyle(Self.red)
 
                 VStack(spacing: 6) {
-                    Text(error.title)
+                    Text(title)
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(Self.deepRed)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .truncationMode(.middle)
 
-                    Text(error.localizedDescription)
+                    Text(message)
                         .font(.subheadline)
                         .foregroundStyle(Self.deepRed.opacity(0.8))
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 220)
                 }
+                .accessibilityElement(children: .combine)
+
+                if let onDismiss {
+                    Button("Dismiss", action: onDismiss)
+                        .clickablePointer()
+                        .environment(\.colorScheme, .light)
+                }
             }
             .padding(32)
-            .accessibilityElement(children: .combine)
         }
     }
 }
 
 #Preview {
-    FramedPromptErrorPage(error: .unreadable)
+    FramedPromptErrorPage(title: "Couldn't read that prompt", message: "Try a dish, an ingredient or a change to the recipe.")
         .frame(width: 420, height: 520)
 }

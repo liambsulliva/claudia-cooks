@@ -5,7 +5,7 @@
 
 import Foundation
 
-struct GeneratedRecipe: Codable, Equatable, Sendable {
+struct GeneratedRecipe: Codable, Hashable, Sendable {
     var title: String
     var summary: String
     var macros: RecipeMacros?

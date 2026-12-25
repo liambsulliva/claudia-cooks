@@ -7,6 +7,9 @@ import SwiftUI
 
 struct RecipeFrameworksSection: View {
     var onClose: (() -> Void)?
+    var onChooseFile: (() -> Void)?
+    //* why the last file didn't import, in place of the hint
+    var importFailure: String?
     let onSelect: (RecipeFramework) -> Void
 
     var body: some View {
@@ -21,6 +24,18 @@ struct RecipeFrameworksSection: View {
                     cards(compact: true)
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+            }
+
+            if let onChooseFile {
+                HStack(spacing: 12) {
+                    Text(importFailure ?? "Or drop in a recipe as a PDF, Markdown file or photo.")
+                        .font(.callout)
+                        .foregroundStyle(importFailure == nil ? Color.appSecondaryText : Color.red)
+
+                    Button("Choose File…", action: onChooseFile)
+                        .clickablePointer()
+                }
+                .frame(maxWidth: .infinity)
             }
         }
     }

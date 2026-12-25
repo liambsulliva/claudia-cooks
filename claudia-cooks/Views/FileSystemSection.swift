@@ -26,6 +26,7 @@ struct FileSystemSection: View {
     let recipes: [SavedRecipe]
     let selectedRecipeID: UUID?
     let generatingRecipeIDs: Set<UUID>
+    var waitingRecipeIDs: Set<UUID> = []
     let accentColor: Color
     let activeModelDisplayName: String
     let isModelReady: Bool
@@ -312,12 +313,18 @@ struct FileSystemSection: View {
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Image(systemName: recipe.framework.icon)
-                        .font(.system(size: 10, weight: .semibold))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.primary, Color.appSecondaryText)
+                    // the model picks the framework, so a file that is still being read has none
+                    let kind = recipe.isImporting ? recipe.source?.kind : nil
+                    if kind != nil {
+                        SolarIcon("solar-document-text", size: 11)
+                    } else {
+                        Image(systemName: recipe.framework.icon)
+                            .font(.system(size: 10, weight: .semibold))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.primary, Color.appSecondaryText)
+                    }
 
-                    Text(recipe.framework.title)
+                    Text(kind?.title ?? recipe.framework.title)
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(Color.appSecondaryText)
                         .lineLimit(1)
@@ -327,7 +334,9 @@ struct FileSystemSection: View {
                     RecipeRowCorner(
                         shortcutNumber: shortcutNumber,
                         commandKeyHold: commandKeyHold,
-                        isGenerating: generatingRecipeIDs.contains(recipe.id),
+                        isGenerating: generatingRecipeIDs.contains(recipe.id) && !waitingRecipeIDs.contains(recipe.id),
+                        isWaiting: waitingRecipeIDs.contains(recipe.id),
+                        reviewCount: recipe.review?.changes.count ?? 0,
                         date: relativeDate(for: recipe.createdAt)
                     )
                 }
@@ -714,6 +723,8 @@ private struct RecipeRowCorner: View {
     let shortcutNumber: Int?
     let commandKeyHold: CommandKeyHold
     let isGenerating: Bool
+    let isWaiting: Bool
+    let reviewCount: Int
     let date: String
 
     var body: some View {
@@ -725,6 +736,14 @@ private struct RecipeRowCorner: View {
             Text("Working...")
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.blue)
+        } else if isWaiting {
+            Text("Waiting")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(Color.appSecondaryText)
+        } else if reviewCount > 0 {
+            Text("\(reviewCount) to review")
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(.orange)
         } else {
             Text(date)
                 .font(.caption2.monospacedDigit())

@@ -239,7 +239,9 @@ final class RecipeLibraryStore {
     func ensureBlankSession(
         sessionID: UUID,
         framework: RecipeFramework,
-        selections: RecipeSelections = RecipeSelections()
+        selections: RecipeSelections = RecipeSelections(),
+        title: String = RecipeLibraryStore.blankPageTitle,
+        source: RecipeSource? = nil
     ) {
         guard !recipes.contains(where: { $0.id == sessionID }) else {
             return
@@ -248,13 +250,14 @@ final class RecipeLibraryStore {
         let now = Date()
         let recipe = SavedRecipe(
             id: sessionID,
-            title: Self.blankPageTitle,
+            title: title,
             framework: framework,
             createdAt: now,
             updatedAt: now,
             fileName: "",
             isBlank: true,
-            selections: selections.stored
+            selections: selections.stored,
+            source: source
         )
 
         do {
@@ -403,6 +406,7 @@ final class RecipeLibraryStore {
             recipes[index].isBlank = true
             recipes[index].updatedAt = Date()
             recipes[index].original = nil
+            recipes[index].review = nil
 
             let fileName = try writeRecipeDocument(recipes[index], body: "")
             recipes[index].fileName = fileName
@@ -505,6 +509,7 @@ final class RecipeLibraryStore {
                 recipes[existingIndex].isBlank = false
                 recipes[existingIndex].selections = selections.stored
                 recipes[existingIndex].original = original
+                recipes[existingIndex].source?.isRead = true
                 if !ingredientEntries.isEmpty {
                     recipes[existingIndex].ingredientEntries = ingredientEntries
                 }
@@ -539,6 +544,106 @@ final class RecipeLibraryStore {
         }
     }
 
+    // MARK: - Imports
+
+    private static let originalsFolder = "Originals"
+
+    private func originalsURL(for recipeID: UUID) -> URL {
+        libraryURL.appendingPathComponent(Self.originalsFolder, isDirectory: true).appendingPathComponent(recipeID.uuidString, isDirectory: true)
+    }
+
+    //* copies the files into the library and puts a page for them in the sidebar, or takes over an untouched blank page
+    func addImport(of files: [URL], kind: RecipeSourceKind, for recipeID: UUID, framework: RecipeFramework) -> Bool {
+        do {
+            let paths = try files.map { try keepOriginal($0, for: recipeID) }
+            let source = RecipeSource(kind: kind, files: paths)
+            let title = files[0].deletingPathExtension().lastPathComponent
+            guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
+                ensureBlankSession(sessionID: recipeID, framework: framework, title: title, source: source)
+                return recipe(for: recipeID) != nil
+            }
+            recipes[index].title = title
+            recipes[index].source = source
+            recipes[index].fileName = try writeRecipeDocument(recipes[index], body: "")
+            errorMessage = nil
+            return true
+        } catch {
+            removeOriginals(of: recipeID)
+            errorMessage = "Recipe library could not save this file."
+            return false
+        }
+    }
+
+    private func keepOriginal(_ file: URL, for recipeID: UUID) throws -> String {
+        let folder = originalsURL(for: recipeID)
+        try fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        let isScoped = file.startAccessingSecurityScopedResource()
+        defer { if isScoped { file.stopAccessingSecurityScopedResource() } }
+        let stem = file.deletingPathExtension().lastPathComponent
+        var name = file.lastPathComponent
+        var count = 2
+        while fileManager.fileExists(atPath: folder.appendingPathComponent(name).path) {
+            name = "\(stem) \(count).\(file.pathExtension)"
+            count += 1
+        }
+        try fileManager.copyItem(at: file, to: folder.appendingPathComponent(name))
+        return [Self.originalsFolder, recipeID.uuidString, name].joined(separator: "/")
+    }
+
+    //* moves the photo of a further page to the recipe it belongs to
+    func joinImport(_ pageID: UUID, to recipeID: UUID) {
+        guard let page = recipe(for: pageID), let index = recipes.firstIndex(where: { $0.id == recipeID }), let source = page.source else {
+            return
+        }
+        let moved = source.files.compactMap { try? keepOriginal(libraryURL.appendingPathComponent($0), for: recipeID) }
+        recipes[index].source?.files += moved
+        delete(recipe: page)
+        saveDetails(at: position(of: recipeID))
+    }
+
+    //* turns an import that was stopped back into the blank page it took over
+    func resetImport(_ recipeID: UUID) {
+        removeOriginals(of: recipeID)
+        if let index = position(of: recipeID) { recipes[index].source = nil }
+        clearRecipeDocument(for: recipeID)
+    }
+
+    func updateReview(_ review: RecipeEditPendingDiff?, for recipeID: UUID) {
+        guard let index = position(of: recipeID), recipes[index].review != review else {
+            return
+        }
+        flushPendingMarkdownSave()
+        recipes[index].review = review
+        saveDetails(at: index)
+    }
+
+    //* the copies of the files a recipe came from that are still in the library
+    func originals(of recipe: SavedRecipe) -> [URL] {
+        (recipe.source?.files ?? [])
+            .map { libraryURL.appendingPathComponent($0, isDirectory: false) }
+            .filter { fileManager.fileExists(atPath: $0.path) }
+    }
+
+    private func position(of recipeID: UUID) -> Int? {
+        recipes.firstIndex { $0.id == recipeID }
+    }
+
+    private func saveDetails(at index: Int?) {
+        guard let index else { return }
+        do {
+            recipes[index].fileName = try writeRecipeDocument(recipes[index], body: recipeBody(for: recipes[index]))
+            errorMessage = nil
+        } catch {
+            errorMessage = "Recipe library could not save this recipe."
+        }
+    }
+
+    private func removeOriginals(of recipeID: UUID) {
+        try? fileManager.removeItem(at: originalsURL(for: recipeID))
+    }
+
+    // MARK: - Files
+
     func fileURL(for recipe: SavedRecipe) -> URL? {
         guard !recipe.fileName.isEmpty else {
             return nil
@@ -554,6 +659,7 @@ final class RecipeLibraryStore {
             if let fileURL = fileURL(for: recipe), fileManager.fileExists(atPath: fileURL.path) {
                 try fileManager.removeItem(at: fileURL)
             }
+            if recipe.source != nil { removeOriginals(of: recipe.id) }
 
             markdownCache.removeValue(forKey: recipe.id)
             knownDocuments.removeValue(forKey: recipe.fileName)
@@ -902,6 +1008,7 @@ final class RecipeLibraryStore {
         updated.isBlank = body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         //! the text as written no longer scales to this body, so going back to it would undo the change made in the other app
         updated.original = nil
+        updated.review = nil
         guard let parsedRecipe = RecipeMarkdownRecipeParser.parse(body, framework: recipe.framework) else {
             return updated
         }
