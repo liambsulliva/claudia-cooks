@@ -65,6 +65,7 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your fir
 
 - **Your own API key for Claude, GPT or Gemini.** Add a key in Settings to write recipes with a cloud model instead of the one on your Mac. It's optional, and the built-in model stays the default.
 - **An iOS app.** Build and edit recipes on an iPhone, with smaller models that fit in its memory and still run on the device.
+- **Micronutrients in the nutrition info.** Show vitamins and minerals per serving, such as iron, calcium and vitamin C, next to the calories, protein, carbs and fat.
 
 ## Installing
 
