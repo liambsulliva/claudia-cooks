@@ -7,7 +7,7 @@ trap 'rm -rf "$out"' EXIT
 # the icons only load from a compiled catalog, so build one inside a small app
 app=$out/Test.app/Contents
 mkdir -p "$app/MacOS" "$app/Resources" "$out/Icons.xcassets"
-cp -R Assets.xcassets/SolarIcons Assets.xcassets/Contents.json "$out/Icons.xcassets"
+cp -R Assets.xcassets/SolarIcons Assets.xcassets/BrandIcons Assets.xcassets/Contents.json "$out/Icons.xcassets"
 xcrun actool "$out/Icons.xcassets" --compile "$app/Resources" --platform macosx --minimum-deployment-target 26.0 >/dev/null
 plutil -create xml1 "$app/Info.plist"
 plutil -insert CFBundleIdentifier -string claudia-cooks.donation-test "$app/Info.plist"

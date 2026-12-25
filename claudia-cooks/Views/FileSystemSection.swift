@@ -491,6 +491,8 @@ struct FileSystemSection: View {
                 action: onOpenModelSetup
             )
 
+            DonationButton()
+
             SidebarIconButton(
                 iconName: "brand-myfitnesspal",
                 iconSize: 20,
@@ -501,8 +503,6 @@ struct FileSystemSection: View {
             )
             .disabled(onSendToMyFitnessPal == nil)
             .opacity(onSendToMyFitnessPal == nil ? 0.35 : 1)
-
-            DonationButton()
 
             Spacer(minLength: 0)
         }
