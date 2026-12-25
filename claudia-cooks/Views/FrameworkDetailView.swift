@@ -18,6 +18,7 @@ struct FrameworkDetailView: View {
     @State private var dockWidth: CGFloat = IngredientTagRows.baseWidth + 20
     @State private var editorSize = CGSize.zero
     @State private var showFrameworkPicker = false
+    @State private var diaryExport = DiaryExport()
     //* the sidebar's recipes in the order it shows them, nil until the sidebar first reports
     @State private var visibleRecipeIDs: [UUID]?
     @State private var recipeHover = RecipeHover()
@@ -95,6 +96,7 @@ struct FrameworkDetailView: View {
         )
         .chipModalHost(timerClearHeight: timerClearHeight)
         .environment(\.ingredientContextRecipeID, editingRecipeID)
+        .diaryExportHost(diaryExport, tint: activeFramework.accentColor)
         .overlay {
             if showFrameworkPicker {
                 FrameworkPickerOverlay(
@@ -344,7 +346,11 @@ struct FrameworkDetailView: View {
             onOpenModelSetup: {
                 mlxSetup.presentModelSetup()
             },
-            allowsKeyboardNavigation: !showFrameworkPicker && !mlxSetup.showModelSetupSheet,
+            onSendToMyFitnessPal: isLibraryEmpty || !viewModel.canSendToDiary ? nil : {
+                libraryStore.flushPendingMarkdownSave()
+                if let recipe = viewModel.currentRecipe { diaryExport.open(recipe) }
+            },
+            allowsKeyboardNavigation: !showFrameworkPicker && !mlxSetup.showModelSetupSheet && !diaryExport.isOpen,
             reservesCommandDelete: viewModel.hasPendingRecipeEdit,
             recipeHover: recipeHover,
             onVisibleRecipesChange: { visibleRecipeIDs = $0 }
@@ -359,7 +365,7 @@ struct FrameworkDetailView: View {
             }
             .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
         }
-        .disabled(showFrameworkPicker || mlxSetup.showModelSetupSheet)
+        .disabled(showFrameworkPicker || mlxSetup.showModelSetupSheet || diaryExport.isOpen)
         .hidden()
     }
 
