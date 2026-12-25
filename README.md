@@ -61,6 +61,11 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your fir
 - **MyFitnessPal and Cronometer, in 1.1.0.** Send a recipe and its nutrition to either food diary.
 - **Qwen3.6-35B-A3B through TurboFieldfare.** Port Alibaba's 35B mixture-of-experts model (about 3B parameters active per token) to TurboFieldfare's SSD expert streaming, so a second built-in model runs on an 8 GB Mac. The port needs Metal kernels for the Qwen attention, router and expert layers, a `.gturbo` repack of the weights, and the Qwen tokenizer and chat template. A built-in model has to match Gemma 4 26B's recipe quality on that 8 GB Mac.
 
+### Stretch goals
+
+- **Your own API key for Claude, GPT or Gemini.** Add a key in Settings to write recipes with a cloud model instead of the one on your Mac. It's optional, and the built-in model stays the default.
+- **An iOS app.** Build and edit recipes on an iPhone, with smaller models that fit in its memory and still run on the device.
+
 ## Installing
 
 Download the zip from the [latest release](https://github.com/liambsulliva/claudia-cooks/releases/latest), unzip it and move Claudia Cooks to Applications. Apple hasn't notarized the app, so macOS won't open it the first time. Open it once, then go to System Settings › Privacy & Security and click Open Anyway. You need an Apple Silicon Mac with macOS 26.4 or later.
