@@ -480,6 +480,8 @@ struct FileSystemSection: View {
                 action: onOpenModelSetup
             )
 
+            DonationButton()
+
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
