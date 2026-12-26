@@ -468,6 +468,12 @@ func sidebar() async {
         return lines.count == 1 && abs(lines[0] - y) <= 2
     }
 
+    // the list ends above the footer, so no row scrolls under its buttons
+    func scrollViews(in view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews) }
+    let list = scrollViews(in: stage.hosting).first!
+    let listBottom = list.convert(list.bounds, to: nil).minY
+    precondition(listBottom >= 44, "the list ends \(listBottom) points above the window edge, under the footer")
+
     // every part of a saved row and of a blank page drags, and the line shows the gap the drop fills
     for (row, grip, target, half, expected) in [
         (1, title, 3, CGFloat(45), "_CBDA"), (3, title, 1, 8, "_DCBA"),

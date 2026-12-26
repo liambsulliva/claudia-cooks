@@ -130,6 +130,8 @@ struct FileSystemSection: View {
                     }
                 }
             }
+
+            sidebarFooter
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .scrollContentBackground(.hidden)
@@ -149,9 +151,6 @@ struct FileSystemSection: View {
                 dropPlacement = nil
                 draggedRecipeID = nil
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            sidebarFooter
         }
         .background {
             HorizontalArrowKeyMonitor(
