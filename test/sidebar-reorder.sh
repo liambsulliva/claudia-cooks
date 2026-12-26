@@ -351,7 +351,7 @@ final class Stage {
         let image = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds)!
         hosting.cacheDisplay(in: hosting.bounds, to: image)
         let scale = CGFloat(image.pixelsHigh) / 420
-        let rows = (Int(84 * scale)..<image.pixelsHigh).filter { y in
+        let rows = (Int(77 * scale)..<image.pixelsHigh).filter { y in
             guard let color = image.colorAt(x: Int(130 * scale), y: y)?.usingColorSpace(.sRGB) else { return false }
             return color.redComponent > 0.8 && color.blueComponent > 0.8 && color.greenComponent < 0.4
         }
@@ -459,14 +459,20 @@ func sidebar() async {
     defer { stage.close() }
     await settle(400)
 
-    // rows are 53 points tall and start 86.5 points down, with the title in the lower half
-    func top(_ row: Int) -> CGFloat { 86.5 + CGFloat(row) * 53 }
+    // rows are 53 points tall and start 79.5 points down, with the title in the lower half
+    func top(_ row: Int) -> CGFloat { 79.5 + CGFloat(row) * 53 }
     let title = (x: CGFloat(72), y: CGFloat(36)), picture = (x: CGFloat(30), y: CGFloat(26)), side = (x: CGFloat(200), y: CGFloat(36))
     func pull(_ row: Int, _ grip: (x: CGFloat, y: CGFloat)) async -> NSPasteboardItem? { await stage.pull(grip.x, top(row) + grip.y) }
     func isLine(_ y: CGFloat) -> Bool {
         let lines = stage.lines()
         return lines.count == 1 && abs(lines[0] - y) <= 2
     }
+
+    // the list ends above the footer, so no row scrolls under its buttons
+    func scrollViews(in view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews) }
+    let list = scrollViews(in: stage.hosting).first!
+    let listBottom = list.convert(list.bounds, to: nil).minY
+    precondition(listBottom >= 44, "the list ends \(listBottom) points above the window edge, under the footer")
 
     // every part of a saved row and of a blank page drags, and the line shows the gap the drop fills
     for (row, grip, target, half, expected) in [
