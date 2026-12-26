@@ -288,18 +288,21 @@ final class RecipeSessionController {
         return (recipe, RecipeMarkdownFrontmatter.renderableBody(body))
     }
 
-    //* a file this app saved goes in as it is, without the model
+    //* a file this app saved goes in without the model, and only its title line can change
     private func importOwnRecipe(_ file: URL) -> UUID? {
         guard let (recipe, body) = ownRecipe(in: file) else { return nil }
+        let language = RecipeMarkdownRecipeParser.parse(body, framework: recipe.framework)?.writtenLanguage()
+        let title = RecipeTitleCase.title(recipe.title, in: language)
         let recipeID = UUID()
         libraryStore.upsert(
             sessionID: recipeID,
-            title: recipe.title,
+            title: title,
             framework: recipe.framework,
-            recipeMarkdown: body,
+            recipeMarkdown: RecipeMarkdownRenderer.retitled(body, title: title, framework: recipe.framework)
+                ?? SidebarRecipeRename.markdown(body, titled: title, framework: recipe.framework),
             selections: RecipeSelections(stored: recipe.selections),
             ingredientEntries: recipe.ingredientEntries,
-            original: recipe.original
+            original: title == recipe.title ? recipe.original : nil
         )
         return libraryStore.recipe(for: recipeID)?.id
     }

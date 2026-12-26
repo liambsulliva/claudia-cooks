@@ -50,7 +50,9 @@ struct RecipeImporter {
             }
         }
 
-        recipe.language = recipe.writtenLanguage() ?? .english
+        let language = recipe.writtenLanguage()
+        recipe.language = language ?? .english
+        recipe.title = RecipeTitleCase.title(recipe.title, in: language)
         let servings = recipe.servingCount
         if recipe.macros?.hasNutrition == true {
             recipe.macros?.servings = servings

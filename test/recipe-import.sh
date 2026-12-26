@@ -349,7 +349,39 @@ func readsServings() {
     }
 }
 
+func titlesMatch() async {
+    let titles = [
+        ("chicken With shallots", "Chicken with Shallots"), ("LEMON CHICKEN STEW", "Lemon Chicken Stew"), ("one-pot mac & cheese", "One-Pot Mac & Cheese"),
+        ("Pasta al limone", "Pasta al Limone"), ("BBQ ribs: the best", "BBQ Ribs: The Best"), ("Melt-in-your-mouth beef", "Melt-in-Your-Mouth Beef")
+    ]
+    for (typed, title) in titles {
+        let cased = RecipeTitleCase.title(typed, in: .english)
+        precondition(cased == title, cased)
+        precondition(RecipeTitleCase.title(title, in: .english) == title, title)
+    }
+    precondition(RecipeTitleCase.title("Wrapuri cu fondue", in: .romanian) == "Wrapuri cu fondue" && RecipeTitleCase.title("Pui cu orez", in: nil) == "Pui cu orez")
+
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    let steps = "\n\nBy Sam.\n\n## Ingredients\n\n- 1 cup rice\n\n## Steps\n\n1. Rinse the rice with the water until clear.\n2. Boil the rice until soft."
+    let head = "<p class=\"framework-label\">BOWLS</p>\n\n<h1 class=\"recipe-title\" style=\"color: \(RecipeFramework.bowls.htmlAccentHex)\">Rice with Peas</h1>"
+    for old in ["# Rice With peas", "<p class=\"framework-label\">BOWLS</p>\n\n<h1 class=\"recipe-title\" style=\"color: #123456\">Rice With peas</h1>"] {
+        let id = UUID()
+        kitchen.store.upsert(sessionID: id, title: "Rice With peas", framework: .bowls, recipeMarkdown: old + steps, selections: RecipeSelections())
+        let copy = kitchen.desk.appendingPathComponent("Rice.md")
+        try? FileManager.default.removeItem(at: copy)
+        try! FileManager.default.copyItem(at: kitchen.store.fileURL(for: kitchen.store.recipe(for: id)!)!, to: copy)
+        kitchen.session.importFiles([copy])
+        await settle()
+        precondition(kitchen.session.activeRecipeID != id && kitchen.open.title == "Rice with Peas")
+        let body = kitchen.body(kitchen.open).trimmingCharacters(in: .whitespacesAndNewlines)
+        precondition(body == head + steps, body)
+    }
+    precondition(kitchen.service.writings.isEmpty)
+}
+
 readsServings()
+await titlesMatch()
 await importsBesideAnOpenRecipe()
 await stopsAndFails()
 await keepsItsReview()
@@ -357,7 +389,7 @@ await joinsPhotoPages()
 await takesItsOwnFiles()
 await waitsForAModel()
 await translates()
-print("Imports, stops, failures, reviews, photo pages, own files, waiting and translation pass")
+print("Imports, stops, failures, reviews, photo pages, own files, titles, waiting and translation pass")
 SWIFT
 sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/")
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
