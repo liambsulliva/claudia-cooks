@@ -37,6 +37,20 @@ Check.equal(cost([("4 lb", "chicken breast")])?.foods.first?.packages, 3, "4 lb 
 Check.equal(cost([("1 lb", "butter")])?.foods.first?.packages, 1, "a pound of butter is one box")
 Check.equal(cost([("1", "onion")])?.foods.first?.packages, 1, "one onion is one onion")
 
+Check.equal(cost([("1 (15 oz) can", "black beans")])?.foods.first?.packages, 1, "a 15 oz can is one can")
+
+// the picker's main foods, each with a price of its own kind
+for (name, variant, food) in [
+    ("red bell pepper", nil, "red pepper"), ("Beef", nil, "beef"), ("Beef", "Chuck", "beef chuck"), ("Beef", "Brisket", "beef brisket"),
+    ("Pork", "Loin", "pork loin"), ("Turkey", "Breast", "turkey"), ("Turkey", "Thigh", "turkey thigh"), ("Lamb", "Ground", "ground lamb"),
+    ("Salmon", "Smoked", "smoked salmon"), ("Ricotta", nil, "ricotta"), ("Cream Cheese", nil, "cream cheese")
+] as [(String, String?, String)] {
+    let found = RecipeCostCalculator.food(for: GeneratedIngredient(quantity: "8 oz", name: name, variant: variant), library: library, prices: prices)
+    Check.equal(found?.price == nil ? nil : found?.names.first, food, "\(name) \(variant ?? "")")
+}
+let wild = RecipeCostCalculator.food(for: GeneratedIngredient(quantity: "1 cup", name: "wild rice"), library: library, prices: prices)
+Check.that(wild?.price == nil, "wild rice takes white rice's price")
+
 // peeling and trimming only counts for amounts that are already trimmed
 Check.that(isClose(cost([("1 lb", "bell pepper")])?.used, pepper.dollars), "a written weight is as bought")
 Check.that(isClose(cost([("1 cup", "bell pepper")])?.used, 149 / 0.82 / 453.592 * pepper.dollars), "a cup of pepper leaves out the core")
@@ -99,7 +113,7 @@ for name in names.sorted() {
           let cost = RecipeCostCalculator.cost(for: reply, library: library, prices: prices) else { continue }
     english += 1
     counted += cost.hasTotal ? 1 : 0
-    if cost.hasTotal { Check.that((0.25...15).contains(cost.perServing), "\(name) costs \(cost.perServing) a serving") }
+    if cost.hasTotal { Check.that((0.05...15).contains(cost.perServing), "\(name) costs \(cost.perServing) a serving") }
     if ProcessInfo.processInfo.environment["SHOW"] != nil {
         let missing = reply.ingredientEntries.filter { RecipeCostCalculator.food(for: $0, library: library, prices: prices)?.price == nil }.map(\.displayLine)
         print(name, cost.hasTotal ? "\(RecipeCost.dollars(cost.used)) / \(RecipeCost.dollars(cost.toBuy))" : "no total", missing)

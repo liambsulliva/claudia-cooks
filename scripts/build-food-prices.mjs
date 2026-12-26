@@ -31,6 +31,8 @@ const PRICES = [
   ["deli turkey", "ptp:25230780", "9 oz pack", oz(9)],
   ["ground beef", "bls:703112", "1 lb pack", lb(1)],
   ["lean ground beef", "bls:703113", "1 lb pack", lb(1)],
+  ["short rib", "bls:FC4101", "3 lb pack", lb(3)], // all beef but ground, roasts and steaks
+  ["ground chicken", "ptp:24207000", "1 lb pack", lb(1), { times: MEAT_YIELD }], // ground turkey is the nearest
   ["flank steak", "bls:FC3101", "1 lb steak", lb(1)],
   ["steak", "bls:703613", "8 oz steak", oz(8)],
   ["ground pork", "ptp:22002000", "1 lb pack", lb(1), { times: MEAT_YIELD }],
@@ -253,10 +255,42 @@ const PRICES = [
   ["honey", "ptp:91302010", "12 oz bottle", oz(12), { names: "honey" }],
 ];
 
+//* foods FoodNutrition.json leaves to the ingredient picker's own facts, by all their names, where cup and pieces are grams
+//* one with no source is there so it never takes the price of a plainer food
+const MORE_PRICES = [
+  ["beef|beef stew meat|stew beef|stewing beef|stew meat", "bls:703432", "1 lb pack", lb(1)],
+  ["beef chuck|chuck|chuck roast|beef chuck roast|beef roast|pot roast", "bls:703213", "2 lb roast", lb(2)],
+  ["beef brisket|brisket", "bls:FC2101", "3 lb roast", lb(3)], // all beef roasts
+  ["pork", "bls:FD4101", "1 lb pack", lb(1)],
+  ["pork loin|pork loin roast|pork roast", "ptp:22401010", "2 lb roast", lb(2), { times: MEAT_YIELD }],
+  ["turkey|turkey breast", "ptp:24201120", "2 lb pack", lb(2), { times: MEAT_YIELD }],
+  ["turkey thigh|turkey leg|turkey drumstick|dark meat turkey", "ptp:24201220", "2 lb pack", lb(2), { times: MEAT_YIELD }],
+  ["whole turkey"],
+  ["lamb|lamb chop|stewing lamb", "ptp:23000100", "1 lb pack", lb(1), { times: MEAT_YIELD }],
+  ["ground lamb|minced lamb|lamb mince", "ptp:23132000", "1 lb pack", lb(1), { times: MEAT_YIELD }],
+  ["duck|duck leg", "ptp:24300110", "1 lb pack", lb(1), { times: MEAT_YIELD }],
+  ["whole duck"],
+  ["smoked salmon|lox", "ptp:26137190", "4 oz pack", oz(4), { pieces: { slice: 20 } }],
+  ["canned salmon", "ptp:26137180", "14.75 oz can", oz(14.75), { pieces: { can: 418, tin: 418, each: 418 } }],
+  ["cream cheese", "ptp:14301010", "8 oz block", oz(8), { cup: 232, pieces: { package: 227, block: 227 } }],
+  ["ricotta|ricotta cheese", "ptp:14201500", "15 oz tub", oz(15), { cup: 246 }],
+  ["swiss|swiss cheese|emmental|emmental cheese", "ptp:14109010", "8 oz pack", oz(8), { cup: 108, pieces: { each: 28, slice: 28 } }],
+  ["blue cheese|gorgonzola|roquefort|stilton", "ptp:14101010", "5 oz tub", oz(5), { cup: 135 }],
+  ["ghee", "ptp:81204000", "9 oz jar", oz(9), { cup: 205 }],
+  ["apple cider vinegar|cider vinegar", "ptp:64401000", "16 fl oz bottle", "2 cups", { cup: 239 }],
+  ["grapefruit", "ptp:61101010", "1 grapefruit", 128, { cup: 230, pieces: { each: 128 } }],
+  ["tomato juice", "ptp:74301100", "46 fl oz bottle", "5.75 cups", { cup: 243 }],
+  ["almond milk", "ptp:11350020", "64 fl oz carton", "8 cups", { cup: 240 }],
+  ["wild rice"],
+];
+
+//* names the matcher needs whole, since "bell" and "red" alone each tell a pepper from the spice
+const ALSO = { "red pepper": ["red bell pepper", "yellow bell pepper", "orange bell pepper"], "bell pepper": ["green bell pepper"] };
+
 //* what one unit of a BLS series weighs, where a volume depends on the food's cup
 const BLS_UNITS = { 708111: DOZEN_EGGS, 709112: "16 cups", FJ1101: "16 cups", FJ4101: oz(8), 711415: oz(12), 720311: "4.227 cups", 720111: "2 cups" };
 const POURED = new Set([
-  "milk", "low fat milk", "heavy cream", "half and half", "orange juice", "oil", "olive oil", "sesame oil", "vinegar", "soy sauce",
+  "milk", "low fat milk", "almond milk", "apple cider vinegar", "tomato juice", "heavy cream", "half and half", "orange juice", "oil", "olive oil", "sesame oil", "vinegar", "soy sauce",
   "teriyaki sauce", "hot sauce", "fish sauce", "worcestershire", "wine", "red wine", "beer", "broth", "mayonnaise",
 ]);
 const COUNTED = { egg: ["dozen", DOZEN_EGGS], "egg white": ["dozen", DOZEN_EGGS], "egg yolk": ["dozen", DOZEN_EGGS] };
@@ -289,7 +323,7 @@ const loadSeries = async (ids, startyear, endyear) => {
 };
 
 const thisYear = new Date().getFullYear();
-const averagePrices = [...new Set(PRICES.map(([, source]) => source).filter((source) => source.startsWith("bls:")).map((source) => source.slice(4)))];
+const averagePrices = [...new Set([...PRICES, ...MORE_PRICES].map(([, source]) => source).filter((source) => source?.startsWith("bls:")).map((source) => source.slice(4)))];
 const batches = averagePrices.reduce((all, id, index) => {
   if (index % 25 === 0) all.push([]);
   all.at(-1).push(`APU0000${id}`);
@@ -344,47 +378,63 @@ const foods = JSON.parse(fs.readFileSync(FOODS_PATH, "utf8")).foods;
 const byName = new Map(foods.map((food) => [food.names[0], food]));
 const claimed = new Set();
 
+const entryFor = (food, source, label, size, options) => {
+  const found = pricePerGram(source, food);
+  const perGram = found.price * (options.times ?? 1);
+  const [unit, unitGrams] = COUNTED[food.names[0]] ?? (POURED.has(food.names[0]) ? ["fl oz", grams("0.125 cups", food)] : ["lb", POUND]);
+  return { perGram, unit, unitGrams, label, size: grams(size, food), options, source: found.source };
+};
+
 const priced = PRICES.map(([name, source, label, size, options = {}]) => {
   const food = byName.get(name);
   if (!food) throw new Error(`"${name}" isn't the first name of a food`);
-  const found = pricePerGram(source, food);
-  const perGram = found.price * (options.times ?? 1);
-  const [unit, unitGrams] = COUNTED[name] ?? (POURED.has(name) ? ["fl oz", grams("0.125 cups", food)] : ["lb", POUND]);
   const names = options.names?.split("|") ?? null;
   names?.forEach((kind) => {
     if (!food.names.includes(kind)) throw new Error(`"${kind}" isn't listed under ${name}`);
     claimed.add(kind);
   });
-  return { food, names, entry: { perGram, unit, unitGrams, label, size: grams(size, food), options, source: found.source } };
+  return { food, names, entry: entryFor(food, source, label, size, options) };
 });
 
 const output = [];
+const known = new Set();
+const addTo = (food) => (names, entry) => {
+  if (!names.length) return;
+  const all = [...names, ...(ALSO[names[0]] ?? [])];
+  all.forEach((name) => {
+    if (known.has(name)) throw new Error(`"${name}" is listed twice`);
+    known.add(name);
+  });
+  output.push({
+    names: all,
+    gramsPerCup: food.gramsPerCup,
+    gramsPerPiece: food.gramsPerPiece,
+    ...(entry && {
+      price: {
+        dollars: round(entry.perGram * entry.unitGrams, 4),
+        unit: entry.unit,
+        gramsPerUnit: round(entry.unitGrams, 3),
+        package: entry.label,
+        gramsPerPackage: round(entry.size, 1),
+        ...(entry.options.buys && { gramsBoughtPerGram: round(entry.options.buys, 4) }),
+        ...(entry.options.edible && { edibleShare: entry.options.edible }),
+        source: entry.source,
+      },
+    }),
+  });
+};
+
 foods.forEach((food) => {
   const own = priced.filter((item) => item.food === food);
-  const add = (names, entry) => {
-    if (!names.length) return;
-    output.push({
-      names,
-      gramsPerCup: food.gramsPerCup,
-      gramsPerPiece: food.gramsPerPiece,
-      ...(entry && {
-        price: {
-          dollars: round(entry.perGram * entry.unitGrams, 4),
-          unit: entry.unit,
-          gramsPerUnit: round(entry.unitGrams, 3),
-          package: entry.label,
-          gramsPerPackage: round(entry.size, 1),
-          ...(entry.options.buys && { gramsBoughtPerGram: round(entry.options.buys, 4) }),
-          ...(entry.options.edible && { edibleShare: entry.options.edible }),
-          source: entry.source,
-        },
-      }),
-    });
-  };
+  const add = addTo(food);
   own.filter(({ names }) => names).forEach(({ names, entry }) => add(names, entry));
   const rest = own.find(({ names }) => !names);
   // the kinds without a price stay listed, so avocado oil never reads as plain oil
   add(food.names.filter((name) => !claimed.has(name)), rest?.entry);
+});
+MORE_PRICES.forEach(([names, source, label, size, options = {}]) => {
+  const food = { names: names.split("|"), gramsPerCup: options.cup ?? null, gramsPerPiece: options.pieces ?? {} };
+  addTo(food)(food.names, source && entryFor(food, source, label, size, options));
 });
 
 const lines = output.map((food) => `    ${JSON.stringify(food)}`).join(",\n");

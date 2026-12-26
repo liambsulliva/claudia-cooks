@@ -13,8 +13,8 @@ struct FoodCost: Equatable {
     var grams: Double
 
     var used: Double { price.dollars * grams / price.gramsPerUnit }
-    //! the small margin keeps a rounding error from adding a package
-    var packages: Int { max(1, Int((grams / price.gramsPerPackage - 0.000001).rounded(.up))) }
+    //! the 1% margin keeps a rounded weight, such as 425 g for a 15 oz can, from adding a package
+    var packages: Int { max(1, Int((grams / price.gramsPerPackage * 0.99).rounded(.up))) }
     var toBuy: Double { Double(packages) * price.packageDollars }
 }
 
