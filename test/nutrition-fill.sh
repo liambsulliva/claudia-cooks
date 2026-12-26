@@ -41,7 +41,8 @@ final class RecipeGenerationService {
     static func summarizePreferenceCache(_ text: String) async throws -> String { "" }
 }
 
-let foods = FoodNutritionTable(url: URL(fileURLWithPath: "Resources/FoodNutrition.json"))
+let foods = FoodNutritionTable(url: URL(fileURLWithPath: "../food-data/FoodNutrition.json"))
+FoodTables.nutrition = foods
 let library = IngredientFactsLibrary(sources: [IngredientFactsFile(url: URL(fileURLWithPath: "Resources/IngredientFacts.json"))])
 var failures = 0
 func check(_ isTrue: Bool, _ what: String) {
@@ -300,5 +301,5 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Services/IngredientContextArchive.swift Services/IngredientContextStore.swift Services/RecipeNutritionFiller.swift \
     Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift ViewModels/RecipeSessionController.swift \
     "$out/extracted.swift" "$out/main.swift" -o "$out/test"
-cp Resources/FoodNutrition.json Resources/IngredientFacts.json "$out/"
+cp Resources/IngredientFacts.json "$out/"
 "$out/test"

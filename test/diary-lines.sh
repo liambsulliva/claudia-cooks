@@ -7,7 +7,7 @@ cat > "$out/main.swift" <<'SWIFT'
 import Foundation
 @testable import ClaudiaCore
 
-let foods = FoodNutritionTable(url: URL(fileURLWithPath: "Resources/FoodNutrition.json"))
+let foods = FoodNutritionTable(url: URL(fileURLWithPath: "../food-data/FoodNutrition.json"))
 let library = IngredientFactsLibrary(sources: [IngredientFactsFile(url: URL(fileURLWithPath: "Resources/IngredientFacts.json"))])
 
 func lines(_ ingredients: [String], servings: Int = 4) -> [DiaryLine] {

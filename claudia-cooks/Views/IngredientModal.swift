@@ -64,6 +64,7 @@ private struct IngredientModal: View {
 
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     private let typedFacts = TypedIngredientFactsStore.shared
+    @AppStorage(PriceEstimatesPreferenceStore.userDefaultsKey) private var priceEstimatesEnabled = false
     @State private var usage: IngredientLibraryUsage?
     @State private var isVariantMenuOpen = false
     @FocusState private var isFocused: Bool
@@ -174,15 +175,20 @@ private struct IngredientModal: View {
     }
 
     private func details(_ usage: IngredientLibraryUsage, accent: Color) -> some View {
-        VStack(alignment: .leading, spacing: 20) {
+        let costs = foodCosts(usage)
+        let price = showsPrices ? costs.first?.price ?? RecipeCostCalculator.food(for: inspectedEntry)?.price : nil
+
+        return VStack(alignment: .leading, spacing: 20) {
             if let facts = IngredientFactsLibrary.shared.facts(for: inspected.name) {
-                IngredientFactsBlock(facts: facts)
+                IngredientFactsBlock(facts: facts, price: price)
+            } else if let price {
+                IngredientFactsBlock(facts: nil, price: price)
             } else if typedFacts.isWriting(inspected.name) {
                 WritingMark()
                     .accessibilityLabel("Writing")
             }
 
-            inThisRecipe(usage, accent: accent)
+            inThisRecipe(usage, costs: costs, accent: accent)
 
             IngredientContextSection(identity: usage.identity)
 
@@ -247,8 +253,25 @@ private struct IngredientModal: View {
         }
     }
 
+    private var showsPrices: Bool {
+        priceEstimatesEnabled && FoodDataStore.shared.has(.prices)
+    }
+
+    private var inspectedEntry: GeneratedIngredient {
+        GeneratedIngredient(
+            name: IngredientSelectionLabel.baseOption(from: inspected.name), variant: IngredientSelectionLabel.variantLabel(from: inspected.name)
+        )
+    }
+
+    //* what the open recipe spends on the ingredient, one for each priced food its lines name
+    private func foodCosts(_ usage: IngredientLibraryUsage) -> [FoodCost] {
+        guard showsPrices, let recipe = viewModel.currentRecipe, let cost = RecipeCostCalculator.cost(for: recipe) else { return [] }
+        let foods = usage.inspection.entries(for: usage.identity, in: recipe.ingredientEntries).compactMap { RecipeCostCalculator.food(for: $0) }
+        return cost.foods.filter { foods.contains($0.food) }
+    }
+
     @ViewBuilder
-    private func inThisRecipe(_ usage: IngredientLibraryUsage, accent: Color) -> some View {
+    private func inThisRecipe(_ usage: IngredientLibraryUsage, costs: [FoodCost], accent: Color) -> some View {
         let recipe = viewModel.currentRecipe
         let lines = usage.inspection.recipeLines(for: usage.identity, in: recipe?.ingredientEntries ?? [])
         let steps = usage.inspection.steps(mentioning: usage.identity, in: recipe?.steps ?? [])
@@ -260,6 +283,10 @@ private struct IngredientModal: View {
                         (Text(line.amount.map { "\($0) " } ?? "").fontWeight(.semibold) + Text(line.name))
                             .font(.callout)
                             .foregroundStyle(.primary)
+                    }
+
+                    if !costs.isEmpty {
+                        IngredientCostPair(costs: costs)
                     }
 
                     ForEach(steps, id: \.number) { step in
@@ -524,29 +551,65 @@ private struct PartnerPill: View {
     }
 }
 
+//* what an ingredient costs in the open recipe, beside the packages to buy for it
+private struct IngredientCostPair: View {
+    let costs: [FoodCost]
+
+    var body: some View {
+        let used = costs.reduce(0) { $0 + $1.used }, toBuy = costs.reduce(0) { $0 + $1.toBuy }
+        let packages = costs.map { $0.packages > 1 ? "\($0.packages) × \($0.price.package)" : $0.price.package }
+
+        HStack(alignment: .top, spacing: 8) {
+            box(used, "Used")
+            box(toBuy, "To buy, \(packages.joined(separator: " + "))")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func box(_ dollars: Double, _ label: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(RecipeCost.dollars(dollars))
+                .font(.title3.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.primary)
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(Color.appSecondaryText)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct IngredientFactsBlock: View {
-    let facts: IngredientFacts
+    let facts: IngredientFacts?
+    let price: FoodPrice.Price?
 
     private var rows: [(label: String, text: String, source: String?)] {
         var rows: [(String, String, String?)] = [
-            ("Flavour", facts.flavour, nil),
-            ("Storage", facts.storage, nil),
-            ("Prep", facts.prep, nil),
+            ("Flavour", facts?.flavour ?? "", nil),
+            ("Storage", facts?.storage ?? "", nil),
+            ("Prep", facts?.prep ?? "", nil),
         ]
-        if let nutrition = facts.per100g {
+        if let nutrition = facts?.per100g {
             let parts = [
                 "\(Self.number(nutrition.kcal)) kcal",
                 "\(Self.number(nutrition.protein)) g protein",
                 "\(Self.number(nutrition.carbs)) g carbs",
                 "\(Self.number(nutrition.fat)) g fat",
             ]
-            rows.append(("Per 100 g", parts.joined(separator: ", "), facts.sources?.nutrition))
+            rows.append(("Per 100 g", parts.joined(separator: ", "), facts?.sources?.nutrition))
         }
-        if let grams = facts.gramsPerCup {
+        if let grams = facts?.gramsPerCup {
             rows.append(("1 cup", "\(Self.number(grams)) g", nil))
         }
-        if let days = facts.fridgeDays {
-            rows.append(("Fridge", IngredientFacts.formattedFridgeDuration(days), facts.sources?.fridgeDays))
+        if let days = facts?.fridgeDays {
+            rows.append(("Fridge", IngredientFacts.formattedFridgeDuration(days), facts?.sources?.fridgeDays))
+        }
+        if let price {
+            rows.append(("Price", "\(RecipeCost.dollars(price.dollars)) per \(price.unit), US average", price.source))
         }
         return rows.filter { !$0.1.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     }

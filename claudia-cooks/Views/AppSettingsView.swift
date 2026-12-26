@@ -35,6 +35,7 @@ private struct GeneralSettingsView: View {
     @AppStorage(RecipeGenerationLanguagePreferenceStore.userDefaultsKey)
     private var recipeLanguage = RecipeGenerationLanguagePreferenceStore.defaultChoice
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
+    @AppStorage(PriceEstimatesPreferenceStore.userDefaultsKey) private var priceEstimatesEnabled = false
     @State private var savedPreferences: [String] = RecipePreferenceCache.cachedPreferenceBullets()
     @State private var showClearPreferencesConfirm = false
     @State private var preferenceError: String?
@@ -94,6 +95,19 @@ private struct GeneralSettingsView: View {
                     .foregroundStyle(Color.appSecondaryText)
 
                 Toggle("Macro calculations", isOn: $macroCalculationsEnabled)
+
+                FoodDataRow(set: .nutrition)
+            }
+
+            Section("Prices") {
+                Text("Claudia estimates what a recipe costs from US average grocery prices.")
+                    .foregroundStyle(Color.appSecondaryText)
+
+                let hasPrices = FoodDataStore.shared.has(.prices)
+                Toggle("Price estimates", isOn: hasPrices ? $priceEstimatesEnabled : .constant(false))
+                    .disabled(!hasPrices)
+
+                FoodDataRow(set: .prices)
             }
 
             Section("Recipe Language") {
@@ -131,6 +145,7 @@ private struct GeneralSettingsView: View {
         .padding(24)
         .onAppear {
             savedPreferences = RecipePreferenceCache.cachedPreferenceBullets()
+            FoodDataStore.shared.clearResults()
         }
         .confirmationDialog(
             "Clear Saved Preferences?",

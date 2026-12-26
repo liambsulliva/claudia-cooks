@@ -51,6 +51,8 @@ struct StackedPaperPreview: View {
     var isShowingOriginal: Bool? = nil
     var onToggleOriginal: (() -> Void)? = nil
     var onPickFramework: ((RecipeFramework) -> Void)? = nil
+    //* what a sheet's recipe costs, as the page draws it, or nothing while prices are off
+    var costHTML: (PaperSheet) -> String = { _ in "" }
 
     @Environment(IngredientInspector.self) private var ingredientInspector: IngredientInspector?
     @Environment(ChipInspector.self) private var chipInspector: ChipInspector?
@@ -249,6 +251,7 @@ struct StackedPaperPreview: View {
                     onInspectIngredient: ingredientInspector?.inspect,
                     onInspectChip: chipInspector?.inspect,
                     formatter: isActive ? formatter : nil,
+                    costHTML: isActive && (isGenerating || pendingDiff != nil) ? "" : costHTML(sheet),
                     onPickFramework: isActive && !isGenerating ? onPickFramework : nil
                 )
             } else if isActive, let pendingDiff, pendingDiff.hasChanges {

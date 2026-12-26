@@ -140,8 +140,7 @@ enum RecipeMacroCalculator {
         name: String, variant: String, quantity: String, library: IngredientFactsLibrary, foods: FoodNutritionTable
     ) -> (per100g: IngredientFacts.Nutrition, grams: Double)? {
         let notes = "\(variant) \(quantity)"
-        var match = foods.match(for: name, notes: notes)
-        if !variant.isEmpty, let cut = foods.match(for: "\(name) \(variant)", notes: notes), cut.length > (match?.length ?? 0) { match = cut }
+        let match = foods.match(for: name, variant: variant, notes: notes)
 
         // a catalogue item with a longer name is the closer one, as goat cheese is to cheese
         let facts = nutritionFacts(for: name, in: library)
@@ -169,7 +168,7 @@ enum RecipeMacroCalculator {
     }
 
     //* whether a line the data can't weigh is too small to change the numbers, such as a teaspoon of sumac or parsley to serve
-    private static func isSeasoning(name: String, quantity: String, per100g: IngredientFacts.Nutrition?) -> Bool {
+    static func isSeasoning(name: String, quantity: String, per100g: IngredientFacts.Nutrition?) -> Bool {
         if let measured = RecipeAmount.measured(quantity) { return measured.value <= 15 }
         if !Set(IngredientNameKey.words("\(quantity) \(name)")).isDisjoint(with: ["sprig", "leaf", "spray"]) { return true }
         return quantity.isEmpty && per100g.map { $0.kcal < 100 } ?? false
@@ -209,7 +208,7 @@ enum RecipeMacroCalculator {
         return recipe.ingredients.map { GeneratedIngredient.fromIngredientLine($0) }
     }
 
-    private static func isNegligiblePantryItem(name: String, quantity: String) -> Bool {
+    static func isNegligiblePantryItem(name: String, quantity: String) -> Bool {
         if isNegligiblePantryName(name) {
             return true
         }

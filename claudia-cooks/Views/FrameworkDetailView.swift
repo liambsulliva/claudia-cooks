@@ -27,6 +27,7 @@ struct FrameworkDetailView: View {
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var preferredMeasurementSystem: CookingMeasurementSystem?
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
+    @AppStorage(PriceEstimatesPreferenceStore.userDefaultsKey) private var priceEstimatesEnabled = false
     @State private var nutritionFiller: RecipeNutritionFiller?
     @State private var isChoosingFiles = false
     @State private var showsOriginal = false
@@ -319,9 +320,18 @@ struct FrameworkDetailView: View {
             onToggleOriginal: {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { showsOriginal.toggle() }
             },
-            onPickFramework: session.changeFramework
+            onPickFramework: session.changeFramework,
+            costHTML: { sheet in
+                guard let markdown = sheet.markdown, let cost = recipeCost(of: sheet.id, markdown: markdown, framework: sheet.framework) else { return "" }
+                return RecipeMarkdownMacroChart.costHTML(cost, words: RecipeMarkdownMacroChart.words(of: markdown.components(separatedBy: .newlines)))
+            }
         )
         .background(Color.appBackground)
+    }
+
+    private func recipeCost(of id: UUID, markdown: String?, framework: RecipeFramework) -> RecipeCost? {
+        guard priceEstimatesEnabled, FoodDataStore.shared.has(.prices) else { return nil }
+        return RecipeCosts.shared.cost(of: id, markdown: markdown, framework: framework)
     }
 
     private var originals: [URL] {
@@ -423,7 +433,11 @@ struct FrameworkDetailView: View {
             allowsKeyboardNavigation: !showFrameworkPicker && !mlxSetup.showModelSetupSheet && !diaryExport.isOpen,
             reservesCommandDelete: viewModel.hasPendingRecipeEdit,
             recipeHover: recipeHover,
-            onVisibleRecipesChange: { visibleRecipeIDs = $0 }
+            onVisibleRecipesChange: { visibleRecipeIDs = $0 },
+            usedCost: { recipe in
+                let cost = recipeCost(of: recipe.id, markdown: session.markdown(for: recipe), framework: recipe.framework)
+                return cost?.hasTotal == true ? cost?.used : nil
+            }
         )
     }
 

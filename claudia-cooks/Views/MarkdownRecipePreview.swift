@@ -93,6 +93,7 @@ struct FramedMarkdownPreview: View {
     var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
     var onInspectChip: ((InspectedChip) -> Void)? = nil
     var formatter: RecipeTextFormatter? = nil
+    var costHTML = ""
     var onPickFramework: ((RecipeFramework) -> Void)? = nil
 
     var body: some View {
@@ -113,6 +114,7 @@ struct FramedMarkdownPreview: View {
             onInspectIngredient: onInspectIngredient,
             onInspectChip: onInspectChip,
             formatter: formatter,
+            costHTML: costHTML,
             onPickFramework: onPickFramework
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -144,6 +146,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     var onInspectIngredient: ((String, IngredientCategory?) -> Void)? = nil
     var onInspectChip: ((InspectedChip) -> Void)? = nil
     var formatter: RecipeTextFormatter? = nil
+    var costHTML = ""
     var onPickFramework: ((RecipeFramework) -> Void)? = nil
 
     //* the chip a click on the paper names, in the language of the page it sits on
@@ -176,6 +179,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         context.coordinator.formatter = formatter
         context.coordinator.onPickFramework = onPickFramework
         formatter?.attach(to: webView)
+        context.coordinator.costHTML = costHTML
         load(into: webView, coordinator: context.coordinator)
         return webView
     }
@@ -190,6 +194,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         context.coordinator.onPickFramework = onPickFramework
         formatter?.attach(to: webView)
         webView.recipeEditUndoManager = recipeEditUndoManager
+        // ahead of a new body, which puts the cost back itself
+        context.coordinator.setCost(costHTML, in: webView)
 
         let shouldReload: Bool
 
@@ -347,6 +353,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         var consumeIntro: (() -> Bool)?
         var lastIntroRevision = 0
         var lastScene: RecipeSceneMode?
+        var costHTML = ""
         weak var webView: RecipePreviewWebView?
         //* nil on every sheet but the active one
         weak var formatter: RecipeTextFormatter?
@@ -367,6 +374,14 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             self.onAcceptPendingChange = onAcceptPendingChange
             self.onDenyPendingChange = onDenyPendingChange
             self.onInspectIngredient = onInspectIngredient
+        }
+
+        func setCost(_ html: String, in webView: RecipePreviewWebView) {
+            guard html != costHTML else { return }
+            costHTML = html
+            // a page that is still loading takes it once it has loaded
+            guard isDocumentLoaded else { return }
+            webView.evaluateJavaScript(RecipeMarkdownDocument.costJavaScript(html), completionHandler: nil)
         }
 
         func applyDOMPatch(
@@ -391,6 +406,9 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             isDocumentLoaded = true
             preview.prepareInlineScrolling()
             preview.syncTypographyToViewport()
+            if !costHTML.isEmpty {
+                preview.evaluateJavaScript(RecipeMarkdownDocument.costJavaScript(costHTML), completionHandler: nil)
+            }
             if let pending = pendingDOMPatch {
                 pendingDOMPatch = nil
                 applyDOMPatch(

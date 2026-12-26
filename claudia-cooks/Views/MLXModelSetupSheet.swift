@@ -12,26 +12,28 @@ struct MLXModelSetupSheet: View {
     let onDownload: () -> Void
     let onCancel: () -> Void
 
+    private let foodData = FoodDataStore.shared
+    @State private var wantsNutrition = true
+    @State private var wantsPrices = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Download Gemma 4 26B")
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Set up Claudia Cooks")
                 .font(.title2.weight(.semibold))
 
-            Text("Claudia writes recipes on this Mac with Gemma 4 26B, which streams from the SSD in about 2 GB of RAM.")
-                .font(.body)
-                .foregroundStyle(Color.appSecondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if isDownloading {
-                downloadingSection
-            } else {
-                longDownloadNotice
+            VStack(spacing: 0) {
+                row("Gemma 4 26B", note: "Writes your recipes on this Mac.", size: "14.3 GB", isOn: .constant(true), isLocked: true) {
+                    if isDownloading { modelProgress }
+                }
+                Divider()
+                dataRow(.nutrition, "Nutrition data", note: "USDA figures for calories and macros.", isOn: $wantsNutrition)
+                Divider()
+                dataRow(.prices, "Price data", note: "US average prices for cost estimates.", isOn: $wantsPrices)
             }
+            .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             if let downloadError {
-                Label(downloadError, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
-                    .foregroundStyle(.orange)
+                warning(downloadError)
             }
 
             HStack {
@@ -40,7 +42,7 @@ struct MLXModelSetupSheet: View {
                     .clickablePointer()
                     .keyboardShortcut(.cancelAction)
 
-                Button(downloadButtonTitle, action: onDownload)
+                Button(downloadButtonTitle, action: download)
                     .clickablePointer()
                     .keyboardShortcut(.defaultAction)
                     .disabled(isDownloading)
@@ -58,75 +60,89 @@ struct MLXModelSetupSheet: View {
         return TurboFieldfareModelStore.hasResumableDownload() ? "Resume Download" : "Download"
     }
 
-    private var longDownloadNotice: some View {
-        Label {
-            Text("The download is about 14.3 GB, and you can pause and resume it anytime.")
-                .font(.callout)
-                .foregroundStyle(Color.appSecondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: "clock.badge.exclamationmark")
-                .foregroundStyle(.orange)
+    private func download() {
+        for (set, isWanted) in [(FoodDataSet.nutrition, wantsNutrition), (.prices, wantsPrices)] where isWanted && !foodData.has(set) {
+            Task { await foodData.download(set) }
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        onDownload()
     }
 
-    @ViewBuilder
-    private var downloadingSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label {
-                Text("Streaming Gemma 4 26B directly into local .gturbo storage for on-device generation.")
-                    .font(.callout)
-                    .foregroundStyle(Color.appSecondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: "arrow.down.circle")
-                    .foregroundStyle(.tint)
-            }
+    private func dataRow(_ set: FoodDataSet, _ title: String, note: String, isOn: Binding<Bool>) -> some View {
+        let status = foodData.status(of: set), isInstalled = foodData.has(set)
 
-            if let downloadProgress {
-                if let fraction = downloadProgress.fraction {
-                    ProgressView(value: fraction) {
-                        Text(downloadProgress.status)
-                            .font(.callout.weight(.medium))
-                    } currentValueLabel: {
-                        if let percent = downloadProgress.percentComplete {
-                            Text("\(percent)%")
-                                .font(.callout.monospacedDigit())
-                                .foregroundStyle(Color.appSecondaryText)
-                        }
-                    }
+        return row(
+            title, note: note, size: "0.1 MB", isOn: isInstalled ? .constant(true) : isOn,
+            isLocked: isDownloading || isInstalled || status == .working
+        ) {
+            if status == .working {
+                ProgressView()
                     .progressViewStyle(.linear)
-                } else {
-                    ProgressView(downloadProgress.status)
-                        .progressViewStyle(.linear)
-                }
+            } else if case .failed(let message) = status {
+                warning(message)
+            }
+        }
+    }
 
-                HStack {
-                    Text(downloadProgress.detailLine)
-                        .font(.callout)
+    private func row<Detail: View>(
+        _ title: String, note: String, size: String, isOn: Binding<Bool>, isLocked: Bool, @ViewBuilder detail: () -> Detail
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: isOn) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .font(.body.weight(.medium))
+                        Text(note)
+                            .font(.callout)
+                            .foregroundStyle(Color.appSecondaryText)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    Text(size)
+                        .font(.callout.monospacedDigit())
                         .foregroundStyle(Color.appSecondaryText)
-
-                    Spacer()
-
-                    if downloadProgress.fraction == nil {
-                        Text("Preparing...")
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-                    }
                 }
-            } else {
-                ProgressView("Starting download...")
-                    .progressViewStyle(.linear)
+                .padding(.leading, 4)
             }
+            .toggleStyle(.checkbox)
+            .disabled(isLocked)
+
+            detail()
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
+    private func warning(_ message: String) -> some View {
+        Label(message, systemImage: "exclamationmark.triangle.fill")
+            .font(.callout)
+            .foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var modelProgress: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let fraction = downloadProgress?.fraction {
+                ProgressView(value: fraction)
+                    .progressViewStyle(.linear)
+            } else {
+                ProgressView()
+                    .progressViewStyle(.linear)
+            }
+
+            HStack {
+                Text(downloadProgress?.status ?? "Starting download...")
+                Spacer(minLength: 8)
+                if let percent = downloadProgress?.percentComplete {
+                    Text("\(percent)%")
+                        .monospacedDigit()
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(Color.appSecondaryText)
+        }
+    }
 }
 
 #Preview("Choosing model") {

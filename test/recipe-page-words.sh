@@ -12,7 +12,7 @@ func list(_ words: RecipePageWords) -> [String] { Mirror(reflecting: words).chil
 
 for language in RecipeGenerationLanguage.allCases {
     let words = language.pageWords
-    Check.that(list(words).count == 13 && !list(words).contains(""), "\(language) misses a word")
+    Check.that(list(words).count == 17 && !list(words).contains(""), "\(language) misses a word")
     for (heading, field) in [(words.ingredients, RecipeField.ingredients), (words.steps, .steps), (words.tips, .tips), (words.nutrition, .nutrition)] {
         Check.equal(RecipeFieldLabel.section(named: heading), field, "\(language) \(heading)")
     }

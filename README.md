@@ -24,6 +24,7 @@ The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into ma
 - **Chips.** Times, temperatures and amounts become borderless chips, also while you type. Clicking one opens a modal with its conversions, and a time also gets a countdown timer. Once you close the modal, a running timer moves to a tag above the paper, where you can pause or dismiss it.
 - **Servings and units.** The servings picker at the paper's top left rescales the recipe, and the toggle at the top right switches it between metric and US units.
 - **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its estimated calories, protein, carbs and fat per serving. The numbers update when you accept an AI edit to the ingredients or servings, unless you typed them yourself.
+- **Cost.** The tag button in the prompt dock turns on price estimates, which are off at first. The paper then shows what the recipe uses, what its whole packages cost to buy, and the cost per serving, all in US average prices. The sidebar shows the used cost of each recipe, and an ingredient's details show its unit price. Ingredients with no known price are counted under the total, and a recipe with prices for under 75% of its ingredients shows no total. Costs are never saved in the recipe file.
 - **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper. When a change adds or drops an ingredient the picker lists, your picked ingredients change with it, and rejecting the change puts them back. Bold, italic and struck-through text stays on the lines the change leaves alone.
 - **MyFitnessPal.** The MyFitnessPal icon under the sidebar turns the recipe's ingredients into weights and plain food names for its recipe importer, such as "454 g chicken breast, raw". You check the list, and Claudia Cooks copies it and opens your MyFitnessPal recipes in the browser, ready to paste. The app signs in to nothing and uploads nothing, so only what you paste leaves the Mac.
 
@@ -56,7 +57,9 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your fir
 - **Ingredient icons:** from [Game Icons](https://game-icons.net) by Lorc, Delapouite, Sbed, Caro Asercion, Rihlsul, Skoll, SeregaCthtuf and other contributors, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), resized to a 24 point canvas in `Assets.xcassets/FoodIcons`
 - **Interface icons:** the Bold style of [Solar](https://github.com/480-Design/Solar-Icon-Set) by 480 Design, with the Outline magnifying glass, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `Assets.xcassets/SolarIcons`
 - **MyFitnessPal icon:** a trademark of MyFitnessPal, Inc., which isn't affiliated with this app, in `Assets.xcassets/BrandIcons`
-- **Ingredient facts:** nutrition and cup weights from [USDA FoodData Central](https://fdc.nal.usda.gov/) SR Legacy and Foundation Foods, and refrigerated storage times from [USDA FoodKeeper](https://catalog.data.gov/dataset/fsis-foodkeeper-data), bundled offline in `claudia-cooks/Resources/IngredientFacts.json` and `FoodNutrition.json`
+- **Ingredient facts:** nutrition and cup weights from [USDA FoodData Central](https://fdc.nal.usda.gov/) SR Legacy and Foundation Foods, and refrigerated storage times from [USDA FoodKeeper](https://catalog.data.gov/dataset/fsis-foodkeeper-data), bundled offline in `claudia-cooks/Resources/IngredientFacts.json`
+- **Nutrition data:** the weights and macros of more foods from the same USDA sets, in `food-data/FoodNutrition.json`
+- **Price data:** [BLS average prices](https://www.bls.gov/cpi/factsheets/average-prices.htm), [USDA ERS fruit and vegetable prices](https://www.ers.usda.gov/data-products/fruit-and-vegetable-prices) and [USDA Purchase to Plate](https://www.ers.usda.gov/data-products/purchase-to-plate), with the older USDA prices raised by food-at-home inflation, in `food-data/FoodPrices.json`
 
 ## Roadmap
 
@@ -68,13 +71,17 @@ Download the zip from the [latest release](https://github.com/liambsulliva/claud
 
 ## Building
 
-Open `claudia-cooks.xcodeproj` in Xcode on macOS 26.4 or later, let it resolve the Swift packages, and run the **claudia-cooks** target. On first use, download Gemma 4 26B from the in-app setup sheet, then pick ingredients or type a prompt and press Generate (⌘↩). Custom models also start a new recipe on their own when the ingredients change.
+Open `claudia-cooks.xcodeproj` in Xcode on macOS 26.4 or later, let it resolve the Swift packages, and run the **claudia-cooks** target. On first use, download Gemma 4 26B from the in-app setup sheet, then pick ingredients or type a prompt and press Generate (⌘↩). The same sheet offers the nutrition and price data, which Settings › General can also download, update or remove. Custom models also start a new recipe on their own when the ingredients change.
 
 Run `scripts/run-text-suite.sh` for the text tests, or any script in `test/` on its own.
 
 ## Releasing
 
 `scripts/release.sh` archives the app for Apple Silicon, signs it on this Mac and writes a zip with its checksum to `build/release`. Pass `--developer-id` to sign it with a Developer ID and have Apple notarize it instead, so it opens without the step under Installing. That needs a paid Apple Developer account, a Developer ID Application certificate in the keychain and a notary login saved once with `xcrun notarytool store-credentials claudia-cooks`.
+
+### Nutrition and price data
+
+The app downloads both files from the `food-data` release on GitHub instead of carrying them. `scripts/build-food-nutrition.mjs` and `scripts/build-food-prices.mjs` write them to `food-data/`, and `scripts/release-food-data.sh --publish` uploads them with a list of their checksums. Without `--publish` it only writes the files to `build/food-data`.
 
 ## License
 

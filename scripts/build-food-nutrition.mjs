@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-//* builds claudia-cooks/Resources/FoodNutrition.json, the foods the macro calculator weighs, from a local USDA FoodData Central download
+//* builds food-data/FoodNutrition.json, the foods the macro calculator weighs, from a local USDA FoodData Central download
 
 import fs from "node:fs";
 import path from "node:path";
@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const OUTPUT_PATH = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
-  "../claudia-cooks/Resources/FoodNutrition.json",
+  "../food-data/FoodNutrition.json",
 );
 const TABLESPOONS = 16;
 const TEASPOONS = 48;

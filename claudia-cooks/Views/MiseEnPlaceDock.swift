@@ -82,7 +82,10 @@ struct MiseEnPlaceDock: View {
             }
 
             HStack(spacing: 12) {
-                macroCalculationsButton
+                HStack(spacing: 4) {
+                    macroCalculationsButton
+                    PriceEstimatesButton(tint: framework.accentColor)
+                }
 
                 Spacer(minLength: 0)
                 PopupMenuButton(

@@ -22,6 +22,10 @@ struct ClaudiasCookingApp: App {
                 .onAppear {
                     ClickAwayFocus.install()
                     _ = TypedIngredientFactsStore.shared
+                    let isUpgrade = TurboFieldfareModelStore.isInstalled() || libraryStore.recipes.contains { !$0.isBlank }
+                    Task {
+                        await FoodDataStore.shared.downloadForUpgrade(isUpgrade: isUpgrade, usesNutrition: MacroCalculationsPreferenceStore.isEnabled)
+                    }
                     // the Dock can keep a blank icon that macOS saved from an older build
                     NSApp.applicationIconImage = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")
                         .flatMap(NSImage.init(contentsOf:))

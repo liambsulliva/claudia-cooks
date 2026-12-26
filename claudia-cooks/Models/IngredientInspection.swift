@@ -65,9 +65,12 @@ struct IngredientInspection {
         )
     }
 
+    func entries(for identity: IngredientIdentity, in ingredients: [GeneratedIngredient]) -> [GeneratedIngredient] {
+        ingredients.filter { names($0.name, identity) }
+    }
+
     func recipeLines(for identity: IngredientIdentity, in ingredients: [GeneratedIngredient]) -> [IngredientRecipeLine] {
-        ingredients
-            .filter { names($0.name, identity) }
+        entries(for: identity, in: ingredients)
             .map { ingredient in
                 let amount = ingredient.quantity?.trimmingCharacters(in: .whitespacesAndNewlines)
                 return IngredientRecipeLine(

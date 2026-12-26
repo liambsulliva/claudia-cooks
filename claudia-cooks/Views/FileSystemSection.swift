@@ -50,6 +50,8 @@ struct FileSystemSection: View {
     var reservesCommandDelete = false
     var recipeHover = RecipeHover()
     var onVisibleRecipesChange: ([UUID]) -> Void = { _ in }
+    //* what a recipe's ingredients cost, or nil while prices are off or it has too few of them
+    var usedCost: (SavedRecipe) -> Double? = { _ in nil }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isSearchFocused: Bool
@@ -300,13 +302,14 @@ struct FileSystemSection: View {
         let rowDropEdge = dropPlacement?.recipeID == recipe.id ? dropPlacement?.edge : nil
         let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let thumbShape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        let cost = generatingRecipeIDs.contains(recipe.id) ? nil : usedCost(recipe)
 
         return HStack(spacing: 10) {
             RecipePageThumbnail(
                 framework: recipe.framework,
                 isBlank: isBlank(recipe) && !generatingRecipeIDs.contains(recipe.id)
             )
-            .frame(width: 28, height: 36)
+            .frame(width: cost == nil ? 28 : 32, height: cost == nil ? 36 : 41)
             .clipShape(thumbShape)
             .overlay {
                 thumbShape.strokeBorder(Color.black.opacity(0.14), lineWidth: 0.5)
@@ -357,6 +360,11 @@ struct FileSystemSection: View {
                 }
                 .font(.subheadline.weight(isSelected || isOpen ? .semibold : .medium))
                 .foregroundStyle(.primary)
+
+                if let cost {
+                    PriceChip(dollars: cost)
+                        .padding(.top, 1)
+                }
             }
         }
         .padding(.horizontal, 8)
@@ -399,7 +407,7 @@ struct FileSystemSection: View {
         .pointerStyle(.link)
         .onTapGesture { handleTap(on: recipe, isOnTitle: false) }
         .accessibilityElement(children: isRenaming ? .contain : .combine)
-        .accessibilityLabel("\(recipe.title), \(recipe.framework.title)")
+        .accessibilityLabel("\(recipe.title), \(recipe.framework.title)\(cost.map { ", \(RecipeCost.dollars($0))" } ?? "")")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .onDrag {
             clearHover(for: recipe)
@@ -903,6 +911,34 @@ struct SidebarIconButton: View {
         .help(helpText)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+//* what a recipe's ingredients cost, drawn like the chips on the recipe paper
+private struct PriceChip: View {
+    let dollars: Double
+
+    private static let color = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.56, green: 0.83, blue: 0.65, alpha: 1)
+            : NSColor(srgbRed: 0.09, green: 0.40, blue: 0.20, alpha: 1)
+    })
+
+    var body: some View {
+        HStack(spacing: 3) {
+            SolarIcon("solar-tag-price", size: 9)
+            Text(RecipeCost.dollars(dollars))
+                .monospacedDigit()
+        }
+        .font(.system(size: 10, weight: .medium))
+        .foregroundStyle(Self.color)
+        .lineLimit(1)
+        .fixedSize()
+        .padding(.leading, 4)
+        .padding(.trailing, 5)
+        .frame(height: 15)
+        .background(Self.color.opacity(0.13), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .help("Cost of what the recipe uses")
     }
 }
 

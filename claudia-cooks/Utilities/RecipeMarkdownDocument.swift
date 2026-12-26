@@ -77,6 +77,10 @@ enum RecipeMarkdownDocument {
         return "window.claudiaUpdateBody ? window.claudiaUpdateBody(\(encodedHTML), \(isInteractive ? "true" : "false"), \(encodedScroll), \(drawChart)) : false;"
     }
 
+    static func costJavaScript(_ html: String) -> String {
+        "window.claudiaSetCost && window.claudiaSetCost(\(jsStringLiteral(html) ?? "''"));"
+    }
+
     private static func jsStringLiteral(_ value: String) -> String? {
         guard let data = try? JSONSerialization.data(withJSONObject: [value]),
               let arrayJSON = String(data: data, encoding: .utf8),
@@ -184,6 +188,7 @@ enum RecipeMarkdownDocument {
         \(frameworkLabelScript)
         \(RecipeMarkdownRichChips.script)
         \(motionScript)
+        \(RecipeMarkdownMacroChart.costScript)
         \(updateBodyScript)
         \(drawChart ? "window.claudiaMotion.play(document.getElementById('claudia-content'), true);" : "")
         </script>
@@ -388,6 +393,7 @@ enum RecipeMarkdownDocument {
                 if (window.claudiaArrange) {
                     window.claudiaArrange();
                 }
+                window.claudiaPlaceCost();
                 window.claudiaMotion.play(root, drawChart);
                 if (window.claudiaInitScene) {
                     window.claudiaInitScene();
@@ -848,7 +854,7 @@ enum RecipeMarkdownDocument {
                 takesTitle = !root.querySelector('h1');
                 var blocks = serializeBlocks(root.childNodes);
                 var chart = root.querySelector('.macro-chart');
-                var nutrition = chart ? [chart.dataset.nutrition] : [];
+                var nutrition = chart && chart.dataset.nutrition ? [chart.dataset.nutrition] : [];
                 var place = blocks.findIndex(function(block) { return typeof block !== 'string'; });
                 blocks.splice.apply(blocks, [place < 0 ? blocks.length : place, 0].concat(nutrition));
                 // a first line of --- would open the block that holds the file's own details

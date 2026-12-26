@@ -205,6 +205,66 @@ enum RecipeMarkdownMacroChart {
             + "<div class=\"macro-note macro-estimate\">\(words.estimated)</div>\(rows)<div class=\"macro-note\">\(words.perServing)</div>\(servings)\(others)\(actions)</figure>"
     }
 
+    //* what the recipe costs, under the ring, or nothing when too few ingredients have a price
+    static func costHTML(_ cost: RecipeCost?, words: RecipePageWords) -> String {
+        guard let cost, cost.hasTotal else { return "" }
+        func row(_ label: String, _ value: Double) -> String {
+            "<div class=\"cost-row\"><span>\(label)</span><b>\(RecipeCost.dollars(value))</b></div>"
+        }
+        let unpriced = words == RecipeGenerationLanguage.english.pageWords
+            ? "\(cost.unpriced) \(cost.unpriced == 1 ? "item" : "items") not priced" : "\(words.notPriced): \(cost.unpriced)"
+        return "<div class=\"cost\" aria-label=\"\(words.estimatedCost)\"><div class=\"macro-note macro-estimate\">\(words.estimatedCost)</div>"
+            + row(words.used, cost.used) + row(words.toBuy, cost.toBuy)
+            + "<div class=\"macro-note\">\(words.amountPerServing(RecipeCost.dollars(cost.perServing)))</div>"
+            + (cost.unpriced > 0 ? "<div class=\"macro-note\">\(unpriced)</div>" : "") + "</div>"
+    }
+
+    //* puts the cost under the ring, or in a chart of its own above the ingredients, and never in the saved recipe
+    static let costScript = """
+        (function() {
+            var cost = '';
+
+            function ingredientsHeading(root) {
+                var icon = root.querySelector('li .ingredient-bullet-icon');
+                var block = icon && icon.closest('ul, ol');
+                while (block && block.tagName !== 'H2') block = block.previousElementSibling;
+                return block;
+            }
+
+            window.claudiaPlaceCost = function() {
+                var root = document.getElementById('claudia-content');
+                if (!root) return;
+                root.querySelectorAll('.macro-chart[data-cost-only], .cost').forEach(function(element) { element.remove(); });
+                root.querySelectorAll('.macro-chart[data-was-hidden]').forEach(function(element) {
+                    element.hidden = true;
+                    delete element.dataset.wasHidden;
+                });
+                if (!cost || root.querySelector('.diff-list, [data-change-id]')) return;
+
+                var chart = root.querySelector('.macro-chart');
+                if (!chart) {
+                    var heading = ingredientsHeading(root);
+                    if (!heading) return;
+                    chart = document.createElement('figure');
+                    chart.className = 'macro-chart';
+                    chart.dataset.costOnly = '';
+                    chart.contentEditable = 'false';
+                    heading.before(chart);
+                } else if (chart.hidden) {
+                    chart.hidden = false;
+                    chart.dataset.wasHidden = '';
+                }
+                chart.insertAdjacentHTML('beforeend', cost);
+            };
+
+            window.claudiaSetCost = function(html) {
+                if (html === cost) return;
+                cost = html;
+                window.claudiaPlaceCost();
+            };
+        })();
+        """
+
     private static func rounded(_ value: Double) -> String {
         String((value * 1000).rounded() / 1000)
     }
@@ -261,6 +321,10 @@ enum RecipeMarkdownMacroChart {
         }
         .macro-energy b { font-size: 1.2rem; }
         .macro-energy span, .macro-note { color: #636366; font-size: .72rem; }
+        .cost { margin-top: 9px; padding-top: 7px; border-top: 1px solid rgba(29, 29, 31, .12); }
+        .cost:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+        .cost-row { display: flex; gap: .35em; white-space: nowrap; }
+        .cost-row b { margin-left: auto; font-weight: 600; }
         .macro-row { display: flex; align-items: center; gap: .35em; white-space: nowrap; }
         .macro-row i { flex: none; width: .6em; height: .6em; border-radius: 50%; }
         .macro-row span:not(.macro-value) { flex: 1; }
