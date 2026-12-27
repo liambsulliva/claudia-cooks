@@ -80,10 +80,25 @@ struct DiaryExportCard: View {
                 .accessibilityLabel("Close")
             }
 
+            HStack(spacing: 10) {
+                DiaryCopyField(title: "Recipe name", text: $export.name, field: .name, export: export)
+                Text("Servings")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.appSecondaryText)
+                    .padding(.leading, 6)
+                    .accessibilityHidden(true)
+                DiaryCopyField(title: "Servings", text: $export.servings, field: .servings, export: export)
+                    .frame(width: 76)
+            }
+
             ViewThatFits(in: .vertical) {
                 rows
                 ScrollView { rows }
             }
+
+            Text("On MyFitnessPal, click Add Recipe Manually, then paste the ingredients.")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.appSecondaryText)
 
             HStack {
                 Spacer()
@@ -124,6 +139,33 @@ struct DiaryExportCard: View {
     }
 }
 
+private struct DiaryCopyField: View {
+    let title: String
+    @Binding var text: String
+    let field: DiaryExport.Field
+    let export: DiaryExport
+
+    var body: some View {
+        let isCopied = export.isCopied(field)
+
+        TextField(title, text: $text)
+            .modifier(DiaryFieldStyle(trailingInset: 32))
+            .overlay(alignment: .trailing) {
+                Button { export.copy(field) } label: {
+                    Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.appSecondaryText)
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(GhostButtonStyle())
+                .padding(.trailing, 4)
+                .disabled(export.text(of: field).isEmpty)
+                .help("Copy")
+                .accessibilityLabel("\(isCopied ? "Copied" : "Copy") \(title.lowercased())")
+            }
+    }
+}
+
 private struct DiaryLineRow: View {
     @Binding var line: DiaryLine
     let tint: Color
@@ -153,6 +195,7 @@ private struct DiaryLineRow: View {
 
 private struct DiaryFieldStyle: ViewModifier {
     var outline: Color?
+    var trailingInset: CGFloat = 10
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -160,7 +203,8 @@ private struct DiaryFieldStyle: ViewModifier {
         content
             .textFieldStyle(.plain)
             .font(.system(size: 13))
-            .padding(.horizontal, 10)
+            .padding(.leading, 10)
+            .padding(.trailing, trailingInset)
             .frame(height: 32)
             .background(Color.primary.opacity(0.07), in: shape)
             .overlay {
