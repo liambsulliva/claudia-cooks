@@ -25,17 +25,9 @@ struct RecipeImporter {
     ) async throws -> RecipeImportResult {
         guard !text.isEmpty else { throw RecipeImportError.unreadable }
         let request = try RecipeImportPrompt.request(for: text, contextLength: model.contextLength)
-        let written = try await model.writeText(request, onStart: onStart, onPartialText: onPartial)
-        let reply = RecipeImportReply(written, isComplete: true)
-        // the last line is missing from a reply that ran into its cap
-        if reply.missing == nil, RecipeImportPrompt.tokens(in: written) * 10 >= request.maxCompletionTokens * 9 { throw RecipeImportError.tooLong }
-        guard let copy = reply.recipe, copy.hasMinimumRecipeContent else { throw RecipeImportError.noRecipe }
-
-        let checked = RecipeImportCheck(text).review(copy)
+        let (reply, checked) = try await copy(of: text, asking: request, onStart: onStart, onPartial: onPartial)
         var recipe = checked.recipe
         var changes = checked.changes
-        // a recipe has to stand on lines that came from the file
-        guard recipe.hasMinimumRecipeContent else { throw RecipeImportError.noRecipe }
 
         let hasFewAmounts = recipe.ingredientEntries.count { $0.quantity == nil } * 2 > recipe.ingredientEntries.count
         let unlisted = RecipeImportCheck.unlisted(in: recipe)
@@ -62,5 +54,33 @@ struct RecipeImporter {
         var review = RecipeEditPendingDiff(recipe: recipe)
         review.merge(changes)
         return RecipeImportResult(recipe: recipe, framework: reply.framework, review: review.hasChanges ? review : nil)
+    }
+
+    private typealias Checked = (recipe: GeneratedRecipe, changes: [RecipeEditAppliedChange])
+
+    //* asks a second time when the first copy has no recipe that stands on lines from the file
+    private func copy(
+        of text: RecipeImportText,
+        asking request: IdleModelRequest,
+        onStart: () -> Void,
+        onPartial: @escaping @Sendable (String) -> Void
+    ) async throws -> (RecipeImportReply, Checked) {
+        let check = RecipeImportCheck(text)
+        var error = RecipeImportError.noRecipe
+        for request in [request, RecipeImportPrompt.retry(request)] {
+            let written = try await model.writeText(request, onStart: onStart, onPartialText: onPartial)
+            let reply = RecipeImportReply(written, isComplete: true)
+            // the last line is missing from a reply that ran into its cap
+            if reply.missing == nil, RecipeImportPrompt.tokens(in: written) * 10 >= request.maxCompletionTokens * 9 { throw RecipeImportError.tooLong }
+            guard let copy = reply.recipe else { continue }
+            let checked = check.review(copy)
+            if checked.recipe.hasMinimumRecipeContent { return (reply, checked) }
+            switch (checked.recipe.ingredientEntries.count, checked.recipe.steps.count) {
+            case (2..., 0): error = .noSteps
+            case (0, 2...): error = .noIngredients
+            default: break
+            }
+        }
+        throw error
     }
 }

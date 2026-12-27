@@ -5,7 +5,6 @@
 
 import AppKit
 import PDFKit
-import Vision
 
 nonisolated struct RecipeFileReader: RecipeFileReading {
     //* a page with less text than this is a scan
@@ -34,7 +33,7 @@ nonisolated struct RecipeFileReader: RecipeFileReading {
         switch file.pathExtension.lowercased() {
         case "pdf": try readPDF(file)
         case "md", "markdown": (try readMarkdown(file), false)
-        default: (try recognize(VNImageRequestHandler(url: file)), true)
+        default: (try RecipePhotoReader.lines(in: file), true)
         }
     }
 
@@ -70,19 +69,6 @@ nonisolated struct RecipeFileReader: RecipeFileReading {
         let scale = min(2200 / max(bounds.width, bounds.height), 4)
         let picture = page.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
         guard let image = picture.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
-        return try recognize(VNImageRequestHandler(cgImage: image))
-    }
-
-    private static func recognize(_ handler: VNImageRequestHandler) throws -> [String] {
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        request.automaticallyDetectsLanguage = true
-        do {
-            try handler.perform([request])
-        } catch {
-            throw RecipeImportError.unreadable
-        }
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        return try RecipePhotoReader.lines(in: image)
     }
 }

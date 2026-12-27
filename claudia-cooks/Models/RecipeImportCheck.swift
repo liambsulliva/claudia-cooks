@@ -76,6 +76,12 @@ struct RecipeImportCheck {
         word == read || isScanned && (word == "1" && ["i", "l"].contains(read) || word == "0" && read == "o")
     }
 
+    //* a line full of misread letters still counts as the file's own
+    private func isMisread(_ word: Word, _ read: Word) -> Bool {
+        guard isScanned, !word.isNumber, !read.isNumber, word.text.count > 3 else { return false }
+        return Self.distance(word.text, read.text) <= max(1, word.text.count / 3)
+    }
+
     // MARK: - Checking a line
 
     func verdict(on line: String) -> Verdict {
@@ -85,7 +91,7 @@ struct RecipeImportCheck {
         let pairs = Self.align(written.map(\.text), with: read.map(\.text), isSame: isSame)
         let found = written.indices.count { index in
             let word = written[index]
-            return pairs[index].map { isSame(word.text, read[$0].text) } == true || !word.isNumber && counts[word.text] != nil
+            return pairs[index].map { isSame(word.text, read[$0].text) || isMisread(word, read[$0]) } == true || !word.isNumber && counts[word.text] != nil
         }
         guard found * 2 >= written.count else { return Verdict(sure: nil, proposed: line) }
 

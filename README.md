@@ -29,9 +29,9 @@ The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into ma
 
 ## Importing recipes
 
-Drop a PDF, a Markdown file or a photo on the window, or use File > Import (⇧⌘I). Each file becomes one recipe, and several photos dropped together join up when one is a further page of the photo before it.
+Drop a PDF, a Markdown file or a photo (HEIC, WebP, PNG, JPEG and the other common types) on the window, or use File > Import (⇧⌘I). A photo can also come straight from Photos or a browser. Each file becomes one recipe, and several photos dropped together join up when one is a further page of the photo before it.
 
-- **Reading.** `RecipeFileReader` takes the text out of the file, with Apple's Vision for photos and scanned pages. The active model copies that text into a recipe through `RecipeImporter`, and every model gets the same prompt. A Markdown file this app saved goes in without the model.
+- **Reading.** `RecipeFileReader` takes the text out of the file, with Apple's Vision for photos and scanned pages. `RecipePhotoReader` reads a long screenshot in parts, and tries a poor photo again with a larger or evenly lit copy. The active model copies that text into a recipe through `RecipeImporter`, and every model gets the same prompt. If the reply has no usable recipe, the model gets one more try. A Markdown file this app saved goes in without the model.
 - **Checking.** `RecipeImportCheck` compares each line with the words in the file. A fix the file backs up goes in, and anything else waits on the paper as a change to accept or reject, including ingredients and steps the file leaves out. The sidebar shows how many are left, and the saved recipe leaves them out until you accept them.
 - **The original.** The library keeps a copy of the file until you delete the recipe, and Show original opens it beside the recipe.
 - **Framework.** The model picks one, and a click on its name at the top of the paper changes it.

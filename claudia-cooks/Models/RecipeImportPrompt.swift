@@ -12,7 +12,7 @@ enum RecipeImportPrompt {
     F is one word: handhelds (sandwiches, tacos, burgers), bowls (salads, grain bowls, pasta), soups, sautes (pan-cooked, stir-fried), braises (simmered covered), or bakes.
     Reply with only these lines:
     F: one word
-    T: title
+    T: title, or a plain name for the dish if the file has none
     S: the file's own intro, if it has one
     I:
     1. the whole ingredient line
@@ -41,8 +41,18 @@ enum RecipeImportPrompt {
     static func request(for text: RecipeImportText, contextLength: Int) throws -> IdleModelRequest {
         let source = tokens(in: text.text)
         let reply = min(source * 6 / 5 + 300, contextLength * 3 / 10)
-        guard tokens(in: rules) + source + reply + 60 <= contextLength else { throw RecipeImportError.tooLong }
+        guard tokens(in: rules) + source + reply + 100 <= contextLength else { throw RecipeImportError.tooLong }
         return IdleModelRequest(systemPrompt: rules, userPrompt: text.text, maxCompletionTokens: reply, temperature: 0.1)
+    }
+
+    //* asks again after a reply with no usable recipe, with more freedom to read a messy page
+    static func retry(_ request: IdleModelRequest) -> IdleModelRequest {
+        IdleModelRequest(
+            systemPrompt: request.systemPrompt,
+            userPrompt: request.userPrompt + "\n\nThe text above is messy. Find the ingredients and the steps in it, even without headings, and write the I and P lines in full.",
+            maxCompletionTokens: request.maxCompletionTokens,
+            temperature: 0.4
+        )
     }
 
     static func fillRequest(for recipe: GeneratedRecipe, unlisted: [String]) -> IdleModelRequest {

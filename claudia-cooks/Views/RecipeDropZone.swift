@@ -82,7 +82,7 @@ final class RecipeDropView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        registerForDraggedTypes([.fileURL])
+        registerForDraggedTypes([.fileURL] + RecipePromisedFiles.types)
     }
 
     @available(*, unavailable)
@@ -99,14 +99,21 @@ final class RecipeDropView: NSView {
         return (files as? [URL] ?? []).filter { RecipeSourceKind(fileExtension: $0.pathExtension) != nil }
     }
 
+    //* a photo from Photos, Mail or a browser has no file until the drop asks for one
+    private func hasPromisedFiles(_ drag: NSDraggingInfo) -> Bool {
+        isEnabled && drag.draggingSource == nil && RecipePromisedFiles.isOffered(on: drag.draggingPasteboard)
+    }
+
+    private func takes(_ drag: NSDraggingInfo) -> Bool { !recipeFiles(in: drag).isEmpty || hasPromisedFiles(drag) }
+
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard !recipeFiles(in: sender).isEmpty else { return [] }
+        guard takes(sender) else { return [] }
         onTarget?(true)
         return .copy
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        recipeFiles(in: sender).isEmpty ? [] : .copy
+        takes(sender) ? .copy : []
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) { onTarget?(false) }
@@ -116,9 +123,12 @@ final class RecipeDropView: NSView {
     override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
         let files = recipeFiles(in: sender)
         onTarget?(false)
-        guard !files.isEmpty else { return false }
-        onDrop?(files)
-        return true
+        if !files.isEmpty {
+            onDrop?(files)
+            return true
+        }
+        guard hasPromisedFiles(sender), let onDrop else { return false }
+        return RecipePromisedFiles.receive(from: sender.draggingPasteboard, then: onDrop)
     }
 }
 

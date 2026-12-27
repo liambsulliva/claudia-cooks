@@ -228,6 +228,8 @@ func stopsAndFails() async {
     kitchen.session.importFiles([kitchen.file("Letter.pdf", "Dear Sam,\nThank you for the lovely evening.")])
     await until("the letter is read") { kitchen.service.writings.count == 3 }
     kitchen.service.writings[2].finish.resume(returning: "F: bowls\nM: none")
+    await until("the letter gets a second try") { kitchen.service.writings.count == 4 }
+    kitchen.service.writings[3].finish.resume(returning: "F: bowls\nM: none")
     await until("the letter fails") { kitchen.session.importFailures.count == 1 }
     precondition(kitchen.session.importFailures[0].error == .noRecipe && kitchen.session.importFailures[0].fileName == "Letter.pdf")
     precondition(kitchen.session.activeRecipeID == pasta && kitchen.store.recipes.count == 2 && kitchen.copies.isEmpty)
@@ -235,7 +237,47 @@ func stopsAndFails() async {
 
     kitchen.session.importFiles([kitchen.file("Cookbook.pdf", String(repeating: page + "\n", count: 60))])
     await until("the cookbook fails") { kitchen.session.importFailures.first?.error == .tooLong }
-    precondition(kitchen.service.writings.count == 3, "a file that is too long never reaches the model")
+    precondition(kitchen.service.writings.count == 4, "a file that is too long never reaches the model")
+}
+
+func triesAgain() async {
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    _ = kitchen.addPasta()
+    let half = reply().components(separatedBy: "\nP:")[0] + "\nM: steps"
+    kitchen.session.importFiles([kitchen.file("Stew.heic")])
+    await until("the model starts") { kitchen.service.writings.count == 1 }
+    kitchen.service.writings[0].finish.resume(returning: half)
+    await until("the model starts again") { kitchen.service.writings.count == 2 }
+    precondition(kitchen.service.writings[1].request.temperature > kitchen.service.writings[0].request.temperature)
+    precondition(kitchen.service.writings[1].request.userPrompt.hasPrefix(page))
+    kitchen.service.writings[1].finish.resume(returning: reply())
+    await until("the import ends") { !kitchen.builder.isBusy }
+    precondition(kitchen.open.title == "Lemon Chicken Stew" && kitchen.session.importFailures.isEmpty)
+
+    // a page with no steps says so
+    kitchen.session.importFiles([kitchen.file("List.webp")])
+    for count in [3, 4] {
+        await until("try \(count - 2)") { kitchen.service.writings.count == count }
+        kitchen.service.writings[count - 1].finish.resume(returning: half)
+    }
+    await until("the list fails") { kitchen.session.importFailures.count == 1 }
+    precondition(kitchen.session.importFailures[0].error == .noSteps)
+}
+
+func takesPhotoTypes() {
+    for name in ["heic", "HEIC", "heif", "webp", "png", "jpg", "jfif", "avif"] {
+        precondition(RecipeSourceKind(fileExtension: name) == .photo, name)
+    }
+    for name in ["svg", "docx", "mov", ""] { precondition(RecipeSourceKind(fileExtension: name) == nil, name) }
+}
+
+//* a photo with a wrong letter in most words is still the file's own line
+func readsMisreadLines() {
+    let line = "Brown the chicken in a heavy pot."
+    let lines = ["Lemon Chicken Stew", "2 pounds chicken thighs", "Brawn tbe chickcn in a hcavy pat."]
+    precondition(RecipeImportCheck(RecipeImportText(lines: lines, isScanned: true)).verdict(on: line).sure != nil)
+    precondition(RecipeImportCheck(RecipeImportText(lines: lines, isScanned: true)).verdict(on: "Bake the salmon with butter until golden.").sure == nil)
 }
 
 func keepsItsReview() async {
@@ -381,6 +423,9 @@ func titlesMatch() async {
 }
 
 readsServings()
+takesPhotoTypes()
+readsMisreadLines()
+await triesAgain()
 await titlesMatch()
 await importsBesideAnOpenRecipe()
 await stopsAndFails()

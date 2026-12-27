@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import UniformTypeIdentifiers
 
 enum RecipeSourceKind: String, Codable, Sendable {
     case pdf
@@ -14,7 +15,9 @@ enum RecipeSourceKind: String, Codable, Sendable {
         switch fileExtension.lowercased() {
         case "pdf": self = .pdf
         case "md", "markdown": self = .markdown
-        case "jpg", "jpeg", "png", "heic", "heif", "tif", "tiff", "webp", "gif", "bmp": self = .photo
+        case "jpg", "jpeg", "jfif", "png", "heic", "heif", "tif", "tiff", "webp", "gif", "bmp": self = .photo
+        // a vector drawing counts as an image too, but nothing here can draw one
+        case let name where UTType(filenameExtension: name).map { $0.conforms(to: .image) && !$0.conforms(to: .svg) } == true: self = .photo
         default: return nil
         }
     }
@@ -55,6 +58,8 @@ enum RecipeImportError: LocalizedError, Equatable {
     case locked
     case unreadable
     case noRecipe
+    case noSteps
+    case noIngredients
     case tooLong
     case modelStopped
 
@@ -63,6 +68,8 @@ enum RecipeImportError: LocalizedError, Equatable {
         case .locked: "It's locked with a password, so unlock it in Preview and try again."
         case .unreadable: "The app can't find any text in it."
         case .noRecipe: "The model couldn't find ingredients and steps in it."
+        case .noSteps: "It has ingredients but no steps, so import it together with a photo of the steps."
+        case .noIngredients: "It has steps but no ingredients, so import it together with a photo of the ingredients."
         case .tooLong: "It's too long to read at once, so try a file with one recipe."
         case .modelStopped: "The model stopped before it finished, so try again."
         }
