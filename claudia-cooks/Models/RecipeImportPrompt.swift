@@ -9,9 +9,15 @@ enum RecipeImportPrompt {
     static let rules = """
     You copy a recipe out of a file into a fixed format. The text may come from a photo, so letters can be misread and lines can be out of order.
     Keep the file's own language, wording, amounts and units. Fix a misread word when the right one is obvious. Never change a number. Join lines that were wrapped. Copy every ingredient and every step, and add none the file doesn't have. Leave out ads, links, page headers, credits, ratings and photo captions. If the steps stop before the dish is finished, say so on the M line.
-    F is one word: handhelds (sandwiches, tacos, burgers), bowls (salads, grain bowls, pasta), soups, sautes (pan-cooked, stir-fried), braises (simmered covered), or bakes.
+    The F line names the kind of dish with one of these words:
+    handhelds: sandwiches, wraps, tacos, burgers
+    bowls: salads, slaws, grain bowls, pasta, rice dishes
+    soups: soups, noodle soups, chili
+    sautes: food cooked in a pan, stir-fries, eggs, pancakes
+    braises: food simmered covered
+    bakes: food cooked in the oven
     Reply with only these lines:
-    F: one word
+    F: handhelds, bowls, soups, sautes, braises or bakes
     T: title, or a plain name for the dish if the file has none
     S: the file's own intro, if it has one
     I:
