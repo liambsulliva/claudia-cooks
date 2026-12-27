@@ -14,9 +14,11 @@ const number = (text) => {
   const [, whole, over, under] = text.match(/^(\d+(?:\.\d+)?(?!\s*\/|\d))?\s*(?:(\d+)\/(\d+))?/);
   return Number(whole ?? 0) + (over ? over / under : 0);
 };
-// scaling can change the spoon, as in 2 tbsp to 1/4 cup
-const spoons = { tsp: 1, tbsp: 3, cup: 48, cups: 48 };
-const size = (amount) => number(amount) * (spoons[amount.match(/[a-z]+/i)?.[0]] ?? 1);
+// scaling can change the unit, as in 2 tbsp to 1/4 cup or 12 oz to 1 1/2 lb, so sizes are in ml or grams
+const units = { ml: 1, l: 1000, tsp: 5, tbsp: 15, cup: 240, cups: 240, g: 1, kg: 1000, oz: 28.35, lb: 453.6, lbs: 453.6 };
+const size = (amount) => number(amount) * (units[amount.match(/[a-z]+/i)?.[0].toLowerCase()] ?? 1);
+// scaling can change a food's number too, as in 1 bay leaf to 2 bay leaves
+const stem = (food) => food.toLowerCase().replace(/ves?\b/g, "f").replace(/s\b/g, "").replace(/e\b/g, "").replace(/y\b/g, "i");
 const repeated = (items) => items.find((item, index) => items.indexOf(item) !== index);
 
 // the line that hands a change of servings or units to the app
@@ -40,7 +42,7 @@ const faults = ({ before, after }, check) => {
     const old = ingredients(before);
     const left = [...old];
     const wrong = ingredients(after).filter(([amount, food]) => {
-      const index = left.findIndex((cells) => cells[1] === food);
+      const index = left.findIndex((cells) => stem(cells[1]) === stem(food));
       if (index < 0) return true;
       const ratio = size(amount) / size(left.splice(index, 1)[0][0]) / check.scale;
       return ratio < 0.8 || ratio > 1.25;

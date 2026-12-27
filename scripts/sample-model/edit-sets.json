@@ -4,7 +4,7 @@
   { "base": "bowl-poke", "requests": ["I don't have radish or cucumber", "add avocado", "swap the salmon for tofu"],
     "checks": [{ "lacks": "radish|cucumber" }, { "has": "\\| avocado[^]*P:[^]*avocado" }, { "has": "\\| [^|\\n]*tofu[^]*P:[^]*tofu", "lacks": "salmon" }] },
   { "base": "bake-gratin", "requests": ["split the last step in two and add a tip about leftovers", "make it dairy free", "less garlic"],
-    "checks": [{ "has": "K:[^]*(leftover|reheat|store)", "steps": 1 }, { "lacks": "parmesan|swiss" }, { "has": "garlic", "lacks": "3 cloves? \\| garlic" }] },
+    "checks": [{ "has": "K:[^]*(leftover|reheat|store)", "steps": 1 }, { "lacks": "(?<!(vegan|dairy-free|plant-based) )(parmesan|swiss)" }, { "has": "garlic", "lacks": "3 cloves? \\| garlic" }] },
   { "base": "handheld-tacos", "requests": ["better", "make it for 8 people", "rename it to Friday Tacos"],
     "checks": [{}, { "scale": 2, "has": "N: 8", "line": "^set servings: 8" }, { "has": "^T: Friday Tacos", "isOnlyTitle": true }] },
   { "base": "spanish-paella", "requests": ["sin gluten y con limón", "quita la sal", "para 2 personas"],
