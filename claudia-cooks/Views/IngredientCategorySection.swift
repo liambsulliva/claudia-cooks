@@ -6,17 +6,17 @@
 
 import SwiftUI
 
-/// A lazy grid of chips that tells its card how tall it is from the chips' known heights.
+/// A lazy grid of chips that tells its card how tall it is from how many chips it holds.
 //! asked for its size, a lazy grid builds and measures its chips again for every width its card is offered
 struct ChipGrid<Chips: View>: View {
     static var minimumChipWidth: CGFloat { 96 }
     static var spacing: CGFloat { 7 }
 
-    let chipHeights: [CGFloat]
+    let chipCount: Int
     @ViewBuilder let chips: Chips
 
     var body: some View {
-        ChipGridFrame(chipHeights: chipHeights, minimumChipWidth: Self.minimumChipWidth, spacing: Self.spacing) {
+        ChipGridFrame(chipCount: chipCount, minimumChipWidth: Self.minimumChipWidth, spacing: Self.spacing) {
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: Self.minimumChipWidth), spacing: Self.spacing)],
                 alignment: .leading,
@@ -29,7 +29,7 @@ struct ChipGrid<Chips: View>: View {
 }
 
 private struct ChipGridFrame: UnalignedLayout {
-    let chipHeights: [CGFloat]
+    let chipCount: Int
     let minimumChipWidth: CGFloat
     let spacing: CGFloat
 
@@ -38,13 +38,8 @@ private struct ChipGridFrame: UnalignedLayout {
             return subviews.first?.sizeThatFits(proposal) ?? .zero
         }
         let columnCount = max(1, Int((width + spacing) / (minimumChipWidth + spacing)))
-        let rowHeights = stride(from: 0, to: chipHeights.count, by: columnCount).map { start in
-            chipHeights[start..<min(start + columnCount, chipHeights.count)].max() ?? 0
-        }
-        return CGSize(
-            width: width,
-            height: rowHeights.reduce(0, +) + spacing * CGFloat(max(0, rowHeights.count - 1))
-        )
+        let rowCount = CGFloat((chipCount + columnCount - 1) / columnCount)
+        return CGSize(width: width, height: max(0, rowCount * (IngredientOptionChip.height + spacing) - spacing))
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -108,7 +103,7 @@ struct IngredientCategorySection: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Color.appSecondaryText)
 
-                        ChipGrid(chipHeights: group.options.map { IngredientOptionChip.height(for: selectionState($0)) }) {
+                        ChipGrid(chipCount: group.options.count) {
                             ForEach(group.options, id: \.self) { option in
                                 IngredientOptionChip(
                                     option: option,
@@ -198,7 +193,7 @@ struct IngredientCategorySection: View {
         if !chips.isEmpty || isAddingCustom || canAddCustomItem {
             let chipCount = chips.count + (isAddingCustom || canAddCustomItem ? 1 : 0)
 
-            ChipGrid(chipHeights: Array(repeating: IngredientOptionChip.singleLineHeight, count: chipCount)) {
+            ChipGrid(chipCount: chipCount) {
                 ForEach(chips, id: \.self) { chip in
                     if chip.isKept {
                         keptItemChip(chip.name)

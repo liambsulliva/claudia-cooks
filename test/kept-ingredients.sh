@@ -136,8 +136,7 @@ precondition(saves == 3 && model.selections.customItems(for: .produce) == ["Nopa
 precondition(model.recipeMarkdown == paper && model.currentRecipe?.ingredientEntries.first?.name == "ramps")
 precondition(model.addCustomIngredient("Okra", in: .produce, keeping: kept) && model.rejectedTag == nil)
 
-// a card is told the height its grid of chips takes, at any width and with types picked
-//! a lazy grid only guesses its height from its first chips, so chips of two heights are measured one by one
+// a card is told the height its grid of chips takes, at any width, and a picked type keeps its chip on one line
 func fittedHeight(_ view: some View, width: Double) -> Double {
     NSHostingController(rootView: view.fixedSize(horizontal: false, vertical: true).environment(catalog)).sizeThatFits(in: CGSize(width: width, height: 10_000)).height
 }
@@ -148,19 +147,30 @@ func gridChip(_ option: String, types: [String]) -> some View {
     )
 }
 let gridOptions = IngredientCatalog.options(for: .protein)
-for types in [[], ["Thigh", "Breast"]] {
-    let height = IngredientOptionChip.height(for: IngredientOptionSelectionState(isBaseSelected: false, variants: types))
-    precondition(fittedHeight(gridChip("Chicken", types: types), width: 110) == height, "a chip isn't \(height) tall")
+for (option, types) in [("Chicken", []), ("Chicken", ["Thigh"]), ("Chicken", ["Thigh", "Breast"]), ("Pork", ["Belly (incl. Bacon)"])] {
+    for width in [96.0, 110, 180] {
+        let height = fittedHeight(gridChip(option, types: types), width: width)
+        precondition(height == IngredientOptionChip.height, "\(option) with \(types) is \(height) tall at \(width)")
+    }
+}
+if let folder = ProcessInfo.processInfo.environment["KEPT_SNAPSHOTS"] {
+    let picked = VStack(spacing: 7) {
+        ForEach([("Chicken", ["Thigh"]), ("Red Wine", ["Dry"]), ("Olive Oil", ["Extra Virgin"]), ("Sweet Potato", ["Japanese", "Purple"]), ("Pork", ["Belly (incl. Bacon)"]), ("White Wine", [])], id: \.0) { option, types in
+            gridChip(option, types: types).frame(width: 97)
+        }
+    }
+    .padding(10).background(Color.appSurface).environment(catalog)
+    let renderer = ImageRenderer(content: picked)
+    renderer.scale = 3
+    try! NSBitmapImageRep(cgImage: renderer.cgImage!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(folder)/types.png"))
 }
 let gridChips = ForEach(gridOptions, id: \.self) { gridChip($0, types: []) }
 for width in stride(from: 90.0, through: 720, by: 15) {
-    let known = fittedHeight(ChipGrid(chipHeights: gridOptions.map { _ in IngredientOptionChip.singleLineHeight }) { gridChips }, width: width)
+    let known = fittedHeight(ChipGrid(chipCount: gridOptions.count) { gridChips }, width: width)
     let columns = [GridItem(.adaptive(minimum: 96), spacing: 7)]
     let measured = fittedHeight(LazyVGrid(columns: columns, alignment: .leading, spacing: 7) { gridChips }, width: width)
     precondition(abs(known - measured) < 1, "at \(width) the grid is \(measured) tall and its card was told \(known)")
 }
-let mixed = ChipGrid(chipHeights: [30, 40, 30, 30, 40]) { gridChips }
-precondition(fittedHeight(mixed, width: 210) == 40 + 7 + 30 + 7 + 40, "a row isn't as tall as its tallest chip")
 
 // the chips themselves
 struct Section: View {
