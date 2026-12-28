@@ -20,9 +20,9 @@ const theme = (
 
 export const themes: AppTheme[] = [
   theme("Default", ["#f6efde", "#dce2ca", "#0f0f0f", "#1a1a1a"]),
-  theme("Midnight Blue", ["#e6eefb", "#b4c9eb", "#0b1322", "#070d18"]),
-  theme("Espresso", ["#f3e5dc", "#e9d3c5", "#17110d", "#271d16"]),
-  theme("Sage", ["#e7f0e9", "#b0d0ba", "#0e1612", "#1a2620"]),
-  theme("Plum", ["#f1ecf4", "#cbb7da", "#160f1b", "#251a2c"]),
-  theme("Ink", ["#ddedf1", "#c9e4eb", "#000000", "#151515"]),
+  theme("Midnight Blue", ["#e6eefb", "#c6d6f1", "#0b1322", "#040810"]),
+  theme("Espresso", ["#f3e5dc", "#eddace", "#17110d", "#17110d"]),
+  theme("Sage", ["#e7f0e9", "#c3dbca", "#0e1612", "#060a07"]),
+  theme("Plum", ["#f1ecf4", "#d8cae3", "#160f1b", "#0b070d"]),
+  theme("Ink", ["#ddedf1", "#d1e8ed", "#000000", "#000000"]),
 ];

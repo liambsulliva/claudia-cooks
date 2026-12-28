@@ -18,8 +18,8 @@ export const cooking = {
 
 export const translate = {
   title: "Cook in your own language",
-  text: "Claudia Cooks can translate a whole recipe into any of 25 languages, including one you bring in as a PDF, a Markdown file or a photo.",
-  languages: "Choose a language",
+  text: "Set any of 25 languages in Settings, and Claudia Cooks can translate a whole recipe into it, including one you bring in as a PDF, a Markdown file or a photo.",
+  languages: "Your language in Settings",
 };
 
 export const keep = {

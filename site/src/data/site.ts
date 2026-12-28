@@ -14,6 +14,8 @@ export const links = {
   download: `${repo}/releases/latest`,
   coffee: "https://buymeacoffee.com/liambsulliva",
   gameIcons: "https://game-icons.net",
+  ccBy3: "https://creativecommons.org/licenses/by/3.0/",
+  ccBy4: "https://creativecommons.org/licenses/by/4.0/",
   solarIcons: "https://github.com/480-Design/Solar-Icon-Set",
 };
 
@@ -21,7 +23,7 @@ const unsplash = "https://unsplash.com/photos";
 
 export const photoCredits = [
   { dish: "tacos", name: "Tai's Captures", href: `${unsplash}/JiRSy0GfqPA` },
-  { dish: "salmon bowl", name: "Anh Nguyen", href: `${unsplash}/kcA-c3f_3FE` },
+  { dish: "tofu bowl", name: "Anh Nguyen", href: `${unsplash}/kcA-c3f_3FE` },
   { dish: "soup", name: "Cala", href: `${unsplash}/w6ftFbPCs9I` },
   { dish: "fried rice", name: "Annie Spratt", href: `${unsplash}/oT7_v-I0hHg` },
   {
