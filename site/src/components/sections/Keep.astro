@@ -1,0 +1,74 @@
+---
+import { Image } from "astro:assets";
+import graphDark from "../../assets/images/graph-dark.png";
+import graphLight from "../../assets/images/graph-light.png";
+import { keep } from "../../content/home";
+import { markdownRecipe } from "../../data/markdownRecipe";
+import CopyButton from "../ui/CopyButton.svelte";
+import ThemePicker from "./ThemePicker.svelte";
+
+const cell = "leaf-lg min-w-0 overflow-hidden p-6";
+const title = "serif text-[1.25rem] text-balance";
+const graphs = [
+  { src: graphLight, class: "dark:hidden" },
+  { src: graphDark, class: "hidden dark:block" },
+];
+const diaryFields = [
+  { label: "Recipe name", value: markdownRecipe.title },
+  { label: "Servings", value: markdownRecipe.servings },
+];
+---
+
+<section class="wrap py-[clamp(2.8rem,4.6vw,4rem)]">
+  <h2 class="section-title">{keep.title}</h2>
+  <div class="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-12">
+    <div class={`${cell} bg-surface flex flex-col pb-0 lg:col-span-7`}>
+      <h3 class={title}>{keep.graph}</h3>
+      <div class="relative -mx-6 mt-[1.2rem] min-h-56 flex-1 overflow-hidden sm:min-h-72">
+        {graphs.map(({ src, class: visibility }) => (
+          <Image
+            class={`absolute -top-[15%] -left-[68%] w-[210%] max-w-none sm:-left-[26%] sm:w-[135%] ${visibility}`}
+            src={src}
+            alt={keep.graphAlt}
+            widths={[800, 1200, 1700, 2268]}
+            sizes="(min-width: 1001px) 850px, (min-width: 641px) 135vw, 210vw"
+            quality={75}
+          />
+        ))}
+      </div>
+    </div>
+    <div class={`${cell} bg-butter text-on-color lg:col-span-5`}>
+      <h3 class={title}>{keep.markdown}</h3>
+      <pre
+        class="mt-4 overflow-auto font-mono text-[0.88rem] leading-[1.75] font-medium"
+        tabindex="0"
+      >{markdownRecipe.file}</pre>
+    </div>
+    <div
+      class={`${cell} bg-coral text-on-color flex flex-col items-start gap-4 lg:col-span-5`}
+    >
+      <h3 class={title}>{keep.diary}</h3>
+      <dl class="w-full">
+        {diaryFields.map(({ label, value }) => (
+          <div class="border-ink/20 grid grid-cols-[1fr_auto] items-center border-b py-2">
+            <dt class="text-[0.9rem]">{label}</dt>
+            <dd class="row-start-2 font-semibold">{value}</dd>
+            <dd class="col-start-2 row-span-2 row-start-1">
+              <CopyButton
+                client:idle
+                isIconOnly
+                text={value}
+                label={`Copy ${label.toLowerCase()}`}
+              />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p>{keep.diaryText}</p>
+    </div>
+    <div class={`${cell} bg-surface lg:col-span-7`}>
+      <h3 class={`${title} mb-4`}>{keep.themes}</h3>
+      <ThemePicker client:idle />
+    </div>
+  </div>
+</section>

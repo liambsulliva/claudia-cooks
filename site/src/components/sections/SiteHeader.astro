@@ -1,0 +1,34 @@
+---
+import { links, site } from "../../data/site";
+import ThemeToggle from "../ui/ThemeToggle.astro";
+
+const icon = `${import.meta.env.BASE_URL.replace(/\/$/, "")}/icon.svg`;
+---
+
+<header class="wrap relative z-5 flex h-17 items-center justify-between sm:h-20">
+  <a
+    class="serif flex items-center gap-[0.6rem] text-[1.3rem] font-bold tracking-[-0.04em] sm:text-2xl"
+    href="#top"
+  >
+    <img
+      class="size-[34px] sm:size-10"
+      src={icon}
+      width="40"
+      height="40"
+      alt=""
+    />
+    {site.name}
+  </a>
+  <nav class="flex items-center gap-[0.35rem]" aria-label="Main">
+    <a class="ghost hidden sm:inline-flex" href={links.repo}>
+      GitHub
+    </a>
+    <ThemeToggle />
+    <a
+      class="leaf-sm squish bg-button text-button-text hidden min-h-10 items-center px-[1.1rem] text-[0.95rem] font-semibold sm:inline-flex"
+      href="#install"
+    >
+      Download
+    </a>
+  </nav>
+</header>

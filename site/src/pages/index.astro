@@ -1,0 +1,24 @@
+---
+import Hero from "../components/hero/Hero.astro";
+import BringIn from "../components/sections/BringIn.astro";
+import Cooking from "../components/sections/Cooking.astro";
+import Dishes from "../components/sections/Dishes.astro";
+import Install from "../components/sections/Install.astro";
+import Keep from "../components/sections/Keep.astro";
+import SiteFooter from "../components/sections/SiteFooter.astro";
+import SiteHeader from "../components/sections/SiteHeader.astro";
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout>
+  <SiteHeader />
+  <main id="top">
+    <Hero />
+    <Dishes />
+    <Cooking />
+    <BringIn />
+    <Keep />
+    <Install />
+  </main>
+  <SiteFooter />
+</BaseLayout>

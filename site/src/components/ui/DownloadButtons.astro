@@ -1,0 +1,24 @@
+---
+import { links } from "../../data/site";
+import CopyButton from "./CopyButton.svelte";
+
+interface Props {
+  href: string;
+  class?: string;
+}
+
+const { href, class: className } = Astro.props;
+---
+
+<div class={className}>
+  <a class="solid-button hidden sm:inline-flex" href={href}>
+    Download for Mac
+  </a>
+  <div class="grid sm:hidden">
+    <CopyButton
+      client:idle
+      text={links.repo}
+      label="Copy the link for your Mac"
+    />
+  </div>
+</div>

@@ -1,0 +1,210 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  --breakpoint-*: initial;
+  --breakpoint-xs: 381px;
+  --breakpoint-sm: 641px;
+  --breakpoint-lg: 1001px;
+
+  --font-sans: "Geist Sans", system-ui, sans-serif;
+  --font-display: "Fraunces Variable", Georgia, serif;
+  --font-paper:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "Geist Sans", sans-serif;
+  --font-hand: "Bradley Hand", "Segoe Print", Georgia, serif;
+  --font-mono: ui-monospace, Menlo, monospace;
+
+  --color-page: #f6efde;
+  --color-band: #dce2ca;
+  --color-surface: #ece5cf;
+  --color-card: #fff8e8;
+  --color-text: #263e32;
+  --color-muted: #4f5a47;
+  --color-line: #d0d0b6;
+  --color-sage: #b9c49c;
+  --color-butter: #e8d49c;
+  --color-coral: #d4a091;
+  --color-moss: #617957;
+  --color-button: #263e32;
+  --color-button-text: #fff8e8;
+  --color-on-color: #263e32;
+
+  --color-ink: #263e32;
+  --color-cream: #fff8e8;
+  --color-accept: #245c2f;
+  --color-reject: #8a2f22;
+  --color-amount: rgb(198 173 214 / 0.42);
+  --color-time: rgb(169 201 210 / 0.42);
+  --color-added: rgb(175 197 135 / 0.42);
+  --color-removed: rgb(233 160 149 / 0.36);
+
+  --ease-bounce: cubic-bezier(0.3, 1.5, 0.5, 1);
+  --animate-pop: pop 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+  --animate-hop: hop 0.5s var(--ease-bounce) both;
+
+  @keyframes pop {
+    from {
+      transform: scale(0.92);
+      opacity: 0;
+    }
+  }
+
+  @keyframes hop {
+    40% {
+      transform: translateY(-5px) rotate(14deg);
+    }
+  }
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    font-size: 93.75%;
+    scroll-behavior: smooth;
+  }
+
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --color-page: #0f0f0f;
+    --color-band: #1a1a1a;
+    --color-surface: #1a1a1a;
+    --color-card: #242424;
+    --color-text: #f0e6cf;
+    --color-muted: #cfd2bf;
+    --color-line: #333333;
+    --color-sage: #a7b48c;
+    --color-butter: #cbbb81;
+    --color-coral: #bc8174;
+    --color-button: #cbbb81;
+    --color-button-text: #263e32;
+    --color-on-color: #14231b;
+  }
+
+  body {
+    overflow-x: clip;
+    background: var(--color-page);
+    color: var(--color-text);
+    font: 400 1.0625rem/1.65 var(--font-sans);
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+  }
+
+  @media (width >= 1001px) {
+    :root {
+      font-size: 87.5%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+      transition: none !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@utility wrap {
+  width: min(100% - 2.5rem, 75rem);
+  margin-inline: auto;
+
+  @media (width >= 1001px) {
+    width: min(100% - 2.5rem, 1080px);
+  }
+}
+
+@utility serif {
+  font-family: var(--font-display);
+  font-variation-settings:
+    "SOFT" 50,
+    "WONK" 1;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.12;
+}
+
+@utility section-title {
+  @apply serif;
+  font-size: clamp(1.9rem, 3.2vw, 2.75rem);
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+
+@utility leaf-xs {
+  border-radius: 3px 9px 9px 9px;
+}
+
+@utility leaf-sm {
+  border-radius: 4px 13px 13px 13px;
+}
+
+@utility leaf-md {
+  border-radius: 5px 17px 17px 17px;
+}
+
+@utility leaf-lg {
+  border-radius: 8px 28px 28px 28px;
+}
+
+@utility squish {
+  transition: transform 0.46s cubic-bezier(0.34, 2.1, 0.5, 1);
+
+  &:active:not(:disabled) {
+    transform: scale(0.965);
+    transition: transform 0.09s ease-out;
+  }
+}
+
+@utility ghost {
+  @apply inline-flex min-h-10 squish items-center gap-2 leaf-sm px-[0.8rem] py-[0.3rem] font-medium whitespace-nowrap;
+
+  &:hover {
+    background: color-mix(in srgb, currentColor 9%, transparent);
+  }
+}
+
+@utility solid-button {
+  @apply inline-flex min-h-13 squish items-center justify-center leaf-md bg-button px-[1.6rem] py-[0.6rem] font-semibold text-button-text;
+}
+
+@utility round-button {
+  @apply grid size-11 flex-none squish place-items-center bg-ink/13;
+  border-radius: 5px 15px 15px 15px;
+
+  &:disabled {
+    opacity: 0.4;
+  }
+}
+
+/* each hill reads these, so dark mode can turn them gray without touching the cards */
+@utility hill-colors {
+  --hill-back: var(--color-coral);
+  --hill-side: var(--color-sage);
+  --hill-middle: var(--color-butter);
+  --hill-front: var(--color-moss);
+
+  @variant dark {
+    --hill-back: #26231f;
+    --hill-side: #2f2b26;
+    --hill-middle: #3b3730;
+    --hill-front: #1c1a17;
+  }
+}
+
+@utility big-number {
+  @apply serif tabular-nums;
+  font-size: clamp(2.6rem, 4.6vw, 3.9rem);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1;
+}

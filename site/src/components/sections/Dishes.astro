@@ -1,0 +1,10 @@
+---
+import { dishes } from "../../content/home";
+import DishPicker from "./DishPicker.svelte";
+---
+
+<section class="wrap py-[clamp(2.8rem,4.6vw,4rem)]">
+  <h2 class="section-title">{dishes.title}</h2>
+  <p class="text-muted mt-[0.7rem]">{dishes.text}</p>
+  <DishPicker client:idle />
+</section>

@@ -1,0 +1,45 @@
+---
+import "@fontsource-variable/fraunces/full.css";
+import "@fontsource/geist-sans/latin-400.css";
+import "@fontsource/geist-sans/latin-500.css";
+import "@fontsource/geist-sans/latin-600.css";
+import "../styles/global.css";
+import fraunces from "@fontsource-variable/fraunces/files/fraunces-latin-full-normal.woff2?url";
+import geist from "@fontsource/geist-sans/files/geist-sans-latin-400-normal.woff2?url";
+import IconSprite from "../components/icons/IconSprite.astro";
+import { site } from "../data/site";
+
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+const url = new URL(`${base}/`, Astro.site);
+const image = new URL(`${base}/og.png`, Astro.site);
+---
+
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{site.name}</title>
+    <meta name="description" content={site.description} />
+    <link rel="canonical" href={url} />
+    <link rel="icon" type="image/svg+xml" href={`${base}/icon.svg`} />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={site.name} />
+    <meta property="og:description" content={site.description} />
+    <meta property="og:url" content={url} />
+    <meta property="og:image" content={image} />
+    <meta name="twitter:card" content="summary_large_image" />
+    {[fraunces, geist].map((font) => (
+      <link rel="preload" href={font} as="font" type="font/woff2" crossorigin />
+    ))}
+    <script is:inline>
+      document.documentElement.dataset.theme =
+        localStorage.getItem("theme") ??
+        (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    </script>
+  </head>
+  <body>
+    <IconSprite />
+    <slot />
+  </body>
+</html>

@@ -1,0 +1,39 @@
+---
+import { cooking } from "../../content/home";
+import ServingsCard from "./ServingsCard.svelte";
+import TimerCard from "./TimerCard.svelte";
+
+const card =
+  "leaf-lg text-on-color flex flex-col gap-[1.1rem] p-[1.6rem] lg:min-h-64 [&>astro-island]:contents";
+const conversions = [
+  { label: "Celsius", value: "190°C" },
+  { label: "Gas mark", value: "5" },
+];
+---
+
+<section class="wrap py-[clamp(2.8rem,4.6vw,4rem)]">
+  <h2 class="section-title">{cooking.title}</h2>
+  <div class="mt-8 grid gap-4 lg:grid-cols-3">
+    <div class={`${card} bg-butter`}>
+      <h3 class="serif text-[1.25rem]">Scale the servings</h3>
+      <ServingsCard client:idle />
+    </div>
+    <div class={`${card} bg-coral`}>
+      <h3 class="serif text-[1.25rem]">Convert amounts and heat</h3>
+      <p class="big-number">375°F</p>
+      <dl class="mt-auto grid gap-1">
+        {conversions.map(({ label, value }) => (
+          <div class="flex justify-between gap-4">
+            <dt>{label}</dt>
+            <dd class="font-semibold tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+    <div class={`${card} bg-sage`}>
+      <h3 class="serif text-[1.25rem]">Start a timer from a step</h3>
+      <TimerCard client:idle />
+      <p class="mt-auto">{cooking.timerStep}</p>
+    </div>
+  </div>
+</section>
