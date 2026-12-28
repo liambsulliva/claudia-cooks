@@ -146,7 +146,8 @@ do {
     let target = p.position(of: "Tofu")!
     let start = CGPoint(x: target.x < size.width / 2 ? target.x + 260 : target.x - 260, y: target.y)
     let zone: CGFloat = 104
-    var deepest: CGFloat = 0, jump: CGFloat = 0, turn: CGFloat = 0
+    let circles: CGFloat = 44
+    var deepest: CGFloat = 0, circleOverlap: CGFloat = 0, jump: CGFloat = 0, turn: CGFloat = 0
     var last = target, lastMove = CGVector.zero
     func track() {
         let now = p.position(of: "Tofu")!
@@ -154,7 +155,9 @@ do {
         jump = max(jump, hypot(move.dx, move.dy))
         turn = max(turn, hypot(move.dx - lastMove.dx, move.dy - lastMove.dy))
         (last, lastMove) = (now, move)
-        deepest = max(deepest, zone - gap(now, p.position(of: "Rice")!))
+        let d = gap(now, p.position(of: "Rice")!)
+        deepest = max(deepest, zone - d)
+        circleOverlap = max(circleOverlap, circles - d)
     }
     for step in 1...40 {
         let t = CGFloat(step) / 40
@@ -164,10 +167,99 @@ do {
     }
     p.release()
     while !p.isSettled { p.step(deltaTime: 1 / 60); track() }
-    print("contact: sinks", deepest, "largest move in a frame", jump, "largest change between frames", turn)
-    expect(deepest > 12, "a dragged node can't sink into its neighbor")
+    print("contact: zone sink", deepest, "circle overlap", circleOverlap, "largest move in a frame", jump, "largest change between frames", turn)
+    expect(circleOverlap <= 0, "dragged node overlapped its neighbor")
+    expect(deepest < 12, "dragged node sank into its neighbor")
     expect(turn < 6, "contact is abrupt")
     expect(hypot(lastMove.dx, lastMove.dy) < 0.5, "stops with a snap")
+}
+
+// dragging a dense hub must not squeeze its neighbors' circles or labels together while held
+func hubGraph(_ linked: Int, _ extra: Int) -> IngredientGraphData {
+    let nodes = (0...(linked + extra)).map { i in
+        IngredientGraphNode(id: String(format: "n%03d", i), name: "Ingredient \(i)", amount: nil, category: nil, occurrenceCount: i == 0 ? 6 : i % 5 + 1)
+    }
+    var edges: [IngredientGraphEdge] = []
+    func link(_ a: Int, _ b: Int, _ c: Int) {
+        edges.append(IngredientGraphEdge(id: "\(a)-\(b)", sourceID: nodes[a].id, targetID: nodes[b].id, recipeCount: c))
+    }
+    for i in 1...linked {
+        link(0, i, i % 4 + 1)
+        if i > 1 { link(i - 1, i, 1) }
+        if i > 4 { link(i - 4, i, 1) }
+    }
+    for i in (linked + 1)..<(linked + extra + 1) {
+        link(i - 1, i, 1)
+        link(i - linked / 2, i, 1)
+    }
+    return IngredientGraphData(nodes: nodes, edges: edges)
+}
+
+func hubOverlap(_ p: IngredientGraphPhysics, _ g: IngredientGraphData) -> (circle: CGFloat, label: CGFloat) {
+    let s = p.scale
+    let q = g.nodes.map { p.position(of: $0.id)! }
+    let r = g.nodes.map { g.radius(for: $0) * s }
+    let labels = q.indices.map { i in CGRect(x: q[i].x - 50 * s, y: q[i].y + r[i] + 5 * s, width: 100 * s, height: 14 * s) }
+    var dc: CGFloat = 0, dl: CGFloat = 0
+    for i in q.indices {
+        for j in (i + 1)..<q.count {
+            let oc = (r[i] + r[j] - gap(q[i], q[j])) / s
+            if oc > 0 { dc = max(dc, oc) }
+            if labels[i].intersects(labels[j]) {
+                let inter = labels[i].intersection(labels[j])
+                dl = max(dl, min(inter.width, inter.height) / s)
+            }
+            let cx1 = min(max(q[i].x, labels[j].minX), labels[j].maxX)
+            let cy1 = min(max(q[i].y, labels[j].minY), labels[j].maxY)
+            dl = max(dl, (r[i] - hypot(q[i].x - cx1, q[i].y - cy1)) / s)
+            let cx2 = min(max(q[j].x, labels[i].minX), labels[i].maxX)
+            let cy2 = min(max(q[j].y, labels[i].minY), labels[i].maxY)
+            dl = max(dl, (r[j] - hypot(q[j].x - cx2, q[j].y - cy2)) / s)
+        }
+    }
+    return (dc, dl)
+}
+
+do {
+    let hub = hubGraph(26, 24)
+    let hubSize = CGSize(width: 1100, height: 800)
+    var worstCircle: CGFloat = 0, heldCircle: CGFloat = 0, heldLabel: CGFloat = 0, jitter: CGFloat = 0
+    for seed in UInt64(1)...4 {
+        var p = IngredientGraphPhysics(graph: hub, size: hubSize, seed: seed)
+        p.settle()
+        let s = p.scale
+        let origin = p.position(of: "n000")!
+        var last = p.positions
+        for frame in 1...180 {
+            let t = CGFloat(frame)
+            let at = frame <= 120
+                ? CGPoint(x: min(max(origin.x + 260 * sin(t / 19), 90), 1010), y: min(max(origin.y + 180 * sin(t / 13), 140), 700))
+                : p.position(of: "n000")!
+            p.hold("n000", at: at)
+            p.step(deltaTime: 1 / 60)
+            let now = p.positions
+            if frame > 165 {
+                for node in hub.nodes where node.id != "n000" {
+                    jitter = max(jitter, gap(now[node.id]!, last[node.id]!) / s)
+                }
+            }
+            last = now
+            let overlap = hubOverlap(p, hub)
+            worstCircle = max(worstCircle, overlap.circle)
+            if frame == 180 {
+                heldCircle = max(heldCircle, overlap.circle)
+                heldLabel = max(heldLabel, overlap.label)
+            }
+        }
+        p.release()
+        rest(&p)
+        check(p, hub, hubSize, seed)
+    }
+    print("hub drag: worst circle", worstCircle, "held circle", heldCircle, "held label", heldLabel, "jitter", jitter)
+    expect(worstCircle <= 2.0, "hub drag circles overlapped: \(worstCircle)")
+    expect(heldCircle <= 0.1, "held hub circles overlapped: \(heldCircle)")
+    expect(heldLabel <= 0.5, "held hub labels overlapped: \(heldLabel)")
+    expect(jitter < 4.0, "held hub jittered: \(jitter)")
 }
 singleLinks /= CGFloat(graph.edges.filter { $0.recipeCount == 1 }.count * snapshots.count)
 sharedLinks /= CGFloat(graph.edges.filter { $0.recipeCount > 1 }.count * snapshots.count)

@@ -15,6 +15,7 @@ struct IngredientGraphData: Equatable {
     let maxNodeOccurrences: Int
     let maxEdgeRecipeCount: Int
     let nodeIDsByRecipe: [UUID: Set<String>]
+    let layoutKey: String
 
     init(
         nodes: [IngredientGraphNode] = [],
@@ -30,6 +31,8 @@ struct IngredientGraphData: Equatable {
         self.maxNodeOccurrences = maxNodeOccurrences
         self.maxEdgeRecipeCount = maxEdgeRecipeCount
         self.nodeIDsByRecipe = nodeIDsByRecipe
+        self.layoutKey = nodes.map { "\($0.id):\($0.occurrenceCount)" }.joined(separator: "|")
+            + edges.map { "\($0.id):\($0.recipeCount)" }.joined(separator: "|")
     }
 
     var visibleCategories: [IngredientCategory] {
@@ -99,11 +102,6 @@ struct IngredientGraphData: Equatable {
         "\(nodes.count) ingredients · \(edges.count) links · \(recipeCount) recipes"
     }
 
-    var layoutKey: String {
-        nodes.map { "\($0.id):\($0.occurrenceCount)" }.joined(separator: "|")
-            + edges.map { "\($0.id):\($0.recipeCount)" }.joined(separator: "|")
-    }
-
     func radius(for node: IngredientGraphNode) -> CGFloat {
         min(22 + CGFloat(node.occurrenceCount - 1) * 4, 36)
     }
@@ -169,38 +167,68 @@ enum IngredientGraphMarkdown {
 
 enum IngredientGraphBuilder {
     private(set) static var buildCount = 0
+    private(set) static var recipeEntryBuildCount = 0
     private static var lastBuild: (source: IngredientGraphSource, graph: IngredientGraphData)?
+    private static var cachedCatalogue: [[String]] = []
+    private static var cachedRecipeEntries: [UUID: CachedRecipeEntries] = [:]
 
     //* keeps the last graph, so the graph screen and the chip suggestions share one build per library change
     @MainActor
     static func build(recipes: [SavedRecipe]) -> IngredientGraphData {
         let liveNames = IngredientGraphMarkdown.names(for: recipes)
+        let catalogue = IngredientCategory.allCases.map(IngredientCatalog.options)
         let source = IngredientGraphSource(
             recipes: recipes,
             liveNames: liveNames,
-            catalogue: IngredientCategory.allCases.map(IngredientCatalog.options)
+            catalogue: catalogue
         )
         if let lastBuild, lastBuild.source == source {
             return lastBuild.graph
         }
 
-        let graph = uncachedGraph(for: recipes, liveNames: liveNames)
+        let graph = uncachedGraph(for: recipes, liveNames: liveNames, catalogue: catalogue)
         buildCount += 1
         lastBuild = (source, graph)
         return graph
     }
 
     @MainActor
-    private static func uncachedGraph(for recipes: [SavedRecipe], liveNames: [UUID: [String]]) -> IngredientGraphData {
+    private static func uncachedGraph(
+        for recipes: [SavedRecipe],
+        liveNames: [UUID: [String]],
+        catalogue: [[String]]
+    ) -> IngredientGraphData {
+        if cachedCatalogue != catalogue {
+            cachedRecipeEntries.removeAll()
+            cachedCatalogue = catalogue
+        }
+
+        var nextCache: [UUID: CachedRecipeEntries] = [:]
+        nextCache.reserveCapacity(recipes.count)
         var pendingEntries: [IngredientGraphEntry] = []
 
         for recipe in recipes where !recipe.isBlank {
-            pendingEntries.append(contentsOf: entries(for: recipe, liveNames: liveNames[recipe.id] ?? []))
+            let live = liveNames[recipe.id] ?? []
+            let key: RecipeEntriesKey = live.isEmpty
+                ? .stored(recipe.ingredientEntries, recipe.selections)
+                : .live(live)
+
+            if let cached = cachedRecipeEntries[recipe.id], cached.key == key {
+                nextCache[recipe.id] = cached
+                pendingEntries.append(contentsOf: cached.entries)
+            } else {
+                var parsed = entries(for: recipe, liveNames: live)
+                parsed.removeAll { entry in
+                    RecipeMarkdownIngredientsParser.isLikelyStepContent(entry.name)
+                        || IngredientCatalogIndex.isOnlyPreparation(entry.name)
+                }
+                recipeEntryBuildCount += 1
+                nextCache[recipe.id] = CachedRecipeEntries(key: key, entries: parsed)
+                pendingEntries.append(contentsOf: parsed)
+            }
         }
 
-        pendingEntries.removeAll { entry in
-            RecipeMarkdownIngredientsParser.isLikelyStepContent(entry.name) || IngredientCatalogIndex.isOnlyPreparation(entry.name)
-        }
+        cachedRecipeEntries = nextCache
 
         guard !pendingEntries.isEmpty else {
             return .empty
@@ -213,9 +241,10 @@ enum IngredientGraphBuilder {
         var nodeAccumulators: [String: IngredientNodeAccumulator] = [:]
         var edgeCounts: [IngredientEdgeKey: Int] = [:]
         var nodeIDsByRecipe: [UUID: Set<String>] = [:]
+        let catalogIndex = IngredientCatalogIndex.current
 
         let nodeIDsByKey = Dictionary(grouping: entries, by: \.key).mapValues { group in
-            let name = displayName(for: group)
+            let name = displayName(for: group, index: catalogIndex)
             let id = IngredientLineParser.normalizedName(for: name)
             nodeAccumulators[id] = IngredientNodeAccumulator(
                 name: name,
@@ -292,26 +321,27 @@ enum IngredientGraphBuilder {
     }
 
     //* names the node after its catalogue item, or else after the shortest spelling in the library
-    private static func displayName(for group: [IngredientGraphEntry]) -> String {
-        IngredientCatalogIndex.current.catalogueName(forKey: group[0].key)
+    private static func displayName(for group: [IngredientGraphEntry], index: IngredientCatalogIndex) -> String {
+        index.catalogueName(forKey: group[0].key)
             ?? group.map(\.name).min { ($0.count, $0) < ($1.count, $1) }
             ?? group[0].name
     }
 
     private static func entries(for recipe: SavedRecipe, liveNames: [String]) -> [IngredientGraphEntry] {
+        let index = IngredientCatalogIndex.current
         let names = liveNames.isEmpty
             ? recipe.ingredientEntries.flatMap { RecipeMarkdownIngredientsParser.ingredientNames(inLine: $0.name, amount: $0.quantity) }
             : liveNames
-        let entries = names.map { entry(named: $0, recipeID: recipe.id) }
-        return entries.isEmpty ? selectionEntries(for: recipe) : entries
+        let entries = names.map { entry(named: $0, recipeID: recipe.id, index: index) }
+        return entries.isEmpty ? selectionEntries(for: recipe, index: index) : entries
     }
 
     private static func entry(
         named name: String,
         recipeID: UUID,
+        index: IngredientCatalogIndex,
         pickedCategory: IngredientCategory? = nil
     ) -> IngredientGraphEntry {
-        let index = IngredientCatalogIndex.current
         // "chicken breast" and "chicken thighs" are both the catalogue's Chicken
         let food = index.itemNames(for: name).first ?? name
         return IngredientGraphEntry(
@@ -322,7 +352,7 @@ enum IngredientGraphBuilder {
         )
     }
 
-    private static func selectionEntries(for recipe: SavedRecipe) -> [IngredientGraphEntry] {
+    private static func selectionEntries(for recipe: SavedRecipe, index: IngredientCatalogIndex) -> [IngredientGraphEntry] {
         let selections = RecipeSelections(stored: recipe.selections)
         var entries: [IngredientGraphEntry] = []
 
@@ -334,7 +364,7 @@ enum IngredientGraphBuilder {
                 }
 
                 entries.append(
-                    entry(named: base, recipeID: recipe.id, pickedCategory: category)
+                    entry(named: base, recipeID: recipe.id, index: index, pickedCategory: category)
                 )
             }
 
@@ -344,7 +374,7 @@ enum IngredientGraphBuilder {
                 }
 
                 entries.append(
-                    entry(named: otherIngredient, recipeID: recipe.id, pickedCategory: category)
+                    entry(named: otherIngredient, recipeID: recipe.id, index: index, pickedCategory: category)
                 )
             }
         }
@@ -381,6 +411,16 @@ private struct IngredientGraphSource: Equatable {
     let recipes: [SavedRecipe]
     let liveNames: [UUID: [String]]
     let catalogue: [[String]]
+}
+
+private enum RecipeEntriesKey: Equatable {
+    case live([String])
+    case stored([GeneratedIngredient], StoredRecipeSelections)
+}
+
+private struct CachedRecipeEntries {
+    let key: RecipeEntriesKey
+    let entries: [IngredientGraphEntry]
 }
 
 private struct IngredientGraphEntry: Equatable {
