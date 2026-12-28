@@ -109,6 +109,14 @@ let stored = StoredRecipeSelections(otherText: ["produce": "ramps,Nopales , Sals
 precondition(RecipeSelections(stored: stored).customItems(for: .produce) == ["ramps", "Nopales", "Salsify", "Fennel"])
 precondition(RecipeSelections(stored: stored).stored == stored)
 
+// a pick the catalogue dropped turns into a custom chip, and a typed item it gained turns into a pick
+let older = RecipeSelections(stored: StoredRecipeSelections(
+    selectedOptions: ["aromatics": ["Garlic", "Turmeric Root"], "protein": ["Chicken · Thigh"]], otherText: ["spices": "cilantro, Sumac"]
+))
+precondition(older.selectedOptions == [.aromatics: ["Garlic"], .protein: ["Chicken · Thigh"], .spices: ["Cilantro"]])
+precondition(older.otherText == [.aromatics: "Turmeric Root", .spices: "Sumac"])
+precondition(RecipeSelections(stored: older.stored) == older)
+
 // the open recipe: unpicking and picking again leaves it as generated, and an unpicked removal touches nothing
 func recipe() -> GeneratedRecipe {
     var recipe = GeneratedRecipe(

@@ -35,6 +35,7 @@ extension RecipeSelections {
             }
             result[category] = entry.value
         }
+        matchCatalogue()
         customPrompt = stored.customPrompt
     }
 

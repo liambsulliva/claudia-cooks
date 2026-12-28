@@ -61,7 +61,8 @@ enum IngredientChipChange {
 
     private static func foods(in ingredients: [GeneratedIngredient]) -> [Food] {
         ingredients.flatMap { RecipeMarkdownIngredientsParser.ingredientNames(inLine: $0.displayLine) }.map { name in
-            guard let option = IngredientCatalogIndex.current.itemNames(for: name).first else {
+            let index = IngredientCatalogIndex.current
+            guard let option = index.itemNames(for: name).first ?? index.itemName(ofType: name) else {
                 return Food(key: key(of: name), option: nil, type: nil)
             }
             return Food(key: key(of: option), option: option, type: type(of: option, in: name))

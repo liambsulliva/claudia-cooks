@@ -216,7 +216,7 @@ for (line, wanted) in [
     ("chicken stock", "Chicken Broth"),
     // these are other foods, or ones the catalogue doesn't list
     ("rice milk", "rice milk"), ("rice flour", "rice flour"), ("chicken sausage", "chicken sausage"), ("garlic powder", "garlic powder"),
-    ("sliced almonds", "sliced almonds"), ("sliced celery stalks", "sliced celery stalks"), ("salt", "salt"), ("half and half", "half and half"),
+    ("sliced almonds", "sliced almonds"), ("sliced celery stalks", "Celery"), ("salt", "salt"), ("half and half", "half and half"),
 ] {
     expect(nodeNames([line]), [wanted], "the node of \(line)")
 }
