@@ -522,13 +522,13 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             unitLine,
             prefBlock,
             """
-            Adapt the number of steps to the dish. Omit S or K if unnecessary. Use these markers:
+            Write 3 to 6 steps. Group the actions that belong together into one step, as a short paragraph of 2 to 4 sentences on one line. Omit S or K if unnecessary. Use these markers:
             T: Dish Title
             S: One-sentence summary.
             I:
             \(language.ingredientLinesExample(measurementSystem: measurementSystem))
             P:
-            1. Concise cooking step.
+            1. Short paragraph of related actions.
             K:
             1. Concise tip.\(macroLine)
             \(RecipeFigure.guidance(for: framework, example: language.sectionExample))
