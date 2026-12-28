@@ -13,7 +13,7 @@ extension IngredientContextStore {
 extension IngredientContextArchive {
     static var library: IngredientContextArchive {
         IngredientContextArchive(
-            directory: RecipePreferenceCache.defaultLibraryURL()
+            directory: RecipePreferenceCache.privateURL()
                 .appendingPathComponent(folderName, isDirectory: true)
         )
     }

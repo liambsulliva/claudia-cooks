@@ -6,6 +6,15 @@
 import CryptoKit
 import Foundation
 import OSLog
+#if os(iOS)
+import TurboFieldfare
+import TurboFieldfareServerCore
+
+typealias ModelConnection = ServerModelSession
+#else
+//* where the engine takes its requests, the helper's address on the Mac
+typealias ModelConnection = URL
+#endif
 
 @MainActor
 final class TurboFieldfareBackend: RecipeInferenceBackend {
@@ -92,6 +101,10 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         for framework: RecipeFramework,
         selections: RecipeSelections? = nil
     ) {
+        // a warm-up would spend an iPhone's battery on recipes nobody asked for
+        #if os(iOS)
+        return
+        #else
         guard TurboFieldfareModelStore.isHardwareSupported,
               TurboFieldfareModelStore.isInstalled() else {
             return
@@ -149,7 +162,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             }
 
             do {
-                let baseURL = try await self.serverController.ensureRunning()
+                let connection = try await self.serverController.ensureRunning()
                 guard self.shouldCommitPrewarm(generation: generation),
                       await !InferenceActivityTracker.shared.isBusy else {
                     return
@@ -167,7 +180,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                     ChatMessage(role: "user", content: ingredientPrefix ?? ".")
                 ]
                 _ = try await self.streamChatCompletion(
-                    baseURL: baseURL,
+                    connection: connection,
                     messages: messages,
                     maxCompletionTokens: 1,
                     temperature: 0.0,
@@ -183,6 +196,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 // warmup is best-effort and never blocks user actions
             }
         }
+        #endif
     }
 
     func generateRecipe(
@@ -197,7 +211,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             Task { await InferenceActivityTracker.shared.end() }
         }
 
-        let baseURL = try await serverController.ensureRunning()
+        let connection = try await serverController.ensureRunning()
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
         let macroPromptMode = RecipeMacroCalculator.promptMode(includeMacros: includeMacros)
         let language = RecipeGenerationLanguagePreferenceStore.language(for: selections)
@@ -231,7 +245,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         var didEmitFirstPartial = false
         var lastParseInstant: ContinuousClock.Instant?
         let completion = try await streamChatCompletion(
-            baseURL: baseURL,
+            connection: connection,
             messages: requestMessages,
             maxCompletionTokens: Self.maxRecipeTokens,
             temperature: 0.65
@@ -308,7 +322,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             Task { await InferenceActivityTracker.shared.end() }
         }
 
-        let baseURL = try await serverController.ensureRunning()
+        let connection = try await serverController.ensureRunning()
         let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
         let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
@@ -343,7 +357,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         var lastEmittedChanges: [RecipeEditAppliedChange] = []
         var lastEmitInstant: ContinuousClock.Instant?
         let completion = try await streamChatCompletion(
-            baseURL: baseURL,
+            connection: connection,
             messages: requestMessages,
             maxCompletionTokens: maxEditTokens,
             temperature: 0.2
@@ -417,10 +431,10 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         continuationState = nil
         warmedPrefixKey = nil
 
-        let baseURL = try await serverController.ensureRunning()
+        let connection = try await serverController.ensureRunning()
 
         let completion = try await streamChatCompletion(
-            baseURL: baseURL,
+            connection: connection,
             messages: [
                 ChatMessage(role: "system", content: request.systemPrompt),
                 ChatMessage(role: "user", content: Self.sanitizeUntrustedInput(request.userPrompt))
@@ -446,7 +460,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
     func summarizePreferenceCache(_ cacheText: String) async throws -> String {
         cancelPendingPrewarm()
-        let baseURL = try await serverController.ensureRunning()
+        let connection = try await serverController.ensureRunning()
         let messages = [
             ChatMessage(
                 role: "system",
@@ -462,7 +476,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         ]
 
         let completion = try await streamChatCompletion(
-            baseURL: baseURL,
+            connection: connection,
             messages: messages,
             maxCompletionTokens: 180,
             temperature: 0.1
@@ -611,7 +625,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         .joined(separator: ", ")
     }
 
-    // MARK: - HTTP SSE client
+    // MARK: - Model connection
 
     private struct StreamedCompletion: Sendable {
         let content: String
@@ -620,6 +634,66 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let metrics: InferenceMetrics
     }
 
+    #if os(iOS)
+    //* the engine runs inside the app here, since iOS has no helper processes
+    private func streamChatCompletion(
+        connection: ModelConnection,
+        messages: [ChatMessage],
+        maxCompletionTokens: Int,
+        temperature: Double,
+        onAccumulatedText: ((String) -> Void)? = nil
+    ) async throws -> StreamedCompletion {
+        let request = ValidatedChatRequest(
+            messages: messages.map { GFTokenizer.Message(role: .init(rawValue: $0.role) ?? .user, content: $0.content) },
+            tools: [],
+            stream: true,
+            includeUsage: true,
+            generationConfig: GenerationConfig(
+                maxNewTokens: maxCompletionTokens, temperature: Float(temperature), topK: 64, topP: 0.95
+            ),
+            maximumCompletionTokens: maxCompletionTokens
+        )
+        let started = ContinuousClock.now
+        let (texts, continuation) = AsyncStream.makeStream(of: String.self)
+        let reply = Task.detached(priority: .userInitiated) {
+            defer { continuation.finish() }
+            return try await connection.generate(request) { event in
+                if case .content(let text) = event { continuation.yield(text) }
+            }
+        }
+
+        return try await withTaskCancellationHandler {
+            var accumulated = ""
+            var ttftMilliseconds: Int?
+            for await text in texts where !text.isEmpty {
+                if ttftMilliseconds == nil {
+                    ttftMilliseconds = Self.milliseconds(since: started)
+                    ModelTextSignal.onFirstText?()
+                }
+                accumulated += text
+                onAccumulatedText?(accumulated)
+            }
+            let completion = try await reply.value
+            try Task.checkCancellation()
+            EngineLog.shared.record(completion, ttftMilliseconds: ttftMilliseconds)
+            return StreamedCompletion(
+                content: accumulated,
+                isCutOff: completion.finishReason == "length",
+                metrics: InferenceMetrics(
+                    backend: .turboFieldfare,
+                    modelID: TurboFieldfareModelStore.serverModelID,
+                    promptTokens: completion.usage.promptTokens,
+                    cachedTokens: completion.usage.promptTokensDetails.cachedTokens,
+                    completionTokens: completion.usage.completionTokens,
+                    ttftMilliseconds: ttftMilliseconds,
+                    wallMilliseconds: Self.milliseconds(since: started)
+                )
+            )
+        } onCancel: {
+            reply.cancel()
+        }
+    }
+    #else
     private struct ChatCompletionRequest: Encodable, Sendable {
         struct StreamOptions: Encodable, Sendable {
             let include_usage: Bool
@@ -658,13 +732,13 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     }
 
     private func streamChatCompletion(
-        baseURL: URL,
+        connection: ModelConnection,
         messages: [ChatMessage],
         maxCompletionTokens: Int,
         temperature: Double,
         onAccumulatedText: ((String) -> Void)? = nil
     ) async throws -> StreamedCompletion {
-        let endpoint = baseURL.appendingPathComponent("v1/chat/completions")
+        let endpoint = connection.appendingPathComponent("v1/chat/completions")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -759,6 +833,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         return StreamedCompletion(content: accumulated, isCutOff: isCutOff, metrics: metrics)
     }
+    #endif
 
     private func logMetrics(_ metrics: InferenceMetrics, phase: String) {
         let ttft = metrics.ttftMilliseconds.map(String.init) ?? "n/a"

@@ -122,9 +122,15 @@ enum IngredientGraphMarkdown {
     }
 
     //! has to match RecipePreferenceCache.defaultLibraryURL
-    static var libraryURL = (FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        ?? FileManager.default.temporaryDirectory)
-        .appendingPathComponent("RecipeLibrary", isDirectory: true)
+    static var libraryURL: URL = {
+        #if os(iOS)
+        let (parent, name) = (FileManager.SearchPathDirectory.documentDirectory, "Recipes")
+        #else
+        let (parent, name) = (FileManager.SearchPathDirectory.applicationSupportDirectory, "RecipeLibrary")
+        #endif
+        return (FileManager.default.urls(for: parent, in: .userDomainMask).first ?? FileManager.default.temporaryDirectory)
+            .appendingPathComponent(name, isDirectory: true)
+    }()
 
     private static var pages: [UUID: Page] = [:]
 

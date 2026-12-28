@@ -132,10 +132,6 @@ final class RecipeDropView: NSView {
     }
 }
 
-extension RecipeSourceKind {
-    static let contentTypes: [UTType] = [.pdf, .image] + ["md", "markdown"].compactMap { UTType(filenameExtension: $0) }
-}
-
 extension FocusedValues {
     //* opens the file picker of the window in front, for File > Import
     @Entry var chooseRecipeFiles: (() -> Void)?

@@ -3,7 +3,6 @@
 //  claudia-cooks
 //
 
-import AppKit
 import PDFKit
 
 nonisolated struct RecipeFileReader: RecipeFileReading {
@@ -68,7 +67,12 @@ nonisolated struct RecipeFileReader: RecipeFileReading {
         let bounds = page.bounds(for: .mediaBox)
         let scale = min(2200 / max(bounds.width, bounds.height), 4)
         let picture = page.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
-        guard let image = picture.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
+        #if os(iOS)
+        let image = picture.cgImage
+        #else
+        let image = picture.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        #endif
+        guard let image else { return [] }
         return try RecipePhotoReader.lines(in: image)
     }
 }

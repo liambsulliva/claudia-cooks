@@ -21,7 +21,7 @@ extension TypedIngredientFactsStore {
 extension TypedIngredientFactsArchive {
     static var library: TypedIngredientFactsArchive {
         TypedIngredientFactsArchive(
-            fileURL: RecipePreferenceCache.defaultLibraryURL()
+            fileURL: RecipePreferenceCache.privateURL()
                 .appendingPathComponent(fileName, isDirectory: false)
         )
     }

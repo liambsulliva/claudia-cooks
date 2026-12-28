@@ -3,7 +3,7 @@
 //  claudia-cooks
 //
 
-import AppKit
+import Foundation
 
 enum RecipeSceneMode: String, Equatable, Sendable {
     case off
@@ -86,22 +86,7 @@ enum RecipeMarkdownScene {
 
     private static func ingredientIcon(_ asset: String) -> String {
         if let cached = icons[asset] { return cached }
-        guard let image = NSImage(named: asset), image.size.width > 0, image.size.height > 0 else { return "" }
-        let scale = 96 / max(image.size.width, image.size.height)
-        let width = max(1, Int((image.size.width * scale).rounded()))
-        let height = max(1, Int((image.size.height * scale).rounded()))
-        guard let bitmap = NSBitmapImageRep(
-                  bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8,
-                  samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                  bytesPerRow: 0, bitsPerPixel: 0
-              ),
-              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return "" }
-
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        image.draw(in: CGRect(x: 0, y: 0, width: width, height: height))
-        NSGraphicsContext.restoreGraphicsState()
-        guard let png = bitmap.representation(using: .png, properties: [:]) else { return "" }
+        guard let png = RecipeMarkdownIconImage.png(ofAsset: asset, side: 96) else { return "" }
         let html = #"<img alt="" draggable="false" src="data:image/png;base64,\#(png.base64EncodedString())">"#
         icons[asset] = html
         return html

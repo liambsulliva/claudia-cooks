@@ -196,7 +196,11 @@ nonisolated enum TurboFieldfareError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .unsupportedHardware:
+            #if os(iOS)
+            return "Gemma 4 26B needs an iPhone 15 Pro or later."
+            #else
             return "Gemma 4 26B requires an Apple Silicon Mac with at least 8 GB of unified memory."
+            #endif
         case .insufficientDiskSpace(let availableBytes, let requiredBytes):
             let availableGB = String(format: "%.1f", Double(availableBytes) / 1_000_000_000)
             let requiredGB = String(format: "%.1f", Double(requiredBytes) / 1_000_000_000)
@@ -206,7 +210,11 @@ nonisolated enum TurboFieldfareError: LocalizedError, Sendable {
         case .modelNotInstalled:
             return "Gemma 4 26B is not downloaded yet. Open Settings > Models to download it."
         case .serverStartFailed(let detail):
+            #if os(iOS)
+            return "Gemma 4 26B could not start. \(detail)"
+            #else
             return "TurboFieldfareServer could not start: \(detail)"
+            #endif
         case .httpError(let statusCode, let message):
             return "TurboFieldfareServer returned HTTP \(statusCode): \(message)"
         case .invalidRecipePayload:

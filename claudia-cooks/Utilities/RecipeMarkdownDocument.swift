@@ -150,6 +150,7 @@ enum RecipeMarkdownDocument {
         <head>
         <meta charset="utf-8">
         <meta name="color-scheme" content="light dark">
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
         <style>
         \(stylesheet(framework: framework, includesDiffStyles: true))
         #claudia-content { display: block; margin: 0; padding: 0; }
@@ -165,6 +166,7 @@ enum RecipeMarkdownDocument {
         \(RecipeMarkdownMacroChart.stylesheet)
         \(RecipeMarkdownIngredientIcons.stylesheet)
         \(RecipeMarkdownHeadings.stylesheet)
+        \(focusStylesheet)
         </style>
         </head>
         <body
@@ -177,6 +179,7 @@ enum RecipeMarkdownDocument {
         \(includesEditScript ? editScript(framework: framework) : "")
         \(reviewScript)
         \(scrollScript)
+        \(focusScript)
         window.claudiaInitScene = function() {
         \(RecipeMarkdownScene.script)
         };
@@ -407,6 +410,30 @@ enum RecipeMarkdownDocument {
             };
         })();
         """
+
+    //* one change at a time, for the iPhone's review bar
+    #if os(iOS)
+    private static let focusStylesheet = """
+        .diff-action { display: none; }
+        [data-change-id].is-later { opacity: .55; }
+        """
+
+    private static let focusScript = """
+        window.claudiaFocusChange = function(id) {
+            var focused = null;
+            document.querySelectorAll('[data-change-id]').forEach(function(change) {
+                var isFocused = change.dataset.changeId === id;
+                change.classList.toggle('is-later', !isFocused);
+                if (isFocused) focused = change;
+            });
+            var isStill = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            if (focused) focused.scrollIntoView({ block: 'center', behavior: isStill ? 'auto' : 'smooth' });
+        };
+        """
+    #else
+    private static let focusStylesheet = ""
+    private static let focusScript = ""
+    #endif
 
     //* asks the app for its framework menu, at the lower left corner of the label
     private static let frameworkLabelScript = """

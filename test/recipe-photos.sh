@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../claudia-cooks"
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 sed -n '/^nonisolated struct ModelPattern/,/^}/p' Models/ModelText.swift | { echo "import Foundation"; cat; } > "$out/pattern.swift"
-sed -n '/^extension RecipeSourceKind {/,/^}/p' Views/RecipeDropZone.swift | { echo "import UniformTypeIdentifiers"; cat; } > "$out/types.swift"
+sed -n '/^extension RecipeSourceKind {/,/^}/p' Models/RecipeImport.swift | { echo "import UniformTypeIdentifiers"; cat; } > "$out/types.swift"
 # only the file types and errors are needed from the import
 sed -n '1,/^\/\/\* the files a recipe was imported from/p' Models/RecipeImport.swift > "$out/kind.swift"
 sed -n '/^enum RecipeImportError/,/^}/p' Models/RecipeImport.swift >> "$out/kind.swift"

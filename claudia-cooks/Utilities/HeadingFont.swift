@@ -3,7 +3,7 @@
 //  claudia-cooks
 //
 
-import AppKit
+import CoreText
 import SwiftUI
 
 //* the bundled Fraunces, for headings in the languages it can write

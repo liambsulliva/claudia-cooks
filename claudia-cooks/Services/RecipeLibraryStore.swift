@@ -199,7 +199,11 @@ final class RecipeLibraryStore {
         self.userDefaults = userDefaults
         self.libraryURL = libraryURL ?? RecipePreferenceCache.defaultLibraryURL(fileManager: fileManager)
         self.manifestURL = self.libraryURL.appendingPathComponent("manifest.json")
+        #if os(iOS)
+        self.preferenceCache = RecipePreferenceCache(libraryURL: RecipePreferenceCache.privateURL(fileManager: fileManager), fileManager: fileManager)
+        #else
         self.preferenceCache = RecipePreferenceCache(libraryURL: self.libraryURL, fileManager: fileManager)
+        #endif
 
         load()
         if watchDirectory {

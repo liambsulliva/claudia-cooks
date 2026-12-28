@@ -64,7 +64,9 @@ struct LeafButtonStyle: ButtonStyle {
             .frame(height: 26)
             .background(fill, in: .leafChip)
             .contentShape(.leafChip)
+            #if os(macOS)
             .contentShape(.focusEffect, .leafChip)
+            #endif
             .brightness(isHovered && isEnabled && (kind == .main || kind == .accent) ? 0.05 : 0)
             .opacity(isEnabled ? 1 : 0.5)
             .modifier(PressScale(isPressed: configuration.isPressed))

@@ -3,9 +3,17 @@
 //  claudia-cooks
 //
 
-import AppKit
 import SwiftUI
 import WebKit
+#if os(iOS)
+import UIKit
+
+typealias PaperViewRepresentable = UIViewRepresentable
+#else
+import AppKit
+
+typealias PaperViewRepresentable = NSViewRepresentable
+#endif
 
 enum RecipeTextFormat: String, CaseIterable {
     case bold
@@ -57,9 +65,13 @@ final class RecipeTextFormatter {
 
     func apply(_ format: RecipeTextFormat) {
         guard let webView else { return }
+        #if os(iOS)
+        let isAway = false
+        #else
         // a click outside the page takes the keyboard from it
         let isAway = webView.window.map { ($0.firstResponder as? NSView)?.isDescendant(of: webView) != true } ?? false
         if isAway { webView.window?.makeFirstResponder(webView) }
+        #endif
         run("window.claudiaFormat ? window.claudiaFormat('\(format.rawValue)', \(isAway)) : null", in: webView)
     }
 
@@ -122,7 +134,7 @@ struct FramedMarkdownPreview: View {
     }
 }
 
-struct MarkdownRecipePreview: NSViewRepresentable {
+struct MarkdownRecipePreview: PaperViewRepresentable {
     let markdown: String
     let framework: RecipeFramework
     var pendingDiff: RecipeEditPendingDiff? = nil
@@ -140,6 +152,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
     var onInspectChip: ((InspectedChip) -> Void)? = nil
     var formatter: RecipeTextFormatter? = nil
     var onPickFramework: ((RecipeFramework) -> Void)? = nil
+    //* the change the iPhone's review bar decides next
+    var focusedChangeID: UUID? = nil
 
     //* the chip a click on the paper names, in the language of the page it sits on
     static func inspectedChip(_ payload: [String: String], markdown: String) -> InspectedChip? {
@@ -161,7 +175,25 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         )
     }
 
-    func makeNSView(context: Context) -> RecipePreviewWebView {
+    #if os(iOS)
+    func makeUIView(context: Context) -> RecipePreviewWebView { makeWebView(context: context) }
+
+    func updateUIView(_ webView: RecipePreviewWebView, context: Context) { update(webView, context: context) }
+    #else
+    func makeNSView(context: Context) -> RecipePreviewWebView { makeWebView(context: context) }
+
+    func updateNSView(_ webView: RecipePreviewWebView, context: Context) { update(webView, context: context) }
+
+    static func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        nsView: RecipePreviewWebView,
+        context: Context
+    ) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: .zero)
+    }
+    #endif
+
+    private func makeWebView(context: Context) -> RecipePreviewWebView {
         let webView = RecipePreviewWebView(messageHandler: context.coordinator)
         webView.recipeEditUndoManager = recipeEditUndoManager
         webView.navigationDelegate = context.coordinator
@@ -175,7 +207,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         return webView
     }
 
-    func updateNSView(_ webView: RecipePreviewWebView, context: Context) {
+    private func update(_ webView: RecipePreviewWebView, context: Context) {
         context.coordinator.onMarkdownChange = onMarkdownChange
         context.coordinator.onAcceptPendingChange = onAcceptPendingChange
         context.coordinator.onDenyPendingChange = onDenyPendingChange
@@ -212,14 +244,6 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         }
     }
 
-    static func sizeThatFits(
-        _ proposal: ProposedViewSize,
-        nsView: RecipePreviewWebView,
-        context: Context
-    ) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions(by: .zero)
-    }
-
     private var shownDiff: RecipeEditPendingDiff? {
         pendingDiff?.hasChanges == true ? pendingDiff : nil
     }
@@ -252,6 +276,10 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         coordinator.lastScene = scene
         coordinator.lastIntroRevision = introRevision
         coordinator.consumeIntro = consumeIntro
+        coordinator.focusedChangeID = focusedChangeID
+        coordinator.reload = { [weak webView, weak coordinator] in
+            if let webView, let coordinator { load(into: webView, coordinator: coordinator) }
+        }
         let drawChart: Bool
 
         let effectiveInteractive = shownDiff == nil && isInteractive
@@ -340,6 +368,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
         var scrollOffset: Double = 0
         var lastRecipeEditReviewUndoRevision: Int?
         var consumeIntro: (() -> Bool)?
+        var reload: (() -> Void)?
+        var focusedChangeID: UUID?
         var lastIntroRevision = 0
         var lastScene: RecipeSceneMode?
         weak var webView: RecipePreviewWebView?
@@ -373,7 +403,10 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             webView.evaluateJavaScript(script) { [weak self, weak webView] result, error in
                 guard let self, let webView else { return }
                 let applied = (result as? Bool) == true && error == nil
-                guard !applied else { return }
+                guard !applied else {
+                    self.focusChange(in: webView)
+                    return
+                }
                 self.loadedIncludesEditScript = fallbackIncludesEditScript
                 self.isDocumentLoaded = false
                 self.pendingDOMPatch = nil
@@ -397,7 +430,20 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             } else {
                 // the type size above reflows the page, so the scroll target is applied again
                 webView.evaluateJavaScript("window.claudiaApplyScroll && window.claudiaApplyScroll();", completionHandler: nil)
+                focusChange(in: preview)
             }
+        }
+
+        private func focusChange(in webView: RecipePreviewWebView) {
+            guard let focusedChangeID else { return }
+            webView.evaluateJavaScript("window.claudiaFocusChange('\(focusedChangeID.uuidString)');", completionHandler: nil)
+        }
+
+        //! iOS ends the page's process when memory runs low, which leaves the paper blank
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            loadedFramework = nil
+            pendingDOMPatch = nil
+            reload?()
         }
 
         //* text typed on the paper, which the page already shows
@@ -422,7 +468,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
                 onInspectIngredient?(name, payload["category"].flatMap(IngredientCategory.init(rawValue:)))
             case "pickFramework":
                 if let point = message.body as? [String: Double] {
-                    showFrameworkMenu(at: NSPoint(x: point["x"] ?? 0, y: point["y"] ?? 0))
+                    showFrameworkMenu(at: CGPoint(x: point["x"] ?? 0, y: point["y"] ?? 0))
                 }
             case "formatState":
                 formatter?.receive(message.body, from: webView)
@@ -455,7 +501,26 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             }
         }
 
-        private func showFrameworkMenu(at point: NSPoint) {
+        #if os(iOS)
+        private func showFrameworkMenu(at point: CGPoint) {
+            guard onPickFramework != nil, let webView else { return }
+            frameworkMenu.removeFromSuperview()
+            frameworkMenu.frame = CGRect(x: point.x, y: point.y - 24, width: 1, height: 20)
+            frameworkMenu.showsMenuAsPrimaryAction = true
+            frameworkMenu.menu = UIMenu(children: RecipeFramework.allCases.map { framework in
+                UIAction(
+                    title: framework.title,
+                    image: UIImage(named: framework.icon)?.withRenderingMode(.alwaysTemplate),
+                    state: framework == lastFramework ? .on : .off
+                ) { [weak self] _ in self?.onPickFramework?(framework) }
+            })
+            webView.addSubview(frameworkMenu)
+            frameworkMenu.performPrimaryAction()
+        }
+
+        private let frameworkMenu = UIButton()
+        #else
+        private func showFrameworkMenu(at point: CGPoint) {
             guard onPickFramework != nil, let webView else { return }
             let menu = NSMenu()
             for framework in RecipeFramework.allCases {
@@ -474,6 +539,7 @@ struct MarkdownRecipePreview: NSViewRepresentable {
             guard let framework = (item.representedObject as? String).flatMap(RecipeFramework.init(rawValue:)) else { return }
             onPickFramework?(framework)
         }
+        #endif
 
         private func messageBodyString(from body: Any) -> String? {
             if let string = body as? String {
@@ -585,6 +651,12 @@ final class RecipePreviewWebView: WKWebView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    #if os(iOS)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        syncTypographyToViewport()
+    }
+    #else
     override var acceptsFirstResponder: Bool { true }
 
     //* a dropped file is imported by the window, and never pasted into the page
@@ -601,6 +673,7 @@ final class RecipePreviewWebView: WKWebView {
         }
         return super.performKeyEquivalent(with: event)
     }
+    #endif
 
     //* undoes or redoes one step on the recipe, after taking in any text the page hasn't posted yet
     func stepRecipeEdit(isRedo: Bool) {
@@ -620,6 +693,7 @@ final class RecipePreviewWebView: WKWebView {
         }
     }
 
+    #if os(macOS)
     private func handleRecipeEditUndoKeyEquivalent(_ event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         guard event.type == .keyDown, recipeEditUndoManager != nil,
@@ -641,6 +715,7 @@ final class RecipePreviewWebView: WKWebView {
         prepareInlineScrolling()
         syncTypographyToViewport()
     }
+    #endif
 
     func prepareInlineScrolling() {
         configureContentScrollViewIfNeeded()
@@ -658,10 +733,22 @@ final class RecipePreviewWebView: WKWebView {
     }
 
     private func configure() {
+        #if os(iOS)
+        isOpaque = false
+        backgroundColor = .clear
+        #else
         setValue(false, forKey: "drawsBackground")
+        #endif
         configureContentScrollViewIfNeeded()
     }
 
+    #if os(iOS)
+    private func configureContentScrollViewIfNeeded() {
+        // the page scrolls its own body, so the outer view stays still
+        scrollView.isScrollEnabled = false
+        scrollView.contentInsetAdjustmentBehavior = .never
+    }
+    #else
     private func configureContentScrollViewIfNeeded() {
         guard let scrollView = contentScrollView else { return }
 
@@ -702,4 +789,5 @@ final class RecipePreviewWebView: WKWebView {
         super.viewDidMoveToWindow()
         configureContentScrollViewIfNeeded()
     }
+    #endif
 }

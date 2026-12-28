@@ -461,6 +461,7 @@ final class RecipeSessionController {
 
     // MARK: - What the paper and sidebar show
 
+    #if os(macOS)
     //* the open recipe's sheet shows the live text, which runs ahead of the saved one while typing or streaming
     var paperSheets: [PaperSheet] {
         libraryStore.recipes.map { recipe in
@@ -472,6 +473,7 @@ final class RecipeSessionController {
             )
         }
     }
+    #endif
 
     func markdown(for recipe: SavedRecipe) -> String? {
         guard recipe.id == activeRecipeID else {

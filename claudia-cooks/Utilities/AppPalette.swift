@@ -3,8 +3,26 @@
 //  claudia-cooks
 //
 
-import AppKit
 import SwiftUI
+
+#if os(iOS)
+import UIKit
+
+//* lets the colors below read the same on both platforms
+typealias NSColor = UIColor
+
+extension UIColor {
+    convenience init(srgbRed red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) {
+        self.init(red: red, green: green, blue: blue, alpha: alpha)
+    }
+}
+
+extension Color {
+    init(nsColor: UIColor) { self.init(uiColor: nsColor) }
+}
+#else
+import AppKit
+#endif
 
 extension ThemeColor {
     var nsColor: NSColor {
@@ -52,9 +70,13 @@ extension NSColor {
     convenience init(light: ThemeColor, dark: ThemeColor) {
         let light = light.nsColor
         let dark = dark.nsColor
+        #if os(iOS)
+        self.init { $0.userInterfaceStyle == .dark ? dark : light }
+        #else
         self.init(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
         }
+        #endif
     }
 }
 

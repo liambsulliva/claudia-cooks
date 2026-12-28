@@ -3,8 +3,12 @@
 //  claudia-cooks
 //
 
-import AppKit
 import Observation
+#if os(iOS)
+import UIKit
+#else
+import AppKit
+#endif
 
 //* a recipe on its way to MyFitnessPal, as the fields of its Add Recipe Manually page
 @MainActor
@@ -57,15 +61,23 @@ final class DiaryExport {
 
     func copy(_ field: Field) {
         let text = text(of: field)
+        #if os(iOS)
+        UIPasteboard.general.string = text
+        #else
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        #endif
         copied = (field, text)
     }
 
     //* the dialog stays open, so the name and servings can follow the ingredients
     func copyAndOpenSite() {
         copy(.ingredients)
+        #if os(iOS)
+        UIApplication.shared.open(Self.recipesURL)
+        #else
         NSWorkspace.shared.open(Self.recipesURL)
+        #endif
     }
 }
 

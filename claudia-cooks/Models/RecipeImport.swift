@@ -149,3 +149,7 @@ enum RecipePhotoPages {
         return nil
     }
 }
+
+extension RecipeSourceKind {
+    static let contentTypes: [UTType] = [.pdf, .image] + ["md", "markdown"].compactMap { UTType(filenameExtension: $0) }
+}
