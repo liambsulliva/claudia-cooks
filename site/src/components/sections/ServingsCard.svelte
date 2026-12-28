@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { formatAmount, formatCount, scaleAmount } from '../../lib/amounts';
+	import { servingsLabel, stepServings } from '../../lib/servings';
 	import MinusIcon from '../icons/MinusIcon.svelte';
 	import PlusIcon from '../icons/PlusIcon.svelte';
 
 	const baseServings = 6;
-	const maxServings = 12;
 	let servings = $state(baseServings);
 
+	const fewer = $derived(stepServings(servings, -1));
+	const more = $derived(stepServings(servings, 1));
 	const factor = $derived(servings / baseServings);
 	const lines = $derived([
 		{
@@ -22,14 +24,14 @@
 </script>
 
 <div class="flex items-center justify-between gap-4 [&_svg]:w-4.5">
-	<span class="big-number" role="status" aria-label={`${servings} servings`}>{servings}</span>
+	<span class="big-number" role="status" aria-label={servingsLabel(servings)}>{servings}</span>
 	<span class="flex gap-2">
 		<button
 			type="button"
 			class="round-button"
 			aria-label="Fewer servings"
-			disabled={servings === 1}
-			onclick={() => servings--}
+			disabled={!fewer}
+			onclick={() => (servings = fewer ?? servings)}
 		>
 			<MinusIcon />
 		</button>
@@ -37,8 +39,8 @@
 			type="button"
 			class="round-button"
 			aria-label="More servings"
-			disabled={servings === maxServings}
-			onclick={() => servings++}
+			disabled={!more}
+			onclick={() => (servings = more ?? servings)}
 		>
 			<PlusIcon />
 		</button>

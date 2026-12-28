@@ -17,7 +17,8 @@
 	import ServingsMenu from './ServingsMenu.svelte';
 
 	type Answer = 'waiting' | 'accepted' | 'rejected';
-	type OpenChip = { anchor: HTMLElement; title: string; amount?: Amount; seconds?: number };
+	type ChipDetail = { amount?: Amount; system?: UnitSystem; seconds?: number };
+	type OpenChip = ChipDetail & { anchor: HTMLElement; title: string };
 
 	const baseServings = 4;
 	const units: { id: UnitSystem; label: string }[] = [
@@ -59,7 +60,7 @@
 			?.focus({ preventScroll: true });
 	};
 
-	const handleChip = (event: MouseEvent, chip: { amount?: Amount; seconds?: number }) => {
+	const handleChip = (event: MouseEvent, chip: ChipDetail) => {
 		const anchor = event.currentTarget as HTMLElement;
 		const isSame = openChip?.anchor === anchor;
 		openChip = isSame ? null : { anchor, title: anchor.textContent?.trim() ?? '', ...chip };
@@ -85,7 +86,7 @@
 	});
 </script>
 
-{#snippet chip(label: string, color: string, detail: { amount?: Amount; seconds?: number })}<button
+{#snippet chip(label: string, color: string, detail: ChipDetail)}<button
 		type="button"
 		class={[
 			'inline squish rounded-[0.2em_0.75em_0.75em_0.75em] px-[0.5em] py-[0.2em] leading-[24px] whitespace-nowrap hover:brightness-95 sm:py-0',
@@ -97,11 +98,16 @@
 		{label}
 	</button>{/snippet}
 
-{#snippet measure(base: Amount)}{@const amount = scaleAmount(base, factor)}{@render chip(
-		formatAmount(amount, system),
-		'bg-amount',
-		{ amount }
-	)}{/snippet}
+{#snippet measure(base: Amount, shownIn: UnitSystem)}{@const amount = scaleAmount(
+		base,
+		factor
+	)}{@render chip(formatAmount(amount, shownIn), 'bg-amount', {
+		amount,
+		system: shownIn
+	})}{/snippet}
+
+<!-- the app's unit switch leaves the amounts inside steps alone -->
+{#snippet stepMeasure(base: Amount)}{@render measure(base, 'us')}{/snippet}
 
 {#snippet garlicText(isNew: boolean)}
 	{isNew ? 'Add garlic, ginger, and red pepper flakes' : 'Add garlic and ginger'} to vegetables; cook
@@ -158,7 +164,7 @@
 	<div class="stack relative">
 		<article
 			bind:this={sheet}
-			class="relative aspect-[17/22] rounded-[14px] bg-white px-[1.1rem] py-[0.8rem] font-paper text-[0.84rem] leading-normal shadow-[0_1px_2px_rgb(38_62_50/0.16)] ink-focus xs:px-5 xs:py-[1.3rem] xs:text-[0.95rem] sm:px-[2.1rem] sm:py-8 sm:text-[0.93rem]"
+			class="relative aspect-[17/22] rounded-[14px] bg-white px-[1.1rem] py-[0.8rem] font-paper text-[0.84rem] leading-normal shadow-[0_1px_2px_rgb(38_62_50/0.16)] [--step-tile:#ee9a7b] ink-focus xs:px-5 xs:py-[1.3rem] xs:text-[0.95rem] sm:px-[2.1rem] sm:py-8 sm:text-[0.93rem]"
 		>
 			<p class="text-[0.9rem] font-semibold text-[#96371a]">Sautés</p>
 			<h2
@@ -172,7 +178,7 @@
 					<h3 class="mt-[0.6rem] mb-[0.3rem] serif text-[1.25rem] sm:mt-[0.8rem]">Ingredients</h3>
 					<ul>
 						<RecipeLine icon="food-cube">
-							{@render measure(pound)} firm tofu, pressed and cubed
+							{@render measure(pound, system)} firm tofu, pressed and cubed
 						</RecipeLine>
 						<RecipeLine icon="food-bell-pepper">
 							{formatCount(factor, 'red bell pepper', 'red bell peppers')}, sliced
@@ -180,25 +186,29 @@
 						<RecipeLine icon="food-broccoli">
 							{formatCount(factor, 'head', 'heads')} broccoli, cut into florets
 						</RecipeLine>
-						<RecipeLine icon="food-garlic">{@render measure(tablespoon)} garlic, minced</RecipeLine>
-						<RecipeLine icon="food-ginger">{@render measure(tablespoon)} ginger, minced</RecipeLine>
+						<RecipeLine icon="food-garlic">
+							{@render measure(tablespoon, system)} garlic, minced
+						</RecipeLine>
+						<RecipeLine icon="food-ginger">
+							{@render measure(tablespoon, system)} ginger, minced
+						</RecipeLine>
 						{#if flakes === 'waiting'}
 							<RecipeLine
-								icon="food-chili-pepper"
+								icon="food-hot-spices"
 								change="added"
 								onAnswer={(isAccepted) => answer(isAccepted, 'flakes')}
 							>
 								{formatAmount(scaleAmount(teaspoon, factor), system)} red pepper flakes
 							</RecipeLine>
 						{:else if flakes === 'accepted'}
-							<RecipeLine icon="food-chili-pepper">
-								{@render measure(teaspoon)} red pepper flakes
+							<RecipeLine icon="food-hot-spices">
+								{@render measure(teaspoon, system)} red pepper flakes
 							</RecipeLine>
 						{/if}
-						<RecipeLine icon="food-square-bottle">
-							{@render measure(twoTablespoons)} soy sauce
+						<RecipeLine icon="food-ketchup">
+							{@render measure(twoTablespoons, system)} soy sauce
 						</RecipeLine>
-						<RecipeLine icon="food-jug">{@render measure(twoTablespoons)} oil</RecipeLine>
+						<RecipeLine icon="food-jug">{@render measure(twoTablespoons, system)} oil</RecipeLine>
 					</ul>
 				</div>
 				<NutritionRing />
@@ -207,11 +217,11 @@
 				<h3 class="mt-[0.8rem] mb-[0.3rem] serif text-[1.25rem]">Steps</h3>
 				<ol>
 					<RecipeLine step={1}>
-						Blot tofu dry and sear in {@render measure(tablespoon)} oil until golden and crusted; pull
-						tofu from pan.
+						Blot tofu dry and sear in {@render stepMeasure(tablespoon)} oil until golden and crusted;
+						pull tofu from pan.
 					</RecipeLine>
 					<RecipeLine step={2}>
-						Heat remaining {@render measure(tablespoon)} oil; sear bell peppers and broccoli for
+						Heat remaining {@render stepMeasure(tablespoon)} oil; sear bell peppers and broccoli for
 						{@render chip('3-4 min', 'bg-time', { seconds: 180 })} with a splash of water until tender-crisp.
 					</RecipeLine>
 					{#if garlicStep === 'waiting'}
@@ -239,7 +249,7 @@
 			<Popover anchor={openChip.anchor} title={openChip.title} onClose={closeChip}>
 				{#if openChip.amount}
 					<dl class="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-[0.2rem]">
-						{#each amountRows(openChip.amount, system) as { label, value } (label)}
+						{#each amountRows(openChip.amount, openChip.system ?? system) as { label, value } (label)}
 							<dt>{label}</dt>
 							<dd class="font-semibold">{value}</dd>
 						{/each}

@@ -28,7 +28,16 @@
 	]}
 >
 	{#if icon}<SpriteIcon name={icon} class="mt-[0.28em]" />{/if}
-	{#if step}<span class="min-w-[1.1em] tabular-nums">{step}.</span>{/if}
+	{#if step}
+		<span
+			class={[
+				'mt-[0.2em] h-[1.3em] min-w-[1.3em] flex-none rounded-[3px_8px] px-[0.2em] text-center text-[0.9em] leading-[1.3em] font-semibold text-ink tabular-nums',
+				change === 'removed' ? 'invisible' : 'bg-(--step-tile)'
+			]}
+		>
+			{step}
+		</span>
+	{/if}
 	<span class={['min-w-0 flex-1', change === 'removed' && 'line-through']}>
 		{#if change}<span class="sr-only">{change === 'added' ? 'Suggested:' : 'Removed:'}</span>{/if}
 		{@render children()}

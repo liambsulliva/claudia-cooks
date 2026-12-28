@@ -38,7 +38,8 @@
 			<text x="55" y="71" class="text-[11px]">kcal</text>
 		</g>
 	</svg>
-	<dl class="mt-[0.4rem] grid grid-cols-[auto_1fr_auto] gap-x-[0.45rem] text-left">
+	<p class="mt-[0.1rem] mb-1 text-[0.75rem] text-[#54604d]">Estimated</p>
+	<dl class="grid grid-cols-[auto_1fr_auto] gap-x-[0.45rem] text-left">
 		{#each macros as { name, grams, color } (name)}
 			<div class="col-span-3 grid grid-cols-subgrid items-center">
 				<span class="size-[0.55rem] rounded-[2px_50%_50%_50%]" style:background={color}></span>
@@ -47,5 +48,5 @@
 			</div>
 		{/each}
 	</dl>
-	<p>Estimate per serving</p>
+	<p class="mt-0.5 text-[0.75rem] text-[#54604d]">Per serving</p>
 </div>
