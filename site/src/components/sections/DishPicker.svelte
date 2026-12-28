@@ -62,7 +62,7 @@
 	{/each}
 </div>
 <div
-	class="mt-[1.6rem] grid items-center gap-[1.4rem] sm:mt-[2.4rem] sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-[minmax(0,1fr)_37rem] lg:gap-x-14"
+	class="mt-[1.6rem] grid items-start gap-9 sm:mt-[2.4rem] sm:grid-cols-2 sm:gap-x-12 lg:grid-cols-[minmax(0,1fr)_37rem] lg:gap-x-20"
 	id="dish-panel"
 	role="tabpanel"
 	aria-labelledby={`dish-${dish.id}`}
@@ -86,11 +86,12 @@
 			{/if}
 		{/each}
 	</div>
-	<div class="min-h-[13.5rem] sm:min-h-0">
-		<h3 class="serif text-[1.75rem] text-balance lg:text-[2.1rem]">{dish.title}</h3>
-		<p class="mt-[0.5rem] text-pretty text-muted">{dish.summary}</p>
+	<div class="min-h-[19rem] lg:min-h-0">
+		<!-- this margin lifts the capitals level with the top of the photo -->
+		<h3 class="-mt-[0.19em] serif text-[1.75rem] text-balance lg:text-[2.1rem]">{dish.title}</h3>
+		<p class="mt-[1.4rem] text-pretty text-muted">{dish.summary}</p>
 		{#key dish.id}
-			<ul class="mt-[1.2rem] flex flex-wrap gap-2">
+			<ul class="mt-[1.7rem] flex flex-wrap gap-2">
 				{#each dish.ingredients as { name, group, icon }, index (name)}
 					<li
 						class="inline-flex min-h-[2.4rem] items-center gap-[0.45rem] leaf-sm px-[0.9rem] py-[0.3rem] text-[0.98rem] font-medium text-ink"
