@@ -254,13 +254,20 @@ private struct IngredientChip: View {
     private var isPicked: Bool { state.isBaseSelected || !state.variants.isEmpty }
     private var isDimmed: Bool { !isPicked && !canSelectMore }
 
+    //* the picked type takes the arrow's place, and a count stands for any after the first
+    private var variantLabel: String? {
+        guard let first = state.variants.first else { return nil }
+        let others = state.variants.count - 1
+        return others == 0 ? first : "\(first) +\(others)"
+    }
+
     var body: some View {
         chip
             .accessibilityLabel(name)
             .accessibilityValue(state.variants.joined(separator: ", "))
             .accessibilityHint(isSuggested && !isPicked ? "Suggested, it goes well with what you have picked." : "")
             .accessibilityAddTraits(isPicked ? .isSelected : [])
-            .overlay(alignment: .trailing) { arrow }
+            .overlay(alignment: .trailing) { options }
             .opacity(isDimmed ? 0.42 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isPicked)
     }
@@ -294,34 +301,50 @@ private struct IngredientChip: View {
         }
     }
 
-    private var arrow: some View {
+    private var options: some View {
         Menu {
             menu
         } label: {
-            Image(systemName: "chevron.down")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(isPicked ? Color.appInk : Color.appSecondaryText)
-                .frame(width: 34, height: 44)
-                .contentShape(.rect)
+            Group {
+                if let variantLabel {
+                    typeText(variantLabel)
+                        .padding(.trailing, 13)
+                        .frame(height: 44)
+                } else {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(isPicked ? Color.appInk : Color.appSecondaryText)
+                        .frame(width: 34, height: 44)
+                }
+            }
+            .contentShape(.rect)
         }
         .accessibilityLabel("Options for \(name)")
+    }
+
+    private func typeText(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote.weight(.medium))
+            .foregroundStyle(Color.appInk.opacity(0.65))
+            .lineLimit(1)
     }
 
     private var label: some View {
         HStack(spacing: 7) {
             IngredientIconView(ingredient: name, size: 20)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(name)
-                    .font(.subheadline.weight(isPicked ? .semibold : .medium))
-                if !state.variants.isEmpty {
-                    Text(state.variants.joined(separator: ", "))
-                        .font(.caption2)
-                }
+            Text(name)
+                .font(.subheadline.weight(isPicked ? .semibold : .medium))
+                .lineLimit(1)
+            if let variantLabel {
+                // only keeps the room, since the text itself opens the options
+                typeText(variantLabel)
+                    .hidden()
+                    .layoutPriority(1)
             }
         }
         .foregroundStyle(isPicked ? Color.appInk : Color.appText)
         .padding(.leading, 10)
-        .padding(.trailing, 32)
+        .padding(.trailing, variantLabel == nil ? 32 : 13)
         .frame(minHeight: 44)
         .background(isPicked ? category.accentColor : .appChip, in: .leaf(4, 16))
         .overlay {
