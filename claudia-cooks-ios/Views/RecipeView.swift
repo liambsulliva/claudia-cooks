@@ -33,6 +33,9 @@ struct RecipeView: View {
         .sheet(isPresented: $showsIngredients) {
             IngredientSheet(viewModel: viewModel)
         }
+        #if DEBUG
+        .onAppear { if StartScreen.chosen == .ingredients { showsIngredients = true } }
+        #endif
         .onChange(of: viewModel.isGenerating) { _, isGenerating in
             if isGenerating { showsIngredients = false }
         }

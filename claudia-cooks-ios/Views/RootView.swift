@@ -34,6 +34,9 @@ struct RootView: View {
         }
         .foregroundStyle(Color.appText)
         .tint(.appText)
+        #if DEBUG
+        .task { path = StartScreen.chosen?.open(in: session, library: libraryStore) ?? path }
+        #endif
         .onChange(of: libraryStore.recipes) { previous, _ in
             session.libraryDidChange(from: previous)
         }
