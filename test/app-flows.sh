@@ -20,7 +20,10 @@ find claudia-cooks -name '*.swift' ! -name AppFlows.swift -exec \
 sed -i '' 's/TurboFieldfareBackend\.shared/ScriptedModel.shared/g' claudia-cooks/Services/RecipeGenerationService.swift
 sed -i '' 's/^\( *\)_session = State(.*$/&; Flows.session = _session.wrappedValue/' claudia-cooks/Views/ContentView.swift
 
-sed -i '' -e 's/\.gesture(canvasGesture(visible: visible))/.flowGesture(canvasGesture(visible: visible))/' \
+# the graph hears a drag and a scroll without a desktop, and says when its nodes stop
+sed -i '' -e 's/private func stepFrame(at date: Date, visible: CGRect) {/& defer { Flows.graphMoves = !physics.isSettled }/' \
+    -e 's/private func syncFrameDriver(visible: CGRect) {/& Flows.graphMoves = !physics.isSettled;/' \
+    -e 's/\.gesture(canvasGesture(visible: visible))/.flowGesture(canvasGesture(visible: visible))/' \
     -e 's/event\.window === view\.window,/(event.window ?? view.window) === view.window,/' claudia-cooks/Views/IngredientGraphView.swift
 
 if ! xcodebuild -jobs 6 -project claudia-cooks.xcodeproj -scheme claudia-cooks -configuration Debug \

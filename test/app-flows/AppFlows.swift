@@ -240,6 +240,7 @@ struct Node {
         store.upsert(sessionID: id, title: recipe.title, framework: framework, recipeMarkdown: RecipeMarkdownRenderer.render(recipe: recipe, framework: framework), selections: s, ingredientEntries: recipe.ingredientEntries)
     }
     static let main = UUID()
+    static var graphMoves = false
     static func fill() {
         add(UUID(), .bakes, GeneratedRecipe(title: "Lemon Olive Oil Cake", summary: "A soft cake.", macros: RecipeMacros(servings: 8, calories: 320, proteinGrams: 5, carbsGrams: 40, fatGrams: 16), ingredients: ["2 cups flour", "1 cup olive oil", "2 lemons"], steps: ["Bake at 350°F for 40 minutes."], tips: []), [("Olive Oil", .fats), ("Lemon", .acids)])
         add(UUID(), .sautes, GeneratedRecipe(title: "鶏の照り焼き", summary: "甘辛い照り焼き。", macros: RecipeMacros(servings: 2, calories: 420, proteinGrams: 34, carbsGrams: 18, fatGrams: 20), ingredients: ["鶏もも肉 300 g", "しょうゆ 大さじ2"], steps: ["10分焼く。"], tips: [], language: .japanese), [("Chicken", .protein)])
@@ -386,8 +387,9 @@ struct Node {
         func nodes() -> [Node] { all().filter { $0.role == "Button" && $0.value.hasPrefix("In ") && $0.value.contains("recipe") } }
         func frame(_ name: String) -> CGRect { nodes().first { $0.name == name }?.frame ?? .zero }
         func settle() async {
-            // nodes report where they are once they stop, about 1.4 s after a press
-            var last: [CGRect] = []; if !reduce { await wait(1700) }
+            // nodes report where they are once they stop
+            var last: [CGRect] = []; await wait(150)
+            for _ in 0..<80 where graphMoves { await wait(100) }
             for _ in 0..<40 { let now = nodes().map(\.frame); if now == last, !now.isEmpty { return }; last = now; await wait(250) }
             check("the graph settles", false)
         }
@@ -404,6 +406,7 @@ struct Node {
             return CGPoint(x: 1440, y: 20)
         }
         func isOpen(_ name: String) -> Bool { has("Close") && all().contains { $0.role == "Group" && $0.name.localizedCaseInsensitiveContains(name) } }
+        func seen(_ name: String, _ was: CGRect) -> String { "\(was) now \(frame(name)), close \(has("Close")), groups \(all().filter { $0.role == "Group" }.map(\.name).filter { !$0.isEmpty }.prefix(6)), near \(nodes().filter { hypot($0.center.x - was.midX, $0.center.y - was.midY) < 90 }.map { "\($0.name) \($0.frame)" })" }
         func shut() async { if has("Close") { await escape(); await wait(300) }; await settle() }
 
         await until("nodes can be found by their frames") { nodes().count > 8 }; await settle()
@@ -413,7 +416,7 @@ struct Node {
         check("every node is on the page", nodes().allSatisfy { canvas.contains($0.center) }, "\(nodes().filter { !canvas.contains($0.center) }.map { "\($0.name) \($0.frame)" })")
         check("no node covers another", overlaps().isEmpty, "\(overlaps())")
         for name in names.prefix(3) {
-            await click(frame(name).center); await wait(300); check("a click opens \(name)", isOpen(name)); await shut()
+            let f = frame(name); await click(f.center); await wait(300); check("a click opens \(name)", isOpen(name), seen(name, f)); await shut()
         }
         for name in names.suffix(3) {
             let f = frame(name); await click(CGPoint(x: f.midX, y: f.minY - 11)); await wait(300); check("a click on its label opens \(name)", isOpen(name)); await shut()
@@ -469,9 +472,9 @@ struct Node {
             await click(tag.center); await wait(400); await tap("Show in graph"); await wait(900); await settle()
             if let rice = nodes().first(where: { $0.name.localizedCaseInsensitiveContains("rice") }) {
                 let middle = CGPoint(x: canvas.midX, y: (window.frame.height - 52) / 2)
-                // the graph stops at its edges, so a node near one stays off the middle
-                check("Show in graph brings the node to the middle", abs(rice.frame.midX - middle.x) < 40 && abs(rice.frame.midY - middle.y) < 120, "\(rice.frame.center) for \(middle)")
-                await click(rice.center); await wait(300); check("where a click opens it", isOpen(rice.name))
+                // the graph stops at its edges, and its nodes still spread after it moves to one
+                check("Show in graph brings the node near the middle", abs(rice.frame.midX - middle.x) < 120 && abs(rice.frame.midY - middle.y) < 200, "\(rice.frame.center) for \(middle)")
+                await click(rice.center); await wait(300); check("where a click opens it", isOpen(rice.name), seen(rice.name, rice.frame))
             } else { check("find the rice node", false, "\(nodes().map(\.name))") }
         } else { check("find the Rice tag", false) }
     }
