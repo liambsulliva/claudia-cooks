@@ -25,6 +25,7 @@ final class ScriptedModel: RecipeInferenceBackend {
     func prewarmGenerationPrefix(for framework: RecipeFramework, selections: RecipeSelections) {}
     func restoreWarmPrefix() {}
     func invalidateContinuation() {}
+    func fastReadingDidChange() {}
     func summarizePreferenceCache(_ text: String) async throws -> String { text }
     func availability() async -> MLXAvailability { isReady ? .ready : .modelNotDownloaded(missingModel: TurboFieldfareModelStore.modelIdentifier) }
     func generateRecipe(
