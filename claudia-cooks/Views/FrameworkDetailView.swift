@@ -49,8 +49,11 @@ struct FrameworkDetailView: View {
                 .toolbar {
                     if columnVisibility != .detailOnly {
                         ToolbarSpacer(.flexible, placement: .primaryAction)
-                        ToolbarItem(placement: .primaryAction) { sidebarToggle }
-                            .sharedBackgroundVisibility(.hidden)
+                        ToolbarItem(placement: .primaryAction) {
+                            //* lines up with the search field below it
+                            sidebarToggle.padding(.trailing, FrameworkBuildScreenLayout.sidebarToggleTrailing)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
                     }
                 }
                 .disabled(showFrameworkPicker)

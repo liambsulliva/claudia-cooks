@@ -3,6 +3,7 @@ import SwiftUI
 struct FrameworkBuildScreenLayout {
     static let sidebarMinWidth: CGFloat = 215
     static let sidebarIdealWidth: CGFloat = 248
+    static let sidebarToggleTrailing: CGFloat = 8
     static let sidebarMaxWidth: CGFloat = 300
     static let minimumEditorWidth: CGFloat = 704
     static let sidebarAutoCollapseWidth = minimumEditorWidth + sidebarMaxWidth + 1
