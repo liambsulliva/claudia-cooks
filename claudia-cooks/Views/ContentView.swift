@@ -17,6 +17,8 @@ struct ContentView: View {
         FrameworkDetailView(session: session)
             .modifier(BuilderMinimumWindowSize(mode: .builder))
             .windowChrome(mode: .builder)
+            .foregroundStyle(Color.appText)
+            .tint(.appControl)
     }
 }
 

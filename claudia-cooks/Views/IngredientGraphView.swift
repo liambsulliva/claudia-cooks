@@ -141,35 +141,23 @@ struct IngredientGraphView: View {
                 Text(category.title)
             } icon: {
                 Circle()
-                    .fill(category.accentColor)
+                    .fill(isSelected ? Color.appInk : category.accentColor)
                     .frame(width: 8, height: 8)
             }
             .font(.caption.weight(.semibold))
-            .foregroundStyle(isSelected ? category.accentColor : (isHovered ? Color.primary : Color.appSecondaryText))
+            .foregroundStyle(isSelected ? Color.appInk : (isHovered ? Color.appText : Color.appSecondaryText))
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
             .background {
-                Capsule()
-                    .fill(
-                        isSelected
-                            ? category.accentColor.opacity(isHovered ? 0.32 : 0.22)
-                            : Color.primary.opacity(isHovered ? 0.13 : 0.06)
-                    )
+                UnevenRoundedRectangle.leafChip
+                    .fill(isSelected ? category.accentColor : (isHovered ? category.accentColor.opacity(0.4) : .appChip))
             }
-            .overlay {
-                Capsule()
-                    .strokeBorder(
-                        isSelected
-                            ? category.accentColor.opacity(isHovered ? 0.78 : 0.55)
-                            : Color.primary.opacity(isHovered ? 0.18 : 0),
-                        lineWidth: isSelected ? 1 : 0.5
-                    )
-            }
-            .brightness(isHovered ? 0.05 : 0)
+            .contentShape(.leafChip)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .clickablePointer()
-        .contentShape(Capsule())
+        .contentShape(.leafChip)
+        .contentShape(.focusEffect, .leafChip)
         .onHover { hovering in
             if hovering {
                 hoveredCategory = category
@@ -492,7 +480,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             path.addLine(to: endpoints.end)
 
             var opacity = min(0.05 + CGFloat(edge.recipeCount) * 0.06, 0.4)
-            var strokeColor = Color.secondary
+            var strokeColor = Color.appText
 
             if let highlightedNodeIDs {
                 let isEmphasized = highlightedNodeIDs.contains(edge.sourceID)
@@ -501,7 +489,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             } else if let focusNodeID = focusNodeID(), let focusedNode = nodeByID[focusNodeID] {
                 let isIncidentToFocusedNode = edge.sourceID == focusNodeID || edge.targetID == focusNodeID
                 if isIncidentToFocusedNode {
-                    strokeColor = focusedNode.category?.accentColor ?? .gray
+                    strokeColor = focusedNode.category?.signColor ?? .appText
                     opacity = min(0.35 + opacity, 0.9)
                 } else {
                     opacity *= 0.12
@@ -861,12 +849,9 @@ private struct IngredientGraphNodeBubble: View {
     private var isDimmed: Bool { highlight == .dimmed }
     private var isFocused: Bool { highlight == .focused }
     private var isConnected: Bool { highlight == .connected }
-    private var nodeColor: Color { isConnected ? Color(nsColor: .lightGray) : node.category?.accentColor ?? .gray }
-    private var labelColor: Color { isConnected ? Color(nsColor: .lightGray) : .primary }
-    private var fillTopOpacity: Double { isDimmed ? 0.08 : (isFocused ? 0.34 : (isConnected ? 0.20 : 0.24)) }
-    private var fillBottomOpacity: Double { isDimmed ? 0.04 : (isFocused ? 0.16 : (isConnected ? 0.10 : 0.10)) }
-    private var strokeOpacity: Double { isDimmed ? 0.22 : (isConnected ? 0.9 : 1) }
-    private var iconOpacity: Double { isDimmed ? 0.35 : (isConnected ? 0.75 : 1) }
+    private var nodeColor: Color { node.category?.accentColor ?? .appOn }
+    private var fillOpacity: Double { isDimmed ? 0.4 : (isConnected ? 0.8 : 1) }
+    private var iconOpacity: Double { isDimmed ? 0.35 : 1 }
     private var shadowOpacity: Double { isDimmed ? 0.06 : (isDragging ? 0.35 : (isConnected ? 0.14 : 0.18)) }
     private var radius: CGFloat { baseRadius * zoom }
     private var pop: CGFloat { isDragging ? 1.06 : (isDimmed ? 0.94 : 1) }
@@ -889,24 +874,10 @@ private struct IngredientGraphNodeBubble: View {
                 .fill(edgeOcclusionColor)
 
             Circle()
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            nodeColor.opacity(fillTopOpacity),
-                            nodeColor.opacity(fillBottomOpacity)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+                .fill(nodeColor.opacity(fillOpacity))
 
-            Circle()
-                .strokeBorder(
-                    nodeColor.opacity(strokeOpacity),
-                    lineWidth: (isDragging ? 2.5 : 2) * zoom * pop
-                )
-
-            IngredientIconView(ingredient: node.name, size: radius * pop * 1.15)
+            IngredientIconView(ingredient: node.name, size: radius * pop * 1.1)
+                .foregroundStyle(Color.appInk)
                 .opacity(iconOpacity)
         }
         .frame(width: radius * pop * 2, height: radius * pop * 2)
@@ -919,7 +890,7 @@ private struct IngredientGraphNodeBubble: View {
         .overlay(alignment: .top) {
             Text(node.name)
                 .font(.system(size: Self.labelSize * zoom, weight: .semibold))
-                .foregroundStyle(labelColor)
+                .foregroundStyle(Color.appText)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 // a long name shows whole under the pointer, and stays within the label width otherwise

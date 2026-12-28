@@ -410,8 +410,8 @@ enum RecipeMarkdownRichChips {
             display: inline-block;
             max-width: 100%;
             padding: 0 .42em 0 .34em;
-            border-radius: .5em;
-            background: color-mix(in srgb, var(--chip-color) 8%, transparent);
+            border-radius: .2em .75em .75em .75em;
+            background: color-mix(in srgb, var(--chip-fill) 42%, transparent);
             color: var(--chip-color);
             cursor: pointer;
             font-size: .92em;
@@ -423,7 +423,7 @@ enum RecipeMarkdownRichChips {
         :is(b, strong, [style*="font-weight"]) .rich-chip { font-weight: inherit; }
         /* an inline block doesn't take the line through the text around it */
         :is(s, strike) .rich-chip { text-decoration: line-through; }
-        .rich-chip:hover { background: color-mix(in srgb, var(--chip-color) 16%, transparent); }
+        .rich-chip:hover { background: color-mix(in srgb, var(--chip-fill) 70%, transparent); }
         .rich-chip::before {
             content: "";
             display: inline-block;
@@ -469,9 +469,9 @@ enum RecipeMarkdownRichChips {
         @media (prefers-reduced-motion: reduce) {
             .rich-chip:is(.is-entering, .is-updating), .rich-chip.is-updating::after { animation: none; }
         }
-        \(rule(.time, color: "#2a5598", glyph: #"<circle cx="8" cy="8" r="6.2"/><path d="M8 4.4V8l2.5 1.6"/>"#))
-        \(rule(.temp, color: "#9c3f12", glyph: #"<path d="M6 9.1V3.4a2 2 0 0 1 4 0v5.7a3.4 3.4 0 1 1-4 0Z"/><path d="M8 6.4v5.4"/>"#))
-        \(rule(.measure, color: "#5d4a86", glyph: #"<rect x="1.4" y="4.6" width="13.2" height="6.8" rx="1.4"/><path d="M4.7 4.6v2.8M8 4.6v3.8M11.3 4.6v2.8"/>"#))
+        \(rule(.time, color: "#2b5563", fill: "#a9c9d2", glyph: #"<circle cx="8" cy="8" r="6.2"/><path d="M8 4.4V8l2.5 1.6"/>"#))
+        \(rule(.temp, color: "#7b440f", fill: "#f1b272", glyph: #"<path d="M6 9.1V3.4a2 2 0 0 1 4 0v5.7a3.4 3.4 0 1 1-4 0Z"/><path d="M8 6.4v5.4"/>"#))
+        \(rule(.measure, color: "#5a3d72", fill: "#c6add6", glyph: #"<rect x="1.4" y="4.6" width="13.2" height="6.8" rx="1.4"/><path d="M4.7 4.6v2.8M8 4.6v3.8M11.3 4.6v2.8"/>"#))
         """
 
     //* a click on a chip opens its modal, and leaves the caret where it was
@@ -499,11 +499,11 @@ enum RecipeMarkdownRichChips {
         })();
         """
 
-    private static func rule(_ kind: Kind, color: String, glyph: String) -> String {
+    private static func rule(_ kind: Kind, color: String, fill: String, glyph: String) -> String {
         let svg = #"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="\#(color)" "#
             + #"stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">\#(glyph)</svg>"#
         return """
-            .rich-chip--\(kind.rawValue) { --chip-color: \(color); }
+            .rich-chip--\(kind.rawValue) { --chip-color: \(color); --chip-fill: \(fill); }
             .rich-chip--\(kind.rawValue)::before {
                 background-image: url("data:image/svg+xml;base64,\(Data(svg.utf8).base64EncodedString())");
             }

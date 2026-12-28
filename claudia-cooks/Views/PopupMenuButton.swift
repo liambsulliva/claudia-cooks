@@ -16,7 +16,7 @@ struct PopupMenuButton<Value: Hashable, Label: View>: View {
     let items: [PopupMenuItem<Value>]
     @Binding var selection: Value
     @Binding var isPresented: Bool
-    var tint: Color = .accentColor
+    var tint: Color = .appHighlight
     var edge: PopupMenuEdge = .bottom
     @ViewBuilder let label: () -> Label
 
@@ -65,7 +65,7 @@ private final class PopupMenuState {
     var titles: [String] = []
     var selectedIndex: Int?
     var highlightedIndex: Int?
-    var tint: Color = .accentColor
+    var tint: Color = .appHighlight
     var keyboardMoves = 0
 }
 
@@ -410,7 +410,7 @@ private struct PopupMenuList: View {
     let onSelect: (Int) -> Void
 
     var body: some View {
-        let menuShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let menuShape = UnevenRoundedRectangle.leafMenu
 
         ScrollViewReader { proxy in
             ScrollView(.vertical) {
@@ -446,7 +446,7 @@ private struct PopupMenuList: View {
         .glassEffect(.regular, in: menuShape)
         .overlay {
             menuShape
-                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                .strokeBorder(Color.appText.opacity(0.14), lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
         .environment(\.appearsActive, true)
@@ -458,7 +458,7 @@ private struct PopupMenuList: View {
         return HStack(spacing: 8) {
             Text(title)
                 .font(.callout.weight(isSelected ? .semibold : .regular))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.appText)
                 .lineLimit(1)
                 .truncationMode(.middle)
 
@@ -467,7 +467,7 @@ private struct PopupMenuList: View {
             if isSelected {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.callout)
-                    .foregroundStyle(state.tint)
+                    .foregroundStyle(Color.appText)
             }
         }
         .padding(.horizontal, 12)
@@ -475,8 +475,8 @@ private struct PopupMenuList: View {
         .contentShape(Rectangle())
         .background {
             if index == state.highlightedIndex {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(state.tint.opacity(0.20))
+                UnevenRoundedRectangle.leafMenuRow
+                    .fill(state.tint.opacity(0.30))
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
             }
@@ -502,7 +502,7 @@ private struct PopupMenuShadow: View {
     let margin: CGFloat
 
     var body: some View {
-        let menuShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let menuShape = UnevenRoundedRectangle.leafMenu
 
         ZStack {
             menuShape

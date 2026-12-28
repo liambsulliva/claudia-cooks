@@ -8,7 +8,6 @@ import SwiftUI
 
 struct IngredientCategorySection: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let category: IngredientCategory
@@ -106,25 +105,8 @@ struct IngredientCategorySection: View {
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
-            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-            let tint = Color(nsColor: category.surfaceTint(isDark: colorScheme == .dark).nsColor)
-            ZStack {
-                shape.fill(Color.appSurface.opacity(0.45))
-                shape.fill(
-                    LinearGradient(
-                        colors: [
-                            tint.opacity(0.05),
-                            tint.opacity(0.02)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+            UnevenRoundedRectangle.leaf(6, 22)
+                .fill(Color.appCard(for: category))
         }
         .onChange(of: customDraft) { _, newValue in
             if newValue.count > RecipeSelections.maxCustomItemLength {
@@ -140,28 +122,25 @@ struct IngredientCategorySection: View {
 
     private var header: some View {
         HStack(spacing: 7) {
-            Image(systemName: category.icon)
-                .font(.subheadline.weight(.semibold))
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(.primary, Color.appSecondaryText)
+            SolarIcon(category.icon, size: 17)
+                .foregroundStyle(category.signColor)
+                .accessibilityHidden(true)
 
-            Text(category.title)
-                .font(.headline)
-                .foregroundStyle(.primary)
+            Heading(category.title, size: 16)
 
             Spacer(minLength: 8)
 
             if selectionCount > 0 {
                 Text("\(selectionCount) / \(category.maxSelectionCount)")
                     .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(isAtCategoryCap ? Color.red.opacity(0.9) : Color.appSecondaryText)
+                    .foregroundStyle(isAtCategoryCap ? Color.appBad : Color.appText)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
                         isAtCategoryCap
-                            ? Color.red.opacity(0.14)
-                            : Color.primary.opacity(0.07),
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            ? Color.appBad.opacity(0.12)
+                            : Color.appFaint,
+                        in: .leafBadge
                     )
                     .accessibilityLabel("\(selectionCount) of \(category.maxSelectionCount) selected")
             }
@@ -212,14 +191,11 @@ struct IngredientCategorySection: View {
     }
 
     private func customItemChip(_ item: String) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-
-        return HStack(spacing: 4) {
+        HStack(spacing: 4) {
             IngredientIconView(ingredient: item)
 
             Text(item)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .help(item)
@@ -229,6 +205,7 @@ struct IngredientCategorySection: View {
             ChipIconButton(
                 systemImage: "xmark",
                 label: "Remove \(item)",
+                tint: .appInk,
                 helpText: "Remove \(item) from this recipe."
             ) {
                 onRemoveCustomItem(item)
@@ -237,14 +214,12 @@ struct IngredientCategorySection: View {
         .padding(.leading, 8)
         .padding(.trailing, 5)
         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-        .background(category.accentColor.opacity(0.18), in: shape)
-        .overlay {
-            shape.strokeBorder(category.accentColor, lineWidth: 1.5)
-        }
+        .foregroundStyle(Color.appInk)
+        .background(category.accentColor, in: .leafChip)
     }
 
     private var addCustomButton: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = UnevenRoundedRectangle.leafChip
 
         return Button {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
@@ -258,21 +233,26 @@ struct IngredientCategorySection: View {
                 .frame(maxWidth: .infinity, minHeight: 30)
                 .overlay {
                     shape.strokeBorder(
-                        Color.primary.opacity(0.20),
-                        style: StrokeStyle(lineWidth: 0.75, dash: [4, 3])
+                        Color.appText.opacity(0.38),
+                        style: StrokeStyle(lineWidth: 1, dash: [4, 3])
                     )
                 }
+                .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .clickablePointer()
-        .contentShape(shape)
+        .contentShape(.focusEffect, shape)
         .help("Add a custom \(category.title.lowercased()) ingredient (up to \(RecipeSelections.maxCustomItemLength) characters).")
     }
 
     private var customDraftField: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
-        return TextField("Add \(category.title.lowercased())", text: $customDraft)
+        return TextField(
+            "Add \(category.title.lowercased())",
+            text: $customDraft,
+            prompt: Text("Add \(category.title.lowercased())").foregroundStyle(Color.appSecondaryText)
+        )
             .textFieldStyle(.plain)
             .font(.caption)
             .focused($isCustomFieldFocused)
@@ -287,9 +267,9 @@ struct IngredientCategorySection: View {
             .contentShape(shape)
             .simultaneousGesture(TapGesture().onEnded { isCustomFieldFocused = true })
             .keepsTextFocus()
-            .background(Color.appInset.opacity(0.75), in: shape)
+            .background(Color.appInset, in: shape)
             .overlay {
-                shape.strokeBorder(category.accentColor, lineWidth: 1.5)
+                shape.strokeBorder(category.signColor, lineWidth: 1.5)
             }
     }
 

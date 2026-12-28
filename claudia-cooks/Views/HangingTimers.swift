@@ -171,7 +171,7 @@ private struct HangingTimerTag: View {
 
                     Text(isFinished ? words.done : ChipDuration.clock(remaining))
                         .font(.system(size: 15, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(countdown.isRunning || isFinished ? Color.primary : Color.appSecondaryText)
+                        .foregroundStyle(countdown.isRunning || isFinished ? Color.appText : Color.appSecondaryText)
                         .fixedSize()
 
                     Text(key.line)
@@ -186,8 +186,8 @@ private struct HangingTimerTag: View {
                 .padding(.trailing, 36)
                 .frame(width: TimerStackLayout.tagSize.width, height: TimerStackLayout.tagSize.height)
                 .opacity(showsText ? 1 : 0)
-                .contentShape(Capsule())
-                .glassEffect(.regular.interactive(), in: Capsule())
+                .contentShape(.leaf(7, 19))
+                .glassEffect(.regular.interactive(), in: .leaf(7, 19))
             }
             .buttonStyle(.plain)
             .clickablePointer()
@@ -215,19 +215,19 @@ private struct HangingTimerTag: View {
     private func ring(_ countdown: ChipCountdown, remaining: TimeInterval) -> some View {
         ZStack {
             Circle()
-                .stroke(Color.primary.opacity(0.14), lineWidth: 2.5)
+                .stroke(Color.appText.opacity(0.14), lineWidth: 2.5)
 
             if countdown.state != .finished, countdown.duration > 0 {
                 Circle()
                     .trim(from: 0, to: remaining / countdown.duration)
-                    .stroke(Color.primary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .stroke(Color.appText, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
 
             if !countdown.isRunning || isRingHovered {
                 Image(systemName: countdown.state == .finished ? "checkmark" : "pause.fill")
                     .font(.system(size: 7, weight: .black))
-                    .foregroundStyle(countdown.isRunning ? Color.appSecondaryText : Color.primary)
+                    .foregroundStyle(countdown.isRunning ? Color.appSecondaryText : Color.appText)
             }
         }
         .frame(width: 17, height: 17)
@@ -269,7 +269,7 @@ private struct HangingTimerTag: View {
                 .foregroundStyle(Color.appSecondaryText)
                 .frame(width: 24, height: 24)
         }
-        .buttonStyle(GhostButtonStyle())
+        .buttonStyle(GhostButtonStyle(shape: .leaf(3, 9)))
         .help(key.language.chipWords.dismiss)
         .accessibilityLabel(key.language.chipWords.dismiss)
     }

@@ -338,7 +338,7 @@ func sidebar() async {
     func fields(in view: NSView) -> [NSTextField] {
         (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields)
     }
-    func field() -> NSTextField? { fields(in: hosting).first { $0.isEditable && $0.placeholderString?.hasPrefix("Search") != true } }
+    func field() -> NSTextField? { fields(in: hosting).first { $0.isEditable && ($0.placeholderAttributedString?.string ?? $0.placeholderString)?.hasPrefix("Search") != true } }
     func send(_ event: NSEvent) {
         TestApp.event = event
         window.delivered = false
@@ -540,7 +540,7 @@ SWIFT
 sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/")
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $sources Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeLibraryFileNaming.swift \
-    Utilities/HorizontalArrowKeyMonitor.swift Utilities/CommandKeyHold.swift Utilities/ClickAwayFocus.swift Utilities/AppPalette.swift Utilities/ThemeStore.swift \
+    Utilities/HorizontalArrowKeyMonitor.swift Utilities/CommandKeyHold.swift Utilities/ClickAwayFocus.swift Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Views/IngredientCategory+Style.swift Utilities/ThemeStore.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/MacroCalculationsPreferenceStore.swift \
     Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
     ViewModels/RecipeBuilderViewModel.swift ViewModels/RecipeSessionController.swift \

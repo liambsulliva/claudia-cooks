@@ -7,8 +7,8 @@ import SwiftUI
 
 struct ThemeSettingsView: View {
     var body: some View {
-        Form {
-            Section("Theme") {
+        SettingsPage {
+            SettingsSection("Theme") {
                 Text("Each theme has a light and a dark half, and your Mac's appearance picks which one shows.")
                     .foregroundStyle(Color.appSecondaryText)
 
@@ -19,9 +19,6 @@ struct ThemeSettingsView: View {
                     .foregroundStyle(Color.appSecondaryText)
             }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .padding(24)
     }
 }
 
@@ -45,7 +42,7 @@ struct ThemePicker: View {
                         isHighlighted: theme.id == selection.previewedID
                     )
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .clickablePointer()
                 .onHover { isHovering in
                     if isHovering {
@@ -126,16 +123,16 @@ private struct ThemePickerRow: View {
 
             if isKept {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(Color.appText)
             }
         }
         .padding(.horizontal, 8)
         .frame(height: 34)
-        .contentShape(Rectangle())
+        .contentShape(.leafChip)
         .background {
             if isHighlighted {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(.tint.opacity(0.20))
+                UnevenRoundedRectangle.leafChip
+                    .fill(Color.appHighlight.opacity(0.26))
             }
         }
     }
@@ -146,16 +143,16 @@ private struct ThemeSwatch: View {
     let palette: ThemePalette
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        let shape = UnevenRoundedRectangle.leaf(2, 7)
 
         HStack(spacing: 0) {
             color(palette.sidebarTint)
                 .frame(width: 9)
 
             VStack(spacing: 2) {
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                UnevenRoundedRectangle.leaf(1, 3)
                     .fill(color(palette.surface))
-                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                UnevenRoundedRectangle.leaf(1, 3)
                     .fill(color(palette.dock))
                     .frame(height: 4)
             }
@@ -165,7 +162,7 @@ private struct ThemeSwatch: View {
         .background(color(palette.background))
         .clipShape(shape)
         .overlay {
-            shape.strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5)
+            shape.strokeBorder(Color.appText.opacity(0.35), lineWidth: 0.5)
         }
     }
 

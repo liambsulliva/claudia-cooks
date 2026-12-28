@@ -42,8 +42,6 @@ struct FrameworkDetailView: View {
     }
 
     var body: some View {
-        @Bindable var mlxSetup = session.mlxSetup
-
         NavigationSplitView(columnVisibility: $columnVisibility) {
             fileSystemSection
                 .background { Color.appSidebarTint.ignoresSafeArea() }
@@ -52,6 +50,13 @@ struct FrameworkDetailView: View {
                     ideal: FrameworkBuildScreenLayout.sidebarIdealWidth,
                     max: FrameworkBuildScreenLayout.sidebarMaxWidth
                 )
+                .toolbar(removing: .sidebarToggle)
+                .toolbar {
+                    if columnVisibility != .detailOnly {
+                        ToolbarItem(placement: .primaryAction) { sidebarToggle }
+                            .sharedBackgroundVisibility(.hidden)
+                    }
+                }
                 .disabled(showFrameworkPicker)
         } detail: {
             detailContent
@@ -64,9 +69,24 @@ struct FrameworkDetailView: View {
                         .allowsHitTesting(false)
                 }
                 .navigationTitle(isLibraryEmpty ? "" : activeFramework.title)
+                .toolbar(removing: .title)
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 .toolbar {
+                    if columnVisibility == .detailOnly {
+                        ToolbarItem(placement: .navigation) { sidebarToggle }
+                            .sharedBackgroundVisibility(.hidden)
+                    }
                     if !isLibraryEmpty {
+                        ToolbarItem(placement: .navigation) {
+                            Heading(activeFramework.title, size: 16)
+                                .fixedSize()
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+
+                        // the system title would push the switch to the far side
+                        ToolbarSpacer(.flexible, placement: .primaryAction)
+
                         ToolbarItem(placement: .primaryAction) {
                             ScreenModePicker(selection: $screenMode)
                                 .padding(.trailing, ScreenModePicker.trailingInset)
@@ -113,16 +133,22 @@ struct FrameworkDetailView: View {
                 .transition(.opacity)
             }
         }
-        .sheet(isPresented: $mlxSetup.showModelSetupSheet) {
-            MLXModelSetupSheet(
-                isDownloading: mlxSetup.isPullingModel,
-                downloadProgress: mlxSetup.modelPullProgress,
-                downloadError: mlxSetup.modelPullError,
-                onDownload: mlxSetup.downloadModel,
-                onCancel: mlxSetup.cancelModelSetup
-            )
+        .disabled(mlxSetup.showModelSetupSheet)
+        .overlay {
+            if mlxSetup.showModelSetupSheet {
+                ModelSetupOverlay {
+                    MLXModelSetupSheet(
+                        isDownloading: mlxSetup.isPullingModel,
+                        downloadProgress: mlxSetup.modelPullProgress,
+                        downloadError: mlxSetup.modelPullError,
+                        onDownload: mlxSetup.downloadModel,
+                        onCancel: mlxSetup.cancelModelSetup
+                    )
+                }
+                .transition(.opacity)
+            }
         }
-        .interactiveDismissDisabled(mlxSetup.isPullingModel)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: mlxSetup.showModelSetupSheet)
         .focusedSceneValue(\.chooseRecipeFiles) { isChoosingFiles = true }
         .fileImporter(
             isPresented: $isChoosingFiles,
@@ -158,6 +184,25 @@ struct FrameworkDetailView: View {
                 convertShownRecipe(to: system)
             }
         }
+    }
+
+    private var sidebarToggle: some View {
+        let title = columnVisibility == .detailOnly ? "Show Sidebar" : "Hide Sidebar"
+
+        return Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+            }
+        } label: {
+            Image(systemName: "sidebar.leading")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Color.appText)
+                .frame(width: 36, height: 36)
+                .background(Color.appSurface, in: .leaf(6, 18))
+        }
+        .buttonStyle(GhostButtonStyle(shape: .leaf(6, 18)))
+        .help(title)
+        .accessibilityLabel(title)
     }
 
     private var timerClearHeight: CGFloat {
@@ -592,6 +637,27 @@ struct FrameworkDetailView: View {
     private func closeFrameworkPicker() {
         withAnimation(.easeInOut(duration: 0.18)) {
             showFrameworkPicker = false
+        }
+    }
+}
+
+//* holds the window until the download is started or put off, so a click outside does nothing
+private struct ModelSetupOverlay<Card: View>: View {
+    @ViewBuilder let card: Card
+
+    var body: some View {
+        ZStack {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial).opacity(0.55)
+                Rectangle().fill(.black.opacity(0.22))
+            }
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture {}
+            .accessibilityHidden(true)
+
+            card
+                .padding(24)
         }
     }
 }

@@ -210,7 +210,7 @@ SWIFT
 swiftc -O -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
     Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/IngredientGraphPhysics.swift \
-    Utilities/IngredientGraphPress.swift Utilities/ThemeStore.swift Utilities/AppPalette.swift Views/IngredientCategory+Style.swift Views/ClickablePointer.swift "$out/Icons.swift" \
+    Utilities/IngredientGraphPress.swift Utilities/ThemeStore.swift Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Views/IngredientCategory+Style.swift Views/ClickablePointer.swift "$out/Icons.swift" \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
     Services/IngredientGraphBuilder.swift "$out/Graph.swift" "$out/main.swift" -o "$out/test"
 "$out/test"

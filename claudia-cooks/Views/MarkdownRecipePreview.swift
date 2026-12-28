@@ -116,11 +116,6 @@ struct FramedMarkdownPreview: View {
             onPickFramework: onPickFramework
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(.separator.opacity(0.55), lineWidth: 1)
-                .allowsHitTesting(false)
-        }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
@@ -467,7 +462,8 @@ struct MarkdownRecipePreview: NSViewRepresentable {
                 let item = NSMenuItem(title: framework.title, action: #selector(pickFramework), keyEquivalent: "")
                 item.target = self
                 item.representedObject = framework.rawValue
-                item.image = NSImage(systemSymbolName: framework.icon, accessibilityDescription: nil)
+                item.image = NSImage(named: framework.icon)?.copy() as? NSImage
+                item.image?.size = NSSize(width: 16, height: 16)
                 item.state = framework == lastFramework ? .on : .off
                 menu.addItem(item)
             }

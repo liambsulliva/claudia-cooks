@@ -11,9 +11,11 @@ struct ThemeColor: Equatable {
     let blue: Double
     let alpha: Double
 
-    // see-through, so the text keeps its strength on a tinted fill, the dark one matches the system label
-    static let lightSecondaryText = ThemeColor(red: 0, green: 0, blue: 0, alpha: 0.6)
-    static let darkSecondaryText = ThemeColor(red: 1, green: 1, blue: 1, alpha: 0.55)
+    static let ink = hex(0x263E32)
+    static let cream = hex(0xF0E6CF)
+    // see-through, so the text keeps its strength on a tinted fill
+    static let lightSecondaryText = hex(0x263E32, alpha: 0.86)
+    static let darkSecondaryText = hex(0xF0E6CF, alpha: 0.86)
 
     static func hex(_ value: UInt32, alpha: Double = 1) -> ThemeColor {
         ThemeColor(
@@ -21,6 +23,16 @@ struct ThemeColor: Equatable {
             green: Double((value >> 8) & 0xFF) / 255,
             blue: Double(value & 0xFF) / 255,
             alpha: alpha
+        )
+    }
+
+    //* this color laid over another at a strength from 0 to 1
+    func mixed(_ strength: Double, over base: ThemeColor) -> ThemeColor {
+        ThemeColor(
+            red: red * strength + base.red * (1 - strength),
+            green: green * strength + base.green * (1 - strength),
+            blue: blue * strength + base.blue * (1 - strength),
+            alpha: 1
         )
     }
 }
@@ -34,6 +46,12 @@ struct ThemePalette: Equatable {
     let sidebarTint: ThemeColor
     let dock: ThemeColor
     let secondaryText: ThemeColor
+    //* what a category card's color is mixed into, the surface where a theme names no other
+    var cardBase: ThemeColor? = nil
+
+    func categoryCard(_ color: ThemeColor, isDark: Bool) -> ThemeColor {
+        color.mixed(isDark ? 0.13 : 0.3, over: cardBase ?? surface)
+    }
 }
 
 //* a named pair of palettes, the system appearance picks which half shows
@@ -51,27 +69,27 @@ enum ThemeCatalog {
         all.first { $0.id == id } ?? standard
     }
 
-    // the light half is the system's white as fixed values, and the dark half steps out from #111
     static let standard = AppTheme(
         id: "default",
         name: "Default",
         light: ThemePalette(
-            background: .hex(0xFFFFFF),
-            surface: .hex(0xFFFFFF),
-            inset: .hex(0xFFFFFF),
-            raised: .hex(0xFFFFFF),
-            sidebarTint: .hex(0xEDEDED, alpha: 0.5),
-            dock: .hex(0xF4F4F4),
+            background: .hex(0xF6EFDE),
+            surface: .hex(0xFFF8E8),
+            inset: .hex(0xFFFAEE),
+            raised: .hex(0xFFF8E8),
+            sidebarTint: .hex(0xDCE2CA),
+            dock: .hex(0xFFF8E8),
             secondaryText: .lightSecondaryText
         ),
         dark: ThemePalette(
-            background: .hex(0x111111),
-            surface: .hex(0x222222),
-            inset: .hex(0x0C0C0C),
+            background: .hex(0x0F0F0F),
+            surface: .hex(0x1C1C1C),
+            inset: .hex(0x0F0F0F),
             raised: .hex(0x1C1C1C),
-            sidebarTint: .hex(0x111111, alpha: 0.7),
-            dock: .hex(0x1C1C1C),
-            secondaryText: .darkSecondaryText
+            sidebarTint: .hex(0x1A1A1A),
+            dock: .hex(0x212121),
+            secondaryText: .darkSecondaryText,
+            cardBase: .hex(0x191919)
         )
     )
 

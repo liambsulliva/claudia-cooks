@@ -274,6 +274,10 @@ struct StackedPaperPreview: View {
                 FramedBlankPagePreview(framework: sheet.framework)
             }
         }
+        .overlay {
+            // the web view stays loaded underneath, so a sheet has its text the moment it comes to the front
+            if !isActive { Color.paperBehind }
+        }
         .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -337,10 +341,10 @@ private struct RecipeOriginalButton: View {
                 if !isCompact { Text(title) }
             }
             .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(isShowing ? Color.primary : Color.appSecondaryText)
+            .foregroundStyle(isShowing ? Color.appInk : Color.appSecondaryText)
             .frame(width: isCompact ? size : Self.fullWidth, height: size)
         }
-        .buttonStyle(GhostButtonStyle(isActive: isShowing, activeTint: .primary))
+        .buttonStyle(GhostButtonStyle(isActive: isShowing))
         .help(title)
         .accessibilityLabel(title)
     }
@@ -378,11 +382,11 @@ private struct RecipeFormattingBar: View {
         } label: {
             format.icon
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(isActive ? Color.primary : Color.appSecondaryText)
+                .foregroundStyle(isActive ? Color.appInk : Color.appSecondaryText)
                 .opacity(isAllowed ? 1 : 0.45)
                 .frame(width: size, height: size)
         }
-        .buttonStyle(GhostButtonStyle(isActive: isActive, activeTint: .primary))
+        .buttonStyle(GhostButtonStyle(isActive: isActive))
         .disabled(!isAllowed)
         .help(format.title)
         .accessibilityLabel(format.title)
@@ -412,6 +416,10 @@ private extension RecipeTextFormat {
         case .numberedList: Image(systemName: "list.number")
         }
     }
+}
+
+private extension Color {
+    static let paperBehind = Color(nsColor: ThemeColor.ink.mixed(0.06, over: .hex(0xFFFFFF)).nsColor)
 }
 
 #Preview {

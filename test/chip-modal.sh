@@ -312,7 +312,7 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Models/*.swift Utilities/RecipeMarkdownIngredientsParser.swift Utilities/RecipeMarkdownFrontmatter.swift \
     Utilities/RecipeMarkdownRecipeParser.swift Utilities/MarkdownToHTML.swift Utilities/IngredientLineParser.swift \
     Utilities/RecipeFigure.swift Services/Inference/RecipeLineFormatParser.swift \
-    Utilities/AppPalette.swift Utilities/ThemeStore.swift Views/ChipModal.swift Views/HangingTimers.swift \
+    Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Views/IngredientCategory+Style.swift Utilities/ThemeStore.swift Views/ChipModal.swift Views/HangingTimers.swift \
     Views/SolarIcon.swift Views/GhostButtonStyle.swift Views/ClickablePointer.swift \
     "$out/view/main.swift" -o "$out/view/test"
 "$out/view/test"

@@ -133,7 +133,7 @@ struct IngredientVariantMenuHost: ViewModifier {
         if let variants = ingredientCatalog.variants(for: presentation.option) {
             let selection = selectionState(presentation.option, presentation.category)
 
-            let menuShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            let menuShape = UnevenRoundedRectangle.leafMenu
 
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(variants, id: \.self) { variant in
@@ -169,7 +169,7 @@ struct IngredientVariantMenuHost: ViewModifier {
             .glassEffect(.regular, in: menuShape)
             .overlay {
                 menuShape
-                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                    .strokeBorder(Color.appText.opacity(0.14), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
             .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
@@ -245,7 +245,7 @@ struct IngredientVariantMenuHost: ViewModifier {
 
             if isSelected {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(category.accentColor)
+                    .foregroundStyle(Color.appText)
             }
         }
         .padding(.horizontal, 12)
@@ -253,10 +253,10 @@ struct IngredientVariantMenuHost: ViewModifier {
         .contentShape(Rectangle())
         .background {
             if isEmphasized {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                UnevenRoundedRectangle.leafMenuRow
                     .fill(
                         category.accentColor.opacity(
-                            isPointerHighlighted && usesStrongHighlight ? 0.28 : 0.20
+                            isPointerHighlighted && usesStrongHighlight ? 0.42 : 0.30
                         )
                     )
                     .padding(.horizontal, 4)

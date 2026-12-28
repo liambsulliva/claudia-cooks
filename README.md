@@ -56,6 +56,7 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your fir
 - **Ingredient icons:** from [Game Icons](https://game-icons.net) by Lorc, Delapouite, Sbed, Caro Asercion, Rihlsul, Skoll, SeregaCthtuf and other contributors, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), resized to a 24 point canvas in `Assets.xcassets/FoodIcons`
 - **Interface icons:** the Bold style of [Solar](https://github.com/480-Design/Solar-Icon-Set) by 480 Design, with the Outline magnifying glass, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `Assets.xcassets/SolarIcons`
 - **MyFitnessPal icon:** a trademark of MyFitnessPal, Inc., which isn't affiliated with this app, in `Assets.xcassets/BrandIcons`
+- **Heading font:** [Fraunces](https://github.com/undercasetype/Fraunces) by Undercase Type, under the [SIL Open Font License 1.1](https://openfontlicense.org), in `Resources/Fonts`
 - **Ingredient facts:** nutrition and cup weights from [USDA FoodData Central](https://fdc.nal.usda.gov/) SR Legacy and Foundation Foods, and refrigerated storage times from [USDA FoodKeeper](https://catalog.data.gov/dataset/fsis-foodkeeper-data), bundled offline in `claudia-cooks/Resources/IngredientFacts.json` and `FoodNutrition.json`
 
 ## Roadmap

@@ -71,7 +71,7 @@ struct ScreenModePicker: View {
             Color.clear
                 .glassEffect(
                     .regular,
-                    in: RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous)
+                    in: .leaf(7, Self.outerRadius)
                 )
         }
     }
@@ -149,8 +149,8 @@ struct ScreenModePicker: View {
         Button {} label: {
             Color.clear
                 .glassEffect(
-                    .regular.tint(.primary.opacity(0.14)).interactive(),
-                    in: RoundedRectangle(cornerRadius: Self.innerRadius, style: .continuous)
+                    .regular.tint(.appOn).interactive(),
+                    in: .leaf(5, Self.innerRadius)
                 )
                 .frame(width: Self.segmentWidth, height: Self.innerRadius * 2)
                 .scaleEffect(fetchedLift)
@@ -159,7 +159,7 @@ struct ScreenModePicker: View {
                 .animation(settle, value: fetchedLift)
                 .frame(width: Self.segmentWidth + Self.thumbTravel, alignment: .leading)
                 .padding(Self.inset)
-                .contentShape(RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous))
+                .contentShape(.leaf(7, Self.outerRadius))
         }
         .buttonStyle(ThumbSurfaceStyle())
         .focusable(false)
@@ -184,7 +184,7 @@ struct ScreenModePicker: View {
 
         return SolarIcon(mode.solarIcon, size: 16)
             .foregroundStyle(
-                Color.primary.opacity(isHighlighted ? 1.0 : (isHovered ? 0.92 : 0.58))
+                isHighlighted ? Color.appInk : (isHovered ? Color.appText : Color.appSecondaryText)
             )
             .frame(width: Self.segmentWidth, height: Self.innerRadius * 2)
             .brightness(isHovered ? 0.06 : 0)

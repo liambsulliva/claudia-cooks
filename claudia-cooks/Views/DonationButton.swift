@@ -11,7 +11,7 @@ struct DonationButton: View {
     var body: some View {
         SidebarIconButton(
             iconName: "solar-cup-hot",
-            iconTint: .primary,
+            iconTint: .appText,
             helpText: "Buy Me a Coffee",
             accessibilityLabel: "Buy Me a Coffee"
         ) {

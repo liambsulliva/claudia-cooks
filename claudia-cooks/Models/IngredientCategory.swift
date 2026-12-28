@@ -51,16 +51,16 @@ enum IngredientCategory: String, CaseIterable, Identifiable, Hashable, Codable, 
 
     var icon: String {
         switch self {
-        case .protein: "fish.fill"
-        case .carbs: "circle.hexagongrid.fill"
-        case .produce: "carrot.fill"
-        case .dairy: "square.fill"
-        case .fats: "drop.fill"
-        case .aromatics: "wind"
-        case .spices: "leaf.fill"
-        case .acids: "drop.triangle.fill"
-        case .liquids: "mug.fill"
-        case .enhancers: "flask.fill"
+        case .protein: "food-chicken-leg"
+        case .carbs: "food-grain"
+        case .produce: "food-carrot"
+        case .dairy: "food-milk-carton"
+        case .fats: "food-olive"
+        case .aromatics: "food-garlic"
+        case .spices: "food-herbs-bundle"
+        case .acids: "food-cut-lemon"
+        case .liquids: "food-jug"
+        case .enhancers: "food-pestle-mortar"
         }
     }
 

@@ -67,8 +67,7 @@ struct DiaryExportCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Send to MyFitnessPal")
-                    .font(.title3.weight(.semibold))
+                Heading("Send to MyFitnessPal", size: 18)
                 Spacer(minLength: 8)
                 Button(action: export.close) {
                     Image(systemName: "xmark")
@@ -105,12 +104,13 @@ struct DiaryExportCard: View {
                 Button(action: export.copyAndOpenSite) {
                     Text("Copy and Open MyFitnessPal")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.black.opacity(0.85))
+                        .foregroundStyle(Color.appInk)
                         .padding(.horizontal, 14)
                         .frame(height: 34)
-                        .background(tint, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .background(tint, in: .leafAction)
+                        .contentShape(.focusEffect, .leafAction)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .clickablePointer()
                 .keyboardShortcut(.defaultAction)
                 .disabled(!export.canCopy)
@@ -120,7 +120,7 @@ struct DiaryExportCard: View {
         .padding(20)
         .frame(width: 520)
         .background {
-            let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+            let shape = UnevenRoundedRectangle.leafDialog
             shape.fill(Color.appRaised)
                 .overlay { shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5) }
                 .shadow(color: .black.opacity(0.25), radius: 30, y: 14)
@@ -176,15 +176,15 @@ private struct DiaryLineRow: View {
             Toggle(line.original, isOn: $line.isIncluded)
                 .toggleStyle(.checkbox)
                 .labelsHidden()
-                .tint(tint)
+                .tint(.appControl)
 
             TextField("Ingredient", text: Binding(get: { line.text }, set: onEdit))
-                .modifier(DiaryFieldStyle(outline: line.doubt == nil ? nil : .orange))
+                .modifier(DiaryFieldStyle(outline: line.doubt == nil ? nil : .appWarning))
                 .opacity(line.isIncluded ? 1 : 0.45)
 
             Text(line.doubt?.label ?? line.original)
                 .font(.system(size: 11))
-                .foregroundStyle(line.doubt == nil ? Color.appSecondaryText : .orange)
+                .foregroundStyle(line.doubt == nil ? Color.appSecondaryText : .appWarning)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(width: 160, alignment: .leading)
@@ -206,7 +206,7 @@ private struct DiaryFieldStyle: ViewModifier {
             .padding(.leading, 10)
             .padding(.trailing, trailingInset)
             .frame(height: 32)
-            .background(Color.primary.opacity(0.07), in: shape)
+            .background(Color.appText.opacity(0.07), in: shape)
             .overlay {
                 if let outline { shape.strokeBorder(outline.opacity(0.7), lineWidth: 1) }
             }

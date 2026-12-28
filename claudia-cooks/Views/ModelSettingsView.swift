@@ -11,8 +11,8 @@ struct ModelSettingsView: View {
     var body: some View {
         @Bindable var viewModel = viewModel
 
-        Form {
-            Section("Active Model") {
+        SettingsPage {
+            SettingsSection("Active Model") {
                 Text("Choose the local model Claudia uses for on-device recipe generation.")
                     .foregroundStyle(Color.appSecondaryText)
 
@@ -29,7 +29,7 @@ struct ModelSettingsView: View {
                 }
             }
 
-            Section("Installed Models") {
+            SettingsSection("Installed Models") {
                 Text("Download missing models or remove local model files. Claudia keeps at least one downloaded model available.")
                     .foregroundStyle(Color.appSecondaryText)
 
@@ -42,7 +42,7 @@ struct ModelSettingsView: View {
                 }
             }
 
-            Section("Custom Hugging Face Models") {
+            SettingsSection("Custom Hugging Face Models") {
                 Text("Add MLX-compatible Hugging Face repositories, then download and select them like the built-in models.")
                     .foregroundStyle(Color.appSecondaryText)
 
@@ -63,13 +63,10 @@ struct ModelSettingsView: View {
             if let modelActionError = viewModel.displayedError {
                 Section {
                     Label(modelActionError, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.appWarning)
                 }
             }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .padding(24)
         .task {
             await viewModel.refreshAvailability()
         }
@@ -92,11 +89,11 @@ struct ModelSettingsView: View {
             if item.isDownloaded {
                 Label("Downloaded and ready to use", systemImage: "checkmark.circle.fill")
                     .font(.callout)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Color.appGood)
             } else {
                 Label("Download this model before generating recipes with it", systemImage: "arrow.down.circle")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.appWarning)
             }
         }
     }
@@ -114,8 +111,8 @@ struct ModelSettingsView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
-                                .background(.tint.opacity(0.14), in: Capsule())
-                                .foregroundStyle(.tint)
+                                .background(Color.appHighlight.opacity(0.38), in: .leafBadge)
+                                .foregroundStyle(Color.appText)
                         }
 
                         if item.isCustom {
@@ -123,7 +120,7 @@ struct ModelSettingsView: View {
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
-                                .background(.secondary.opacity(0.12), in: Capsule())
+                                .background(Color.appFaint, in: .leafBadge)
                                 .foregroundStyle(Color.appSecondaryText)
                         }
                     }
@@ -134,7 +131,7 @@ struct ModelSettingsView: View {
 
                     Text(item.modelName)
                         .font(.caption.monospaced())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.appSecondaryText)
                         .textSelection(.enabled)
 
                     modelStatus(item)
@@ -157,7 +154,7 @@ struct ModelSettingsView: View {
         if item.isDownloaded {
             Label("Downloaded", systemImage: "checkmark.circle.fill")
                 .font(.callout)
-                .foregroundStyle(.green)
+                .foregroundStyle(Color.appGood)
         } else {
             Label("Not downloaded", systemImage: "icloud.and.arrow.down")
                 .font(.callout)
@@ -176,6 +173,7 @@ struct ModelSettingsView: View {
                 Button("Remove", role: .destructive) {
                     viewModel.removeDownloadedModel(named: item.modelName)
                 }
+                .buttonStyle(.leaf(.destructive))
                 .clickablePointer()
                 .disabled(!viewModel.canRemoveDownloadedModel(named: item.modelName) || viewModel.isBusy)
             } else {
@@ -194,7 +192,6 @@ struct ModelSettingsView: View {
                 .disabled(viewModel.isBusy)
             }
         }
-        .controlSize(.small)
     }
 
     @ViewBuilder

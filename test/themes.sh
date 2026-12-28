@@ -3,7 +3,8 @@ set -eu
 cd "$(dirname "$0")/../claudia-cooks"
 {
     cat Models/AppTheme.swift Models/IngredientCategory.swift Utilities/ThemeStore.swift Utilities/AppPalette.swift \
-        Views/IngredientCategory+Style.swift
+        Views/IngredientCategory+Style.swift Models/IngredientCategory+HTML.swift Models/RecipeFramework.swift \
+        Views/RecipeFramework+Style.swift Models/RecipeFramework+HTML.swift
     cat <<'SWIFT'
 
 struct RGBA { var red, green, blue, alpha: Double }
@@ -34,12 +35,10 @@ func contrast(_ first: RGBA, _ second: RGBA) -> Double {
     return (lighter + 0.05) / (darker + 0.05)
 }
 
-// the system label colours, the app draws its main text in the first and no longer draws the second
-let primaryText = (light: RGBA(red: 0, green: 0, blue: 0, alpha: 0.85), dark: RGBA(red: 1, green: 1, blue: 1, alpha: 0.85))
-let systemSecondaryText = (light: RGBA(red: 0, green: 0, blue: 0, alpha: 0.5), dark: RGBA(red: 1, green: 1, blue: 1, alpha: 0.55))
+let mainText = (light: resolved(.ink), dark: resolved(.cream))
 
 //* every opaque colour text can sit on, the see-through fills laid over the window colour
-func surfaces(_ palette: ThemePalette) -> [(name: String, color: RGBA)] {
+func surfaces(_ palette: ThemePalette, isDark: Bool) -> [(name: String, color: RGBA)] {
     let background = resolved(palette.background)
     return [
         ("background", background),
@@ -48,11 +47,13 @@ func surfaces(_ palette: ThemePalette) -> [(name: String, color: RGBA)] {
         ("raised", resolved(palette.raised)),
         ("sidebar", over(resolved(palette.sidebarTint), background)),
         ("dock", over(resolved(palette.dock), background)),
-    ]
+    ] + IngredientCategory.allCases.map {
+        ("\($0.title) card", resolved(palette.categoryCard($0.accent, isDark: isDark)))
+    }
 }
 
-func lowestContrast(_ text: RGBA, on palette: ThemePalette) -> (name: String, ratio: Double) {
-    surfaces(palette)
+func lowestContrast(_ text: RGBA, on surfaces: [(name: String, color: RGBA)]) -> (name: String, ratio: Double) {
+    surfaces
         .map { ($0.name, contrast(over(text, $0.color), $0.color)) }
         .min { $0.1 < $1.1 }!
 }
@@ -65,19 +66,17 @@ precondition(Set(themes.map(\.id)).count == themes.count && Set(themes.map(\.nam
 precondition(themes[0] == ThemeCatalog.standard && themes[0].id == "default")
 precondition(themes.contains { $0.name == "Midnight Blue" })
 
-// the default theme is white and grey in its light half
 precondition(
     ThemeCatalog.standard.light == ThemePalette(
-        background: .hex(0xFFFFFF), surface: .hex(0xFFFFFF), inset: .hex(0xFFFFFF), raised: .hex(0xFFFFFF),
-        sidebarTint: .hex(0xEDEDED, alpha: 0.5), dock: .hex(0xF4F4F4),
-        secondaryText: ThemeColor(red: 0, green: 0, blue: 0, alpha: 0.6)
+        background: .hex(0xF6EFDE), surface: .hex(0xFFF8E8), inset: .hex(0xFFFAEE), raised: .hex(0xFFF8E8),
+        sidebarTint: .hex(0xDCE2CA), dock: .hex(0xFFF8E8), secondaryText: .hex(0x263E32, alpha: 0.86)
     )
 )
 precondition(
     ThemeCatalog.standard.dark == ThemePalette(
-        background: .hex(0x111111), surface: .hex(0x222222), inset: .hex(0x0C0C0C), raised: .hex(0x1C1C1C),
-        sidebarTint: .hex(0x111111, alpha: 0.7), dock: .hex(0x1C1C1C),
-        secondaryText: ThemeColor(red: 1, green: 1, blue: 1, alpha: 0.55)
+        background: .hex(0x0F0F0F), surface: .hex(0x1C1C1C), inset: .hex(0x0F0F0F), raised: .hex(0x1C1C1C),
+        sidebarTint: .hex(0x1A1A1A), dock: .hex(0x212121), secondaryText: .hex(0xF0E6CF, alpha: 0.86),
+        cardBase: .hex(0x191919)
     )
 )
 
@@ -86,21 +85,9 @@ let slots: [(name: String, path: KeyPath<ThemePalette, ThemeColor>, opaque: Bool
     ("raised", \.raised, true), ("sidebarTint", \.sidebarTint, false), ("dock", \.dock, true),
     ("secondaryText", \.secondaryText, false),
 ]
-// the system's light secondary label is black at half strength, which stops at 3.98 to 1 on white
 let white = RGBA(red: 1, green: 1, blue: 1, alpha: 1)
-precondition(contrast(over(systemSecondaryText.light, white), white) < 4.5)
-
-//* any light colour with more red than blue, however faint, since cream, beige and yellow all have that
-func isWarm(_ color: RGBA) -> Bool {
-    color.red - color.blue > 0.001
-}
-
-// the creams the app once drew, and what its sidebar and Protein card turned into over them
-for cream: UInt32 in [0xFAF5EC, 0xFAF8F4, 0xF8F7F3, 0xEDE8DF, 0xFEFCFB, 0xF7FAF5] {
-    precondition(isWarm(resolved(.hex(cream))), "\(String(cream, radix: 16)) passes as neutral")
-}
-precondition(!isWarm(white) && !isWarm(resolved(.hex(0xE6EEFB))))
-var washes = 0
+let chip = (light: ThemeColor.hex(0xFFFAEE), dark: ThemeColor.hex(0xF0E6CF, alpha: 0.08))
+var lowestSign = Double.infinity
 var lowestPrimary = Double.infinity
 var lowestDarkSecondary = Double.infinity
 var lowestLightSecondary = Double.infinity
@@ -124,52 +111,56 @@ for theme in themes {
         let window = luminance(resolved(palette.background))
         precondition(isDark ? window < 0.02 : window > 0.8, "\(label) window colour sits in the wrong half")
 
-        let primary = lowestContrast(isDark ? primaryText.dark : primaryText.light, on: palette)
+        let surfaces = surfaces(palette, isDark: isDark)
+        let primary = lowestContrast(isDark ? mainText.dark : mainText.light, on: surfaces)
         precondition(primary.ratio >= 4.5, "\(label) text on \(primary.name) is \(primary.ratio) to 1")
         lowestPrimary = min(lowestPrimary, primary.ratio)
 
-        let secondary = lowestContrast(resolved(palette.secondaryText), on: palette)
+        let secondary = lowestContrast(resolved(palette.secondaryText), on: surfaces)
         precondition(secondary.ratio >= 4.5, "\(label) secondary text on \(secondary.name) is \(secondary.ratio) to 1")
         precondition(secondary.ratio < primary.ratio, "\(label) secondary text is as strong as the main text")
         if isDark {
-            // the dark halves keep the strength the system label had
-            precondition(palette.secondaryText == ThemeColor(red: 1, green: 1, blue: 1, alpha: 0.55), "\(label) secondary text moved")
             lowestDarkSecondary = min(lowestDarkSecondary, secondary.ratio)
         } else {
-            // a theme other than the default has a colour of its own, and only espresso's is brown
-            let background = resolved(palette.background)
-            let channels = [background.red, background.green, background.blue]
-            precondition(theme == ThemeCatalog.standard || channels.max()! - channels.min()! > 0.02, "\(label) looks grey")
-            if theme == ThemeCatalog.espresso {
-                precondition(surfaces(palette).allSatisfy { isWarm($0.color) }, "\(label) is not brown")
-                lowestLightSecondary = min(lowestLightSecondary, secondary.ratio)
-                continue
-            }
-            for surface in surfaces(palette) {
-                precondition(!isWarm(surface.color), "\(label) \(surface.name) is warm")
-            }
-            // the content behind the sidebar shows through, so the tint's own hue is checked as well as its mix
-            let tint = resolved(palette.sidebarTint)
-            precondition(!isWarm(tint), "\(label) sidebar tint is warm")
-            precondition((0.4...0.65).contains(tint.alpha), "\(label) sidebar tint is \(tint.alpha) strong")
-
-            // only the carbs card may look cream
-            for category in IngredientCategory.allCases where category != .carbs {
-                var wash = resolved(category.surfaceTint(isDark: false))
-                wash.alpha = 0.05
-                precondition(!isWarm(over(wash, resolved(palette.background))), "\(label) \(category.title) card is warm")
-                washes += 1
-            }
             lowestLightSecondary = min(lowestLightSecondary, secondary.ratio)
+        }
+
+        // a category's own color writes on its card, and main text on a chip there
+        for category in IngredientCategory.allCases {
+            let card = resolved(palette.categoryCard(category.accent, isDark: isDark))
+            let sign = contrast(resolved(isDark ? category.accent : category.deep), card)
+            precondition(sign >= 4.5, "\(label) \(category.title) heading is \(sign) to 1")
+            lowestSign = min(lowestSign, sign)
+            let fill = over(resolved(isDark ? chip.dark : chip.light), card)
+            let text = contrast(isDark ? mainText.dark : mainText.light, fill)
+            precondition(text >= 4.5, "\(label) \(category.title) chip is \(text) to 1")
         }
     }
 }
 
-// carbs keep their own accent, and the dark halves keep every accent
-precondition(IngredientCategory.carbs.surfaceTint(isDark: false) == IngredientCategory.carbs.accent)
-precondition(isWarm(resolved(IngredientCategory.carbs.accent)))
-for category in IngredientCategory.allCases {
-    precondition(category.surfaceTint(isDark: true) == category.accent)
+// ink writes on every filled chip and card, and the deep colors on the paper
+var lowestInk = Double.infinity
+let fills = IngredientCategory.allCases.map { ($0.title, $0.accent) } + RecipeFramework.allCases.map { ("\($0)", $0.accent) }
+    + [("selected row", .hex(0xCBBB81)), ("selected switch", .hex(0xB9C49C)), ("dark selected switch", .hex(0xA7B48C))]
+for (name, fill) in fills {
+    let ratio = contrast(mainText.light, resolved(fill))
+    precondition(ratio >= 4.5, "ink on \(name) is \(ratio) to 1")
+    lowestInk = min(lowestInk, ratio)
+}
+for deep in IngredientCategory.allCases.map(\.deep) + RecipeFramework.allCases.map(\.deep) {
+    precondition(contrast(resolved(deep), white) >= 4.5)
+}
+
+// the recipe page repeats the app's colors, apart from the three stronger ones in the macro ring
+func hex(_ color: ThemeColor) -> String {
+    String(format: "#%02X%02X%02X", Int((color.red * 255).rounded()), Int((color.green * 255).rounded()), Int((color.blue * 255).rounded()))
+}
+for framework in RecipeFramework.allCases {
+    precondition(framework.htmlAccentHex == hex(framework.deep), "\(framework) differs on the recipe page")
+}
+let ring: Set<IngredientCategory> = [.protein, .carbs, .fats]
+for category in IngredientCategory.allCases where !ring.contains(category) {
+    precondition(category.htmlAccentHex == hex(category.accent), "\(category.title) differs on the recipe page")
 }
 
 // no two themes share a window colour in either half
@@ -222,8 +213,9 @@ selection.movePreview(by: -1)
 precondition(selection.active == themes[themes.count - 2])
 
 print(
-    "Themes \(themes.count), colours \(colours), neutral card washes \(washes), lowest text contrast \(rounded(lowestPrimary)),",
-    "secondary \(rounded(lowestDarkSecondary)) dark and \(rounded(lowestLightSecondary)) light"
+    "Themes \(themes.count), colours \(colours), lowest text contrast \(rounded(lowestPrimary)),",
+    "secondary \(rounded(lowestDarkSecondary)) dark and \(rounded(lowestLightSecondary)) light,",
+    "headings on cards \(rounded(lowestSign)), ink on fills \(rounded(lowestInk))"
 )
 SWIFT
 } | swift -

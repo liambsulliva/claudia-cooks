@@ -164,6 +164,7 @@ enum RecipeMarkdownDocument {
         \(RecipeMarkdownRichChips.stylesheet)
         \(RecipeMarkdownMacroChart.stylesheet)
         \(RecipeMarkdownIngredientIcons.stylesheet)
+        \(RecipeMarkdownHeadings.stylesheet)
         </style>
         </head>
         <body
@@ -182,6 +183,7 @@ enum RecipeMarkdownDocument {
         window.claudiaInitScene();
         \(RecipeMarkdownIngredientIcons.script)
         \(frameworkLabelScript)
+        \(RecipeMarkdownHeadings.script)
         \(RecipeMarkdownRichChips.script)
         \(motionScript)
         \(updateBodyScript)
@@ -1850,7 +1852,7 @@ enum RecipeMarkdownDocument {
             margin: 0;
             padding: 0;
             background: #ffffff;
-            color: #1d1d1f;
+            color: #263e32;
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
         }
         body {
@@ -1894,9 +1896,11 @@ enum RecipeMarkdownDocument {
         .framework-label:hover::after { opacity: 1; }
         h1.recipe-title {
             margin: 0 0 8px;
-            font-size: 1.45rem;
-            font-weight: 700;
-            line-height: 1.2;
+            /* a saved recipe names the color it was written in */
+            color: var(--accent) !important;
+            font-size: 1.5rem;
+            font-weight: 680;
+            line-height: 1.15;
         }
         h1, h2, h3 {
             margin: 0;
@@ -1904,8 +1908,9 @@ enum RecipeMarkdownDocument {
         h2 {
             margin-top: 12px;
             margin-bottom: 6px;
-            font-size: 1.12rem;
-            font-weight: 600;
+            font-size: 1.3rem;
+            font-weight: 650;
+            line-height: 1.2;
         }
         h3 {
             margin-top: 10px;
@@ -1915,7 +1920,7 @@ enum RecipeMarkdownDocument {
         }
         p {
             margin: 0 0 8px;
-            color: #636366;
+            color: #54604d;
         }
         ul, ol {
             margin: 0 0 8px;
@@ -1957,7 +1962,7 @@ enum RecipeMarkdownDocument {
         .diff-list > li:is([data-diff="added"], [data-diff="removed"]) {
             margin: -2px -6px 2px;
             padding: 2px 58px 2px 22px;
-            border-radius: 6px;
+            border-radius: 3px 9px 9px 9px;
         }
         .diff-list > li:is([data-diff="added"], [data-diff="removed"]):last-child {
             margin-bottom: -2px;
@@ -1975,12 +1980,12 @@ enum RecipeMarkdownDocument {
             padding-right: 6px;
         }
         [data-diff="added"], ins {
-            color: #1b7f3b;
-            background: rgba(27, 127, 59, 0.16);
+            color: #245c2f;
+            background: rgba(175, 197, 135, 0.42);
         }
         [data-diff="removed"], del {
-            color: #b42318;
-            background: rgba(180, 35, 24, 0.14);
+            color: #8a2f22;
+            background: rgba(233, 160, 149, 0.36);
         }
         [data-diff="removed"] .diff-text, del {
             text-decoration: line-through;
@@ -2021,18 +2026,18 @@ enum RecipeMarkdownDocument {
             margin: 0;
             padding: 0;
             border: 0;
-            border-radius: 6px;
+            border-radius: 2px 8px 8px 8px;
             background: transparent;
-            color: #636366;
+            color: #263e32;
             cursor: pointer;
             -webkit-appearance: none;
             appearance: none;
         }
         .diff-action:hover {
-            background: rgba(0, 0, 0, 0.08);
+            background: rgba(38, 62, 50, 0.1);
         }
         .diff-action:active {
-            background: rgba(0, 0, 0, 0.14);
+            background: rgba(38, 62, 50, 0.18);
         }
         .diff-action:disabled {
             background: transparent;

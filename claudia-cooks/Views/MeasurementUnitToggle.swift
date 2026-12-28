@@ -19,11 +19,11 @@ struct MeasurementUnitToggle: View {
                 } label: {
                     Text(option.toggleTitle)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(option == system ? Color.primary : Color.appSecondaryText)
+                        .foregroundStyle(option == system ? Color.appInk : Color.appSecondaryText)
                         .padding(.horizontal, 8)
                         .frame(height: 28)
                 }
-                .buttonStyle(GhostButtonStyle(isActive: option == system, activeTint: .primary))
+                .buttonStyle(GhostButtonStyle(isActive: option == system))
                 .help(option.toggleHelp)
                 .accessibilityLabel("\(option.settingsTitle) units")
                 .accessibilityAddTraits(option == system ? .isSelected : [])

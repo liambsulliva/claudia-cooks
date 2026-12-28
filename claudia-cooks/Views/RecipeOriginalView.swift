@@ -27,7 +27,7 @@ struct RecipeOriginalView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                .strokeBorder(Color.appText.opacity(0.14), lineWidth: 0.5)
                 .allowsHitTesting(false)
         }
         .accessibilityLabel("Original file")

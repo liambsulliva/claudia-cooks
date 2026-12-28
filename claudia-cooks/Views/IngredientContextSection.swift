@@ -97,7 +97,7 @@ struct IngredientContextSection: View {
                         .foregroundStyle(Color.appSecondaryText)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
-                        .background(Color.primary.opacity(0.08), in: Capsule())
+                        .background(Color.appFaint, in: .leafBadge)
 
                     line(swap, showsMark: isWriting)
                 }
@@ -138,7 +138,7 @@ struct WritingMark: View {
             HStack(spacing: 3) {
                 ForEach(0..<3, id: \.self) { index in
                     Circle()
-                        .fill(Color.primary.opacity(reduceMotion ? 0.45 : 0.25 + 0.45 * brightness(index, at: phase)))
+                        .fill(Color.appText.opacity(reduceMotion ? 0.45 : 0.25 + 0.45 * brightness(index, at: phase)))
                         .frame(width: 4, height: 4)
                 }
             }

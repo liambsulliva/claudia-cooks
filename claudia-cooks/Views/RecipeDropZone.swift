@@ -52,7 +52,7 @@ struct RecipeDropHighlight: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 18)
                 .frame(height: 40)
-                .background(Color.blue, in: Capsule())
+                .background(Color(red: 0, green: 0.376, blue: 0.875), in: .leafAction)
                 .shadow(color: .black.opacity(0.25), radius: 14, y: 6)
         }
         .clipShape(shape)

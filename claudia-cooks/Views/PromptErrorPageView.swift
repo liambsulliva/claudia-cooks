@@ -41,8 +41,7 @@ struct PromptErrorPageView: View {
                     .foregroundStyle(Self.red)
 
                 VStack(spacing: 6) {
-                    Text(title)
-                        .font(.title3.weight(.semibold))
+                    Heading(title, size: 17)
                         .foregroundStyle(Self.deepRed)
                         .multilineTextAlignment(.center)
                         .lineLimit(3)
@@ -50,7 +49,7 @@ struct PromptErrorPageView: View {
 
                     Text(message)
                         .font(.subheadline)
-                        .foregroundStyle(Self.deepRed.opacity(0.8))
+                        .foregroundStyle(Self.deepRed)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 220)
                 }
@@ -58,6 +57,7 @@ struct PromptErrorPageView: View {
 
                 if let onDismiss {
                     Button("Dismiss", action: onDismiss)
+                        .buttonStyle(.leaf)
                         .clickablePointer()
                         .environment(\.colorScheme, .light)
                 }

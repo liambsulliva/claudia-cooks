@@ -7,16 +7,17 @@ import SwiftUI
 
 struct GhostButtonStyle: ButtonStyle {
     var isActive: Bool = false
-    var activeTint: Color = .accentColor
+    var activeTint: Color = .appOn
+    var shape: UnevenRoundedRectangle = .leafChip
     @Environment(\.isEnabled) private var isEnabled
     @State private var isHovered = false
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
-
-        return configuration.label
+        configuration.label
             .background(backgroundFill(isPressed: configuration.isPressed), in: shape)
             .contentShape(shape)
+            .contentShape(.focusEffect, shape)
+            .modifier(PressScale(isPressed: configuration.isPressed))
             .pointerStyle(isEnabled ? .link : .default)
             .onHover { hovering in
                 isHovered = hovering
@@ -24,14 +25,14 @@ struct GhostButtonStyle: ButtonStyle {
     }
 
     private func backgroundFill(isPressed: Bool) -> Color {
-        if isPressed {
-            return Color.primary.opacity(0.14)
-        }
         if isActive {
-            return activeTint.opacity(isHovered && isEnabled ? 0.22 : 0.14)
+            return activeTint
+        }
+        if isPressed {
+            return Color.appText.opacity(0.16)
         }
         if isHovered && isEnabled {
-            return Color.primary.opacity(0.08)
+            return .appFaint
         }
         return .clear
     }

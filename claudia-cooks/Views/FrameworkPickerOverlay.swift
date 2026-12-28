@@ -34,12 +34,9 @@ struct FrameworkPickerOverlay: View {
             .padding(28)
             .frame(maxWidth: 900)
             .background {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color.appRaised)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
+                UnevenRoundedRectangle.leafDialog
+                    .fill(Color.appBackground)
+                    .shadow(color: .black.opacity(0.25), radius: 30, y: 14)
             }
             .accessibilityAddTraits(.isModal)
             .transition(.scale(scale: 0.98).combined(with: .opacity))

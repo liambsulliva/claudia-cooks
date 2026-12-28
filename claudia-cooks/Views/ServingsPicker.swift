@@ -9,7 +9,7 @@ struct ServingsPicker: View {
     let servings: Int
     //* the count the recipe was written for, offered even when it isn't a usual one
     var original: Int? = nil
-    var tint: Color = .accentColor
+    var tint: Color = .appHighlight
     let onSelect: (Int) -> Void
 
     @Environment(\.isEnabled) private var isEnabled
@@ -36,12 +36,12 @@ struct ServingsPicker: View {
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 8, weight: .bold))
             }
-            .foregroundStyle(Color.appSecondaryText)
+            .foregroundStyle(isMenuOpen ? Color.appInk : Color.appSecondaryText)
             .padding(.leading, 8)
             .padding(.trailing, 6)
             .frame(height: 28)
         }
-        .buttonStyle(GhostButtonStyle(isActive: isMenuOpen, activeTint: .primary))
+        .buttonStyle(GhostButtonStyle(isActive: isMenuOpen))
         .fixedSize()
         .opacity(isEnabled ? 1 : 0.45)
         .accessibilityLabel("Servings")

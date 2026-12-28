@@ -23,7 +23,7 @@ struct RecipeLanguagePicker: View {
             } label: {
                 SettingsMenuLabel(title: selectedTitle)
             }
-            .buttonStyle(GhostButtonStyle(isActive: isListOpen, activeTint: .primary))
+            .buttonStyle(GhostButtonStyle(isActive: isListOpen))
             .accessibilityLabel(Self.title)
             .accessibilityValue(selectedTitle)
             .popover(isPresented: $isListOpen, arrowEdge: .bottom) {
@@ -102,7 +102,7 @@ private struct RecipeLanguageList: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 28)
-        .background(Color.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .background(Color.appText.opacity(0.055), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
     private var list: some View {
@@ -166,8 +166,8 @@ private struct RecipeLanguageList: View {
         .contentShape(Rectangle())
         .background {
             if choice == highlighted {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.primary.opacity(0.1))
+                UnevenRoundedRectangle.leafMenuRow
+                    .fill(Color.appHighlight.opacity(0.30))
                     .padding(.horizontal, 4)
                     .padding(.vertical, 1)
             }

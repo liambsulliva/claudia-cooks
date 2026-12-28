@@ -132,9 +132,9 @@ private struct IngredientModal: View {
 
     private func card(_ usage: IngredientLibraryUsage) -> some View {
         let identity = usage.identity
-        let accent = identity.category?.accentColor ?? Color.secondary
+        let accent = identity.category?.accentColor ?? Color.appOn
         let selected = selectedItem(for: identity)
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = UnevenRoundedRectangle.leafDialog
 
         return VStack(alignment: .leading, spacing: 0) {
             header(identity, recipeCount: usage.recipes.count, accent: accent)
@@ -215,14 +215,13 @@ private struct IngredientModal: View {
 
     private func header(_ identity: IngredientIdentity, recipeCount: Int, accent: Color) -> some View {
         HStack(alignment: .center, spacing: 12) {
-            IngredientIconView(ingredient: inspected.name, size: 24)
+            IngredientIconView(ingredient: inspected.name, size: 26)
+                .foregroundStyle(Color.appInk)
                 .frame(width: 46, height: 46)
-                .background(accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .background(accent, in: .leafAction)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(identity.name)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(.primary)
+                Heading(identity.name, size: 21)
                     .lineLimit(2)
 
                 let use = recipeCount == 1 ? "Used in 1 recipe" : "Used in \(recipeCount) recipes"
@@ -266,9 +265,9 @@ private struct IngredientModal: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text("\(step.number)")
                                 .font(.caption.weight(.semibold).monospacedDigit())
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(Color.appInk)
                                 .frame(minWidth: 18, minHeight: 18)
-                                .background(accent.opacity(0.18), in: Circle())
+                                .background(accent, in: .leafBadge)
                                 .accessibilityLabel("Step \(step.number)")
 
                             Text(step.text)
@@ -288,9 +287,8 @@ private struct IngredientModal: View {
             onOpenRecipe(recipe)
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: recipe.framework.icon)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(recipe.framework.accentColor)
+                SolarIcon(recipe.framework.icon, size: 14)
+                    .foregroundStyle(recipe.framework.signColor)
                     .frame(width: 18)
 
                 Text(recipe.title)
@@ -302,7 +300,7 @@ private struct IngredientModal: View {
 
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.appSecondaryText)
             }
             .padding(.horizontal, 8)
             .frame(height: 30)
@@ -325,7 +323,7 @@ private struct IngredientModal: View {
                     viewModel.removeActiveIngredient(selected)
                 } label: {
                     Text("Remove")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.appBad)
                         .padding(.horizontal, 10)
                         .frame(height: 28)
                 }
@@ -370,16 +368,17 @@ private struct IngredientModal: View {
             HStack(spacing: 5) {
                 Text(current.isEmpty ? "Any type" : current)
                     .lineLimit(1)
+                    .foregroundStyle(isVariantMenuOpen ? Color.appInk : Color.appText)
 
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(Color.appSecondaryText)
+                    .foregroundStyle(isVariantMenuOpen ? Color.appInk : Color.appSecondaryText)
             }
             .padding(.leading, 10)
             .padding(.trailing, 8)
             .frame(height: 28)
         }
-        .buttonStyle(GhostButtonStyle(isActive: isVariantMenuOpen, activeTint: .primary))
+        .buttonStyle(GhostButtonStyle(isActive: isVariantMenuOpen))
         .accessibilityLabel("Type")
         .accessibilityValue(current.isEmpty ? "Any type" : current)
     }
@@ -503,15 +502,10 @@ private struct PartnerPill: View {
             .padding(.leading, 7)
             .padding(.trailing, 9)
             .padding(.vertical, 5)
-            .background(accent.opacity(isHovered ? 0.24 : 0.14), in: Capsule())
-            .overlay {
-                Capsule()
-                    .strokeBorder(accent.opacity(isHovered ? 0.65 : 0.4), lineWidth: 0.5)
-            }
-            .brightness(isHovered ? 0.05 : 0)
-            .contentShape(Capsule())
+            .background(accent.opacity(isHovered ? 0.5 : 0.32), in: .leafPill)
+            .contentShape(.leafPill)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .clickablePointer()
         .onHover { hovering in
             isHovered = hovering

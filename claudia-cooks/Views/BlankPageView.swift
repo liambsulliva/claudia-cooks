@@ -16,11 +16,6 @@ struct FramedBlankPagePreview: View {
     var body: some View {
         BlankPageView(framework: framework, style: .full)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(.separator.opacity(0.55), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .environment(\.colorScheme, .light)
@@ -38,15 +33,13 @@ struct BlankPageView: View {
             switch style {
             case .full:
                 VStack(spacing: 16) {
-                    Image(systemName: framework.icon)
-                        .font(.system(size: 28, weight: .semibold))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.primary, Color.appSecondaryText)
+                    SolarIcon(framework.icon, size: 32)
+                        .foregroundStyle(framework.deepColor)
+                        .accessibilityHidden(true)
 
                     VStack(spacing: 6) {
-                        Text("Blank Page")
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(.primary.opacity(0.72))
+                        Heading("Blank Page", size: 17)
+                            .foregroundStyle(Color.appText)
 
                         Text("Add a prompt or pick ingredients to start building.")
                             .font(.subheadline)
@@ -61,11 +54,11 @@ struct BlankPageView: View {
                 VStack(spacing: 4) {
                     Image(systemName: "doc")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.appSecondaryText.opacity(0.7))
+                        .foregroundStyle(Color.appSecondaryText)
 
                     Text("Blank")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(Color.appSecondaryText.opacity(0.7))
+                        .foregroundStyle(Color.appSecondaryText)
                 }
             }
         }

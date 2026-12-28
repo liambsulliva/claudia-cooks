@@ -258,7 +258,7 @@ sed '/^@testable import/d' ../test/lib/Harness.swift > "$out/Harness.swift"
 sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift)
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $sources Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeWordDiff.swift Utilities/ClickAwayFocus.swift \
-    Utilities/AppPalette.swift Utilities/ThemeStore.swift Services/RecipeAnimationsPreferenceStore.swift \
+    Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Utilities/ThemeStore.swift Services/RecipeAnimationsPreferenceStore.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
     Views/FrameworkBuildScreenLayout.swift Views/MarkdownRecipePreview.swift Views/StackedPaperPreview.swift Views/ServingsPicker.swift \
     Views/MeasurementUnitToggle.swift Views/PromptErrorPageView.swift Views/RecipeOriginalView.swift Views/BlankPageView.swift Views/GhostButtonStyle.swift \

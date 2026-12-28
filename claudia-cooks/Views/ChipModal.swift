@@ -186,15 +186,13 @@ struct ChipModalCard: View {
     private func header(_ details: ChipDetails) -> some View {
         HStack(alignment: .center, spacing: 12) {
             SolarIcon(chip.kind.icon, size: 20)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.appInk)
                 .frame(width: 40, height: 40)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                .background(chip.kind.fill, in: .leaf(4, 13))
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(chip.text)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
+                Heading(chip.text, size: 18)
                     .lineLimit(2)
 
                 if let ingredient = details.ingredient {
@@ -224,7 +222,7 @@ private struct GrowingSurface: View {
     let openerSize: CGSize?
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let shape = UnevenRoundedRectangle.leafDialog
 
         GeometryReader { card in
             shape
@@ -289,7 +287,7 @@ private struct ChipTimerSection: View {
                     HStack(spacing: 6) {
                         Text(ChipDuration.clock(countdown.remaining(at: now)))
                             .font(.system(size: 34, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(countdown.state == .idle ? Color.appSecondaryText : Color.primary)
+                            .foregroundStyle(countdown.state == .idle ? Color.appSecondaryText : Color.appText)
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
                             .accessibilityLabel(words.timeLeft)
@@ -351,12 +349,13 @@ private struct ChipTimerSection: View {
         } label: {
             Image(systemName: countdown.isRunning ? "pause.fill" : "play.fill")
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Color.appRaised)
+                .foregroundStyle(Color.appInk)
                 .frame(width: 36, height: 36)
-                .background(Color.primary, in: Circle())
-                .contentShape(Circle())
+                .background(InspectedChip.Kind.time.fill, in: .leafAction)
+                .contentShape(.leafAction)
+                .contentShape(.focusEffect, .leafAction)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .clickablePointer()
         .help(title)
         .accessibilityLabel(title)
@@ -369,6 +368,15 @@ private extension InspectedChip.Kind {
         case .time: "solar-clock"
         case .temp: "solar-temperature"
         case .measure: "solar-ruler"
+        }
+    }
+
+    //* the color of the chip on the recipe page
+    var fill: Color {
+        switch self {
+        case .time: Color(nsColor: ThemeColor.hex(0xA9C9D2).nsColor)
+        case .temp: Color(nsColor: ThemeColor.hex(0xF1B272).nsColor)
+        case .measure: Color(nsColor: ThemeColor.hex(0xC6ADD6).nsColor)
         }
     }
 }

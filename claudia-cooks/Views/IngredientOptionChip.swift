@@ -25,6 +25,7 @@ struct IngredientOptionChip: View {
     @State private var suppressNextTap = false
     @State private var isHoldSelecting = false
     @State private var isHovered = false
+    @State private var hops = 0
     @State private var dragGlobalLocation: CGPoint?
     @State private var chipGlobalFrame: CGRect = .zero
 
@@ -66,6 +67,7 @@ struct IngredientOptionChip: View {
                     ChipIconButton(
                         systemImage: "xmark",
                         label: "Remove \(option) for good",
+                        tint: isActive ? .appInk : .appSecondaryText,
                         helpText: "Remove \(option) from every recipe's choices. Saved recipes keep their text.",
                         action: onRemove
                     )
@@ -95,7 +97,7 @@ struct IngredientOptionChip: View {
     }
 
     private var chipButton: some View {
-        let shape = RoundedRectangle(cornerRadius: ChipLabelMetrics.cornerRadius, style: .continuous)
+        let shape = UnevenRoundedRectangle.leafChip
 
         return Button(action: handleTap) {
             chipLabel
@@ -114,20 +116,16 @@ struct IngredientOptionChip: View {
                 .overlay {
                     if showsSuggestion {
                         shape.strokeBorder(
-                            category.accentColor.opacity(0.8),
-                            style: StrokeStyle(lineWidth: 1, dash: [3, 2.5])
-                        )
-                    } else {
-                        shape.strokeBorder(
-                            isActive ? category.accentColor : chipBorderColor,
-                            lineWidth: isActive ? 1.5 : 0.5
+                            category.signColor,
+                            style: StrokeStyle(lineWidth: 1.25, dash: [3, 2.5])
                         )
                     }
                 }
         }
-        .buttonStyle(ChipPressButtonStyle(reduceMotion: reduceMotion))
+        .buttonStyle(.press)
         .pointerStyle(isDisabledByCap ? .default : .link)
         .contentShape(shape)
+        .contentShape(.focusEffect, shape)
         .opacity(isDisabledByCap ? 0.42 : 1.0)
         .onHover { hovering in
             isHovered = hovering
@@ -146,19 +144,12 @@ struct IngredientOptionChip: View {
 
     private var chipFill: Color {
         if isActive {
-            return category.accentColor.opacity(0.18)
+            return category.accentColor
         }
         if isHovered && !isDisabledByCap {
-            return Color.primary.opacity(0.08)
+            return category.accentColor.opacity(0.4)
         }
-        return Color.primary.opacity(0.04)
-    }
-
-    private var chipBorderColor: Color {
-        if isHovered && !isDisabledByCap {
-            return Color.primary.opacity(0.20)
-        }
-        return Color.primary.opacity(0.11)
+        return .appChip
     }
 
     private var chipHelpText: String {
@@ -195,12 +186,27 @@ struct IngredientOptionChip: View {
     private var chipLabel: some View {
         HStack(alignment: .center, spacing: ChipLabelMetrics.labelSpacing) {
             IngredientIconView(ingredient: option)
+                .keyframeAnimator(initialValue: IconHop(), trigger: hops) { icon, hop in
+                    icon
+                        .rotationEffect(.degrees(hop.tilt))
+                        .offset(y: hop.lift)
+                } keyframes: { _ in
+                    KeyframeTrack(\.lift) {
+                        CubicKeyframe(-4, duration: 0.175)
+                        CubicKeyframe(0, duration: 0.15)
+                        CubicKeyframe(0, duration: 0.175)
+                    }
+                    KeyframeTrack(\.tilt) {
+                        CubicKeyframe(-14, duration: 0.175)
+                        CubicKeyframe(8, duration: 0.15)
+                        CubicKeyframe(0, duration: 0.175)
+                    }
+                }
 
             VStack(alignment: .leading, spacing: ChipLabelMetrics.lineSpacing) {
                 Text(option)
                     .font(.caption)
                     .fontWeight(isActive ? .semibold : .regular)
-                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -208,7 +214,7 @@ struct IngredientOptionChip: View {
                 if !selectionState.variants.isEmpty {
                     Text(selectionState.variants.joined(separator: ", "))
                         .font(.system(size: ChipLabelMetrics.variantFontSize, weight: .medium))
-                        .foregroundStyle(isActive ? category.accentColor : Color.appSecondaryText)
+                        .foregroundStyle(isActive ? Color.appInk : Color.appSecondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -219,9 +225,10 @@ struct IngredientOptionChip: View {
             if variants != nil {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(isActive ? category.accentColor.opacity(0.9) : Color.appSecondaryText)
+                    .foregroundStyle(isActive ? Color.appInk : Color.appSecondaryText)
             }
         }
+        .foregroundStyle(isActive ? Color.appInk : Color.appText)
         .padding(.trailing, onRemove == nil ? 0 : ChipIconButton.size)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -298,7 +305,14 @@ struct IngredientOptionChip: View {
             return
         }
 
+        hopIfPicking()
         onToggle()
+    }
+
+    private func hopIfPicking() {
+        if !isActive, !isDisabledByCap, !reduceMotion {
+            hops += 1
+        }
     }
 
     private func suppressAccidentalTapAfterHold() {
@@ -309,6 +323,7 @@ struct IngredientOptionChip: View {
     }
 
     private func selectVariant(_ variant: String) {
+        hopIfPicking()
         onToggleVariant(variant)
         isMenuPresented = false
         isHoldSelecting = false
@@ -350,6 +365,7 @@ struct ChipIconButton: View {
 
     let systemImage: String
     let label: String
+    var tint: Color = .appSecondaryText
     let helpText: String
     let action: () -> Void
 
@@ -357,7 +373,7 @@ struct ChipIconButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 8.5, weight: .bold))
-                .foregroundStyle(Color.appSecondaryText)
+                .foregroundStyle(tint)
                 .frame(width: Self.size, height: Self.size)
                 .contentShape(Rectangle())
         }
@@ -368,18 +384,12 @@ struct ChipIconButton: View {
     }
 }
 
-private struct ChipPressButtonStyle: ButtonStyle {
-    let reduceMotion: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1.0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
-    }
+private struct IconHop {
+    var lift: CGFloat = 0
+    var tilt: Double = 0
 }
 
 private enum ChipLabelMetrics {
-    static let cornerRadius: CGFloat = 8
     static let lineSpacing: CGFloat = 1.5
     static let labelSpacing: CGFloat = 4
     static let variantFontSize: CGFloat = 10

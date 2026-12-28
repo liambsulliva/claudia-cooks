@@ -215,12 +215,12 @@ enum RecipeMarkdownMacroChart {
         @property --share { syntax: "<number>"; inherits: false; initial-value: 0; }
         #claudia-content { container: paper / inline-size; }
         .macro-chart {
-            --chip-color: #636366;
+            --chip-color: #54604d;
             float: right;
             width: 8.6rem;
             max-width: 100%;
             margin: 12px 0 8px 14px;
-            color: #1d1d1f;
+            color: #263e32;
             font-size: .82rem;
             line-height: 1.4;
             font-variant-numeric: tabular-nums;
@@ -232,7 +232,7 @@ enum RecipeMarkdownMacroChart {
         .macro-ring { position: relative; width: 5.8rem; height: 5.8rem; margin: 0 auto 5px; }
         .macro-ring svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
         .macro-ring circle { fill: none; stroke-width: 5.5; }
-        .macro-track { stroke: rgba(29, 29, 31, .08); }
+        .macro-track { stroke: rgba(38, 62, 50, .09); }
         .macro-ring .macro-previous { stroke-width: 1; opacity: .7; }
         .macro-chart[data-change-id] { padding-right: 0; }
         .macro-chart .diff-actions { position: static; justify-content: center; margin-top: 4px; }
@@ -260,12 +260,12 @@ enum RecipeMarkdownMacroChart {
             line-height: 1.15;
         }
         .macro-energy b { font-size: 1.2rem; }
-        .macro-energy span, .macro-note { color: #636366; font-size: .72rem; }
+        .macro-energy span, .macro-note { color: #54604d; font-size: .72rem; }
         .macro-row { display: flex; align-items: center; gap: .35em; white-space: nowrap; }
         .macro-row i { flex: none; width: .6em; height: .6em; border-radius: 50%; }
         .macro-row span:not(.macro-value) { flex: 1; }
         .macro-row b { font-weight: 600; }
-        .macro-row span.macro-value { min-width: 2.4em; color: #636366; text-align: right; }
+        .macro-row span.macro-value { min-width: 2.4em; color: #54604d; text-align: right; }
         .macro-note { margin-top: 2px; text-align: center; }
         .macro-estimate { margin: 0 0 4px; }
         .macro-value { position: relative; }

@@ -181,14 +181,12 @@ struct FileSystemSection: View {
     private var sidebarTopBar: some View {
         VStack(spacing: 2) {
             HStack(spacing: 6) {
-                Text("Cabinet")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                Heading("Cabinet", size: 15)
 
                 if !recipes.isEmpty {
                     Text("\(recipes.count)")
                         .font(.caption2.weight(.medium).monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.appSecondaryText)
                 }
 
                 Spacer(minLength: 4)
@@ -217,9 +215,13 @@ struct FileSystemSection: View {
 
         return HStack(spacing: 7) {
             SolarIcon("solar-magnifer", size: 14)
-                .foregroundStyle(isSearchFocused ? Color.primary : Color.appSecondaryText)
+                .foregroundStyle(isSearchFocused ? Color.appText : Color.appSecondaryText)
 
-            TextField("Search recipes, ingredients…", text: $searchQuery)
+            TextField(
+                "Search recipes, ingredients…",
+                text: $searchQuery,
+                prompt: Text("Search recipes, ingredients…").foregroundStyle(Color.appSecondaryText)
+            )
                 .textFieldStyle(.plain)
                 .font(.callout)
                 .focused($isSearchFocused)
@@ -249,11 +251,11 @@ struct FileSystemSection: View {
         .contentShape(shape)
         .simultaneousGesture(TapGesture().onEnded { isSearchFocused = true })
         .keepsTextFocus()
-        .background(Color.primary.opacity(isSearchFocused ? 0.09 : 0.055), in: shape)
+        .background(Color.appBackground.opacity(isSearchFocused ? 0.85 : 0.62), in: shape)
         .overlay {
             shape.strokeBorder(
-                isSearchFocused ? accentColor.opacity(0.85) : Color.primary.opacity(0.09),
-                lineWidth: isSearchFocused ? 1 : 0.5
+                isSearchFocused ? accentColor : Color.clear,
+                lineWidth: 1
             )
         }
         .background {
@@ -279,7 +281,7 @@ struct FileSystemSection: View {
             if !searchQuery.isEmpty {
                 Text("Try a different recipe name, framework, or ingredient.")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.appSecondaryText)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 18)
             }
@@ -297,7 +299,8 @@ struct FileSystemSection: View {
         let isRenaming = renamingRecipeID == recipe.id
         let isDraggedInList = draggedRecipeID == recipe.id && dropPlacement != nil
         let rowDropEdge = dropPlacement?.recipeID == recipe.id ? dropPlacement?.edge : nil
-        let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let rowShape = UnevenRoundedRectangle.leafAction
+        let secondary = isSelected ? Color.appInk : Color.appSecondaryText
         let thumbShape = RoundedRectangle(cornerRadius: 4, style: .continuous)
 
         return HStack(spacing: 10) {
@@ -307,10 +310,6 @@ struct FileSystemSection: View {
             )
             .frame(width: 28, height: 36)
             .clipShape(thumbShape)
-            .overlay {
-                thumbShape.strokeBorder(Color.black.opacity(0.14), lineWidth: 0.5)
-            }
-            .shadow(color: .black.opacity(0.14), radius: 2, x: 0, y: 1)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
@@ -319,20 +318,18 @@ struct FileSystemSection: View {
                     if kind != nil {
                         SolarIcon("solar-document-text", size: 11)
                     } else {
-                        Image(systemName: recipe.framework.icon)
-                            .font(.system(size: 10, weight: .semibold))
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.primary, Color.appSecondaryText)
+                        SolarIcon(recipe.framework.icon, size: 11)
                     }
 
                     Text(kind?.title ?? recipe.framework.title)
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(Color.appSecondaryText)
+                        .foregroundStyle(secondary)
                         .lineLimit(1)
 
                     Spacer(minLength: 4)
 
                     RecipeRowCorner(
+                        isSelected: isSelected,
                         shortcutNumber: shortcutNumber,
                         commandKeyHold: commandKeyHold,
                         isGenerating: generatingRecipeIDs.contains(recipe.id) && !waitingRecipeIDs.contains(recipe.id),
@@ -355,19 +352,13 @@ struct FileSystemSection: View {
                     }
                 }
                 .font(.subheadline.weight(isSelected || isOpen ? .semibold : .medium))
-                .foregroundStyle(.primary)
             }
         }
+        .foregroundStyle(isSelected ? Color.appInk : Color.appText)
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(rowFill(for: recipe, isSelected: isSelected, isHighlighted: isHovered || isOpen), in: rowShape)
-        .overlay {
-            rowShape.strokeBorder(
-                isSelected ? recipe.framework.accentColor.opacity(0.85) : Color.clear,
-                lineWidth: 1.25
-            )
-        }
         .opacity(isDraggedInList ? 0.45 : 1)
         .padding(.vertical, 1.5)
         .contentShape(Rectangle())
@@ -477,16 +468,16 @@ struct FileSystemSection: View {
                     .foregroundStyle(.primary)
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(GhostButtonStyle(activeTint: accentColor))
+            .buttonStyle(GhostButtonStyle())
             .help("Settings (⌘,)")
             .accessibilityLabel("Settings")
 
             SidebarIconButton(
                 iconName: "solar-cpu",
-                iconTint: .primary,
+                iconTint: .appText,
                 helpText: "Model: \(activeModelDisplayName)",
                 accessibilityLabel: "Model Setup",
-                statusDotColor: isModelReady ? .green : .orange,
+                statusDotColor: isModelReady ? .appGood : .appWarning,
                 action: onOpenModelSetup
             )
 
@@ -495,7 +486,7 @@ struct FileSystemSection: View {
             SidebarIconButton(
                 iconName: "brand-myfitnesspal",
                 iconSize: 20,
-                iconTint: .primary,
+                iconTint: .appText,
                 helpText: "Send to MyFitnessPal",
                 accessibilityLabel: "Send to MyFitnessPal",
                 action: { onSendToMyFitnessPal?() }
@@ -517,10 +508,10 @@ struct FileSystemSection: View {
 
     private func rowFill(for recipe: SavedRecipe, isSelected: Bool, isHighlighted: Bool) -> Color {
         if isSelected {
-            return recipe.framework.accentColor.opacity(0.15)
+            return .appSelectedRow
         }
         if isHighlighted {
-            return Color.primary.opacity(0.065)
+            return .appFaint
         }
         return .clear
     }
@@ -734,6 +725,7 @@ struct FileSystemSection: View {
 
 //* a row's age or progress, or its shortcut while ⌘ is held
 private struct RecipeRowCorner: View {
+    let isSelected: Bool
     let shortcutNumber: Int?
     let commandKeyHold: CommandKeyHold
     let isGenerating: Bool
@@ -741,27 +733,29 @@ private struct RecipeRowCorner: View {
     let reviewCount: Int
     let date: String
 
+    private var secondary: Color { isSelected ? .appInk : .appSecondaryText }
+
     var body: some View {
         if let shortcutNumber, commandKeyHold.isHeld {
             Text("⌘\(shortcutNumber)")
                 .font(.caption2.weight(.medium).monospacedDigit())
-                .foregroundStyle(Color.appSecondaryText)
+                .foregroundStyle(secondary)
         } else if isGenerating {
             Text("Working...")
                 .font(.caption2.weight(.medium))
-                .foregroundStyle(.blue)
+                .foregroundStyle(isSelected ? Color.appInk : .appWorking)
         } else if isWaiting {
             Text("Waiting")
                 .font(.caption2.weight(.medium))
-                .foregroundStyle(Color.appSecondaryText)
+                .foregroundStyle(secondary)
         } else if reviewCount > 0 {
             Text("\(reviewCount) to review")
                 .font(.caption2.weight(.medium).monospacedDigit())
-                .foregroundStyle(.orange)
+                .foregroundStyle(isSelected ? Color.appInk : .appWarning)
         } else {
             Text(date)
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(secondary)
         }
     }
 }
@@ -877,7 +871,7 @@ struct SidebarIconButton: View {
     var iconSize: CGFloat = 17
     var iconTint: Color = .appSecondaryText
     var isActive: Bool = false
-    var activeTint: Color = .accentColor
+    var activeTint: Color = .appOn
     let helpText: String
     let accessibilityLabel: String
     var statusDotColor: Color? = nil
@@ -913,10 +907,17 @@ private struct RecipePageThumbnail: View {
         if isBlank {
             BlankPageView(framework: framework, style: .thumbnail)
         } else {
-            Image(systemName: framework.icon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(framework.accentColor)
+            SolarIcon(framework.icon, size: 14)
+                .foregroundStyle(framework.deepColor)
+                .padding(.bottom, 7)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    Ellipse()
+                        .fill(framework.accentColor)
+                        .frame(width: 41, height: 24)
+                        .offset(y: 13)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
                 .background(.white)
         }
     }
