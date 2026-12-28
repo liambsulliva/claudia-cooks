@@ -9,6 +9,31 @@ struct IngredientSheet: View {
     let viewModel: RecipeBuilderViewModel
 
     @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        IngredientPicker(viewModel: viewModel)
+            .contentMargins(.horizontal, 14, for: .scrollContent)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                SheetTitle(title: "Ingredients", onDone: { dismiss() })
+                    .background(Color.appBackground)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                PromptBar(viewModel: viewModel, showsMessage: false)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+            }
+            .foregroundStyle(Color.appText)
+            .tint(.appText)
+            .presentationDetents([.fraction(0.76), .large])
+            .presentationDragIndicator(.visible)
+            .presentationBackground(Color.appBackground)
+    }
+}
+
+//* a card of chips for each category the framework uses
+struct IngredientPicker: View {
+    let viewModel: RecipeBuilderViewModel
+
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     @State private var libraryPairings = IngredientPairings()
@@ -22,34 +47,9 @@ struct IngredientSheet: View {
                     IngredientCard(category: category, viewModel: viewModel, suggestions: suggestions[category, default: []])
                 }
             }
-            .padding(.horizontal, 14)
             .padding(.bottom, 12)
         }
         .scrollDismissesKeyboard(.interactively)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            HStack {
-                Heading("Ingredients", size: 22, weight: 680)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button("Done") { dismiss() }
-                    .font(.body.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 16)
-            .padding(.bottom, 2)
-            .background(Color.appBackground)
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            PromptBar(viewModel: viewModel)
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-        }
-        .foregroundStyle(Color.appText)
-        .tint(.appText)
-        .presentationDetents([.fraction(0.76), .large])
-        .presentationDragIndicator(.visible)
-        .presentationBackground(Color.appBackground)
         .task(id: pairingSource) {
             let source = pairingSource
             let graph = IngredientGraphBuilder.build(recipes: source.recipes)

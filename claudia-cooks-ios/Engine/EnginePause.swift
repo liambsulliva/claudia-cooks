@@ -15,24 +15,41 @@ final class EnginePause {
 
     private(set) var isCoolingDown = false
     @ObservationIgnored private var isInBackground = false
+    @ObservationIgnored private var isInactive = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     func start() {
         guard observers.isEmpty else { return }
+        observe(UIApplication.willResignActiveNotification) { pause in
+            pause.isInactive = true
+            pause.update()
+        }
+        observe(UIApplication.didBecomeActiveNotification) { pause in
+            pause.isInactive = false
+            pause.update()
+        }
         observe(UIApplication.didEnterBackgroundNotification) { pause in
             pause.isInBackground = true
             pause.update()
-            Task { await TurboFieldfareServerController.shared.stopIfIdle() }
+            Self.freeMemoryIfIdle()
         }
         observe(UIApplication.willEnterForegroundNotification) { pause in
             pause.isInBackground = false
             pause.update()
         }
         observe(UIApplication.didReceiveMemoryWarningNotification) { _ in
-            Task { await TurboFieldfareServerController.shared.stopIfIdle() }
+            Self.freeMemoryIfIdle()
         }
         observe(ProcessInfo.thermalStateDidChangeNotification) { $0.checkHeat() }
         checkHeat()
+    }
+
+    private static func freeMemoryIfIdle() {
+        Task {
+            await TurboFieldfareServerController.shared.stopIfIdle()
+            guard await !InferenceActivityTracker.shared.isBusy else { return }
+            await MLXModelCache.shared.unload()
+        }
     }
 
     private func checkHeat() {
@@ -42,6 +59,7 @@ final class EnginePause {
 
     //! iOS refuses GPU work from the background, so this has to finish before the app is suspended
     private func update() {
+        MLXPause.shared.isClosed = isInactive || isInBackground || isCoolingDown
         if isInBackground || isCoolingDown {
             _ = GPUGate.shared.close()
         } else {

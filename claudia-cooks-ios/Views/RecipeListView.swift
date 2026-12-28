@@ -9,11 +9,36 @@ struct RecipeListView: View {
     let session: RecipeSessionController
     @Binding var path: [AppScreen]
 
+    var body: some View {
+        RecipeRows(
+            session: session,
+            onSettings: { path.append(.settings) },
+            onOpen: { path.append(.recipe) },
+            onStart: { path.append(.newRecipe) }
+        )
+        .background(Color.appBackground.ignoresSafeArea())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+//* the search field, the recipes and the button for a new one
+struct RecipeRows: View {
+    let session: RecipeSessionController
+    //* the iPad's column, where the open recipe stays marked
+    var isSidebar = false
+    //* nil where the button for settings is already above the list
+    var onSettings: (() -> Void)?
+    let onOpen: () -> Void
+    let onStart: () -> Void
+
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @State private var search = ""
     @State private var renamed: SavedRecipe?
     @State private var newTitle = ""
     @State private var deleted: SavedRecipe?
+
+    private var isDownloading: Bool { ModelInstallCoordinator.shared.isDownloading }
+    private var margin: CGFloat { isSidebar ? 12 : 16 }
 
     private var recipes: [SavedRecipe] {
         let words = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -25,6 +50,15 @@ struct RecipeListView: View {
 
     var body: some View {
         list
+            .overlay(alignment: .bottomTrailing) { addButton }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isDownloading {
+                    DownloadBar(onOpen: session.mlxSetup.presentModelSetup)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background((isSidebar ? Color.clear : .appBackground).ignoresSafeArea())
+                }
+            }
             .alert("Rename", isPresented: Binding(get: { renamed != nil }, set: { if !$0 { renamed = nil } }), presenting: renamed) { recipe in
                 TextField("Title", text: $newTitle)
                 Button("Save") { session.rename(recipe.id, to: newTitle) }
@@ -35,17 +69,25 @@ struct RecipeListView: View {
 
     private var list: some View {
         List {
-            Heading("Recipes", size: 36, weight: 720)
-                .accessibilityAddTraits(.isHeader)
-                .plainRow(EdgeInsets(top: 12, leading: 16, bottom: 14, trailing: 16))
+            VStack(alignment: .leading, spacing: 6) {
+                if let onSettings {
+                    Button(action: onSettings) { SettingsLabel() }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Settings")
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                Heading("Recipes", size: isSidebar ? 28 : 36, weight: 720)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            .plainRow(EdgeInsets(top: isSidebar ? 4 : 8, leading: isSidebar ? 20 : 16, bottom: 14, trailing: 16))
 
-            searchField
-                .plainRow(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
+            SearchField(text: $search, fill: isSidebar ? .appFaint : .appSidebarTint)
+                .plainRow(EdgeInsets(top: 0, leading: margin, bottom: 10, trailing: margin))
 
             ForEach(recipes) { recipe in
                 row(recipe)
                     .moveDisabled(!search.isEmpty)
-                    .plainRow(EdgeInsets(top: 1, leading: 16, bottom: 1, trailing: 16))
+                    .plainRow(EdgeInsets(top: 1, leading: margin, bottom: 1, trailing: margin))
             }
             .onMove { move(from: $0, to: $1) }
         }
@@ -53,56 +95,37 @@ struct RecipeListView: View {
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
-        .contentMargins(.bottom, 96)
-        .background(Color.appBackground.ignoresSafeArea())
-        .overlay(alignment: .bottomTrailing) { addButton }
-        .toolbar(.hidden, for: .navigationBar)
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            SolarIcon("solar-magnifer", size: 18)
-                .accessibilityHidden(true)
-            TextField("Search", text: $search, prompt: Text("Search").foregroundStyle(Color.appSecondaryText))
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-            if !search.isEmpty {
-                Button { search = "" } label: {
-                    Image(systemName: "xmark.circle.fill").frame(width: 32, height: 40)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .foregroundStyle(Color.appSecondaryText)
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
-        .frame(minHeight: 40)
-        .background(Color.appSidebarTint, in: .capsule)
+        .contentMargins(.bottom, 80, for: .scrollContent)
     }
 
     private func row(_ recipe: SavedRecipe) -> some View {
-        Button { open(recipe) } label: {
-            HStack(spacing: 14) {
+        let isOpen = isSidebar && recipe.id == session.activeRecipeID
+
+        return Button { open(recipe) } label: {
+            HStack(spacing: isSidebar ? 11 : 14) {
                 RecipeThumbnail(framework: recipe.framework)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(recipe.title)
-                        .font(.body.weight(.semibold))
+                        .font((isSidebar ? Font.subheadline : .body).weight(.semibold))
                         .multilineTextAlignment(.leading)
                     Text(recipe.updatedAt, format: .relative(presentation: .named))
-                        .font(.subheadline)
-                        .foregroundStyle(Color.appSecondaryText)
+                        .font(isSidebar ? .footnote : .subheadline)
+                        .foregroundStyle(isOpen ? Color.appInk : .appSecondaryText)
                 }
                 Spacer(minLength: 0)
                 if session.generatingRecipeIDs.contains(recipe.id) {
                     ProgressView()
+                        .tint(isOpen ? .appInk : .appText)
                         .accessibilityLabel("Writing")
                 }
             }
-            .padding(10)
+            .foregroundStyle(isOpen ? Color.appInk : .appText)
+            .padding(isSidebar ? 9 : 10)
+            .background(isOpen ? Color.appSelectedRow : .clear, in: .leaf(7, 20))
             .contentShape(.leaf(7, 20))
         }
         .buttonStyle(.press)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
         .contextMenu {
             Button("Rename", systemImage: "pencil") {
                 newTitle = recipe.title
@@ -118,7 +141,7 @@ struct RecipeListView: View {
     }
 
     private var addButton: some View {
-        Button { path.append(.newRecipe) } label: {
+        Button(action: onStart) {
             Image(systemName: "plus")
                 .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(Color.appMainButtonText)
@@ -127,14 +150,14 @@ struct RecipeListView: View {
                 .contentShape(.leaf(10, 30))
         }
         .buttonStyle(.press)
+        .accessibilityLabel("New recipe")
         .padding(.trailing, 14)
         .padding(.bottom, 4)
-        .accessibilityLabel("New recipe")
     }
 
     private func open(_ recipe: SavedRecipe) {
         session.open(recipe.id)
-        path.append(.recipe)
+        onOpen()
     }
 
     private func move(from source: IndexSet, to destination: Int) {
@@ -143,6 +166,16 @@ struct RecipeListView: View {
         let to = destination > from ? destination - 1 : destination
         guard recipes.indices.contains(from), recipes.indices.contains(to) else { return }
         libraryStore.moveRecipe(recipes[from].id, to: recipes[to].id)
+    }
+}
+
+struct SettingsLabel: View {
+    var body: some View {
+        SolarIcon("solar-settings", size: 22)
+            .foregroundStyle(Color.appText)
+            .frame(width: 44, height: 44)
+            .background(Color.appDock, in: .leaf(6, 22))
+            .contentShape(.leaf(6, 22))
     }
 }
 

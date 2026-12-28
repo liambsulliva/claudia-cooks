@@ -8,6 +8,8 @@ import SwiftUI
 enum AppScreen: Hashable {
     case newRecipe
     case recipe
+    case settings
+    case model, theme, language, units, preferences, credits
 }
 
 struct RootView: View {
@@ -17,41 +19,86 @@ struct RootView: View {
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var widthClass
+    private let coordinator = ModelInstallCoordinator.shared
 
     init(libraryStore: RecipeLibraryStore) {
-        _session = State(initialValue: RecipeSessionController(libraryStore: libraryStore, fileReader: RecipeFileReader()))
+        let session = RecipeSessionController(libraryStore: libraryStore, fileReader: RecipeFileReader())
+        _session = State(initialValue: session)
+    }
+
+    //* the phone would lock before a recipe or a download is done, and both stop when it does
+    private var staysAwake: Bool {
+        !session.generatingRecipeIDs.isEmpty || coordinator.isDownloading
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            RecipeListView(session: session, path: $path)
-                .navigationDestination(for: AppScreen.self) { screen in
-                    switch screen {
-                    case .newRecipe: NewRecipeView(session: session, path: $path)
-                    case .recipe: RecipeView(session: session, path: $path)
+        screens
+            .foregroundStyle(Color.appText)
+            .tint(.appText)
+            .modifier(ModelDownloadPage(setup: session.mlxSetup, isSheet: widthClass == .regular))
+            .task {
+                ModelDownload.shared.attach(to: session.mlxSetup)
+                #if DEBUG
+                path = StartScreen.chosen?.open(in: session, library: libraryStore) ?? path
+                #endif
+            }
+            .onAppear { KitchenTimers.shared.appDidOpen() }
+            .onChange(of: libraryStore.recipes) { previous, _ in
+                session.libraryDidChange(from: previous)
+            }
+            .onChange(of: libraryStore.externalEditRevisions) { previous, current in
+                session.loadExternalEdits(to: Set(current.keys.filter { previous[$0] != current[$0] }))
+            }
+            .onChange(of: session.generatingRecipeIDs) {
+                session.loadDeferredExternalEdits()
+            }
+            .onChange(of: session.activeBuilder.asksForModel, initial: true) { _, asks in
+                guard asks else { return }
+                session.activeBuilder.asksForModel = false
+                #if DEBUG
+                if StartScreen.chosen == .reading { return }
+                #endif
+                session.mlxSetup.presentModelSetup()
+            }
+            .onChange(of: staysAwake, initial: true) {
+                UIApplication.shared.isIdleTimerDisabled = staysAwake
+            }
+            .onChange(of: coordinator.downloadProgress) { ModelDownload.shared.progressDidChange() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase != .active { libraryStore.flushPendingMarkdownSave() }
+            }
+    }
+
+    @ViewBuilder
+    private var screens: some View {
+        if widthClass == .regular {
+            PadView(session: session)
+        } else {
+            NavigationStack(path: $path) {
+                RecipeListView(session: session, path: $path)
+                    .navigationDestination(for: AppScreen.self) { screen in
+                        switch screen {
+                        case .newRecipe: NewRecipeView(session: session) { path = [.recipe] }
+                        case .recipe: RecipeView(session: session, path: $path)
+                        default: SettingsDestination(screen: screen, session: session)
+                        }
                     }
-                }
+            }
         }
-        .foregroundStyle(Color.appText)
-        .tint(.appText)
-        #if DEBUG
-        .task { path = StartScreen.chosen?.open(in: session, library: libraryStore) ?? path }
-        #endif
-        .onChange(of: libraryStore.recipes) { previous, _ in
-            session.libraryDidChange(from: previous)
-        }
-        .onChange(of: libraryStore.externalEditRevisions) { previous, current in
-            session.loadExternalEdits(to: Set(current.keys.filter { previous[$0] != current[$0] }))
-        }
-        .onChange(of: session.generatingRecipeIDs) {
-            session.loadDeferredExternalEdits()
-        }
-        // the phone would lock before a recipe is done, and writing stops when it does
-        .onChange(of: session.generatingRecipeIDs.isEmpty, initial: true) { _, isIdle in
-            UIApplication.shared.isIdleTimerDisabled = !isIdle
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase != .active { libraryStore.flushPendingMarkdownSave() }
+    }
+}
+
+//* covers the phone's screen, and sits in a sheet on the iPad
+private struct ModelDownloadPage: ViewModifier {
+    @Bindable var setup: MLXSetupViewModel
+    let isSheet: Bool
+
+    func body(content: Content) -> some View {
+        if isSheet {
+            content.sheet(isPresented: $setup.showModelSetupSheet) { ModelDownloadView(setup: setup) }
+        } else {
+            content.fullScreenCover(isPresented: $setup.showModelSetupSheet) { ModelDownloadView(setup: setup) }
         }
     }
 }

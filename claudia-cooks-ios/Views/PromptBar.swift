@@ -8,16 +8,24 @@ import SwiftUI
 //* the bar under the paper, which takes prompts, shows progress and steps through the changes of an edit
 struct PromptBar: View {
     @Bindable var viewModel: RecipeBuilderViewModel
-    //* nil inside the ingredients sheet, where the button has nothing to open
-    var onShowIngredients: (() -> Void)?
+    //* what the button on the left opens, or nil where the ingredients are already in view
+    var drawer: Drawer?
+    //* an error lies over the ingredients in their sheet, so it only shows under the paper
+    var showsMessage = true
+
+    struct Drawer {
+        //* the file an imported recipe came from, in place of the ingredients
+        let isOriginal: Bool
+        let open: () -> Void
+    }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isFocused: Bool
 
-    //* only under the paper, since the sheet's bar lies over the ingredients
+    //* a missing model has its own page, which sending a prompt opens
     private var message: String? {
-        guard onShowIngredients != nil else { return nil }
-        return viewModel.errorMessage ?? viewModel.mlxSetup.modelAvailability
+        guard showsMessage, viewModel.errorMessage != viewModel.mlxSetup.modelAvailability else { return nil }
+        return viewModel.errorMessage
     }
 
     var body: some View {
@@ -31,7 +39,9 @@ struct PromptBar: View {
             }
 
             HStack(alignment: .bottom, spacing: 8) {
-                if viewModel.isGenerating || viewModel.recipeImport != nil {
+                if viewModel.recipeImport != nil {
+                    ReadingStatus(viewModel: viewModel)
+                } else if viewModel.isGenerating {
                     WritingStatus(viewModel: viewModel)
                 } else if let change = viewModel.pendingRecipeEdit?.changes.first {
                     review(change)
@@ -54,10 +64,14 @@ struct PromptBar: View {
         let placeholder = isEditing ? "Change the recipe" : "What are you cooking?"
         let limit = isEditing ? RecipeSelections.maxEditPromptLength : RecipeSelections.maxGenerationPromptLength
 
-        if let onShowIngredients {
-            Button(action: onShowIngredients) { ingredientsLabel }
-                .buttonStyle(.press)
-                .accessibilityLabel("Ingredients, \(viewModel.selections.totalSelectionCount) picked")
+        if let drawer {
+            Button(action: drawer.open) {
+                if drawer.isOriginal { originalLabel } else { ingredientsLabel }
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel(
+                drawer.isOriginal ? "Original" : "Ingredients, \(viewModel.selections.totalSelectionCount) picked"
+            )
         }
 
         TextField(
@@ -78,7 +92,7 @@ struct PromptBar: View {
         )
         .lineLimit(1...4)
         .focused($isFocused)
-        .padding(.leading, onShowIngredients == nil ? 10 : 0)
+        .padding(.leading, drawer == nil ? 10 : 0)
         .padding(.vertical, 11)
         .frame(maxWidth: .infinity, minHeight: 44)
 
@@ -89,6 +103,14 @@ struct PromptBar: View {
         .buttonStyle(.press)
         .disabled(!canSubmit)
         .accessibilityLabel(isEditing ? "Send" : "Generate")
+    }
+
+    private var originalLabel: some View {
+        SolarIcon("solar-document-text", size: 24)
+            .foregroundStyle(Color.appInk)
+            .frame(width: 44, height: 44)
+            .background(viewModel.framework.accentColor, in: .leaf(6, 20))
+            .contentShape(.leaf(6, 20))
     }
 
     private var ingredientsLabel: some View {
@@ -122,6 +144,10 @@ struct PromptBar: View {
     private func submit() {
         guard canSubmit else { return }
         isFocused = false
+        guard viewModel.mlxSetup.modelAvailability == nil else {
+            viewModel.mlxSetup.presentModelSetup()
+            return
+        }
         if viewModel.acceptsEditPrompts {
             viewModel.submitEditPromptDraft()
         } else {
@@ -164,6 +190,34 @@ struct PromptBar: View {
     }
 }
 
+private struct ReadingStatus: View {
+    let viewModel: RecipeBuilderViewModel
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+            Text("Reading the recipe")
+                .font(.body.weight(.semibold))
+        }
+        .padding(.leading, 12)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+
+        StopButton(viewModel: viewModel)
+    }
+}
+
+private struct StopButton: View {
+    let viewModel: RecipeBuilderViewModel
+
+    var body: some View {
+        Button { viewModel.stopGeneration() } label: {
+            ActionLabel(systemImage: "stop.fill", fill: Color(nsColor: ThemeColor.hex(0xB8433A).nsColor), ink: .white)
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel("Stop")
+    }
+}
+
 private struct WritingStatus: View {
     let viewModel: RecipeBuilderViewModel
     private let pause = EnginePause.shared
@@ -176,11 +230,7 @@ private struct WritingStatus: View {
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         }
 
-        Button { viewModel.stopGeneration() } label: {
-            ActionLabel(systemImage: "stop.fill", fill: Color(nsColor: ThemeColor.hex(0xB8433A).nsColor), ink: .white)
-        }
-        .buttonStyle(.press)
-        .accessibilityLabel("Stop")
+        StopButton(viewModel: viewModel)
     }
 
     private func status(at date: Date) -> String {

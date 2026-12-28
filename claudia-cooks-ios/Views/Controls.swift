@@ -27,12 +27,18 @@ struct TopButtonLabel: View {
 struct BackButton: View {
     let label: String
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.closesSheet) private var closesSheet
 
     var body: some View {
-        Button { dismiss() } label: { TopButtonLabel(systemImage: "chevron.backward") }
+        Button { dismiss() } label: { TopButtonLabel(systemImage: closesSheet ? "xmark" : "chevron.backward") }
             .buttonStyle(.press)
-            .accessibilityLabel(label)
+            .accessibilityLabel(closesSheet ? "Close" : label)
     }
+}
+
+extension EnvironmentValues {
+    //* true on the first page of a sheet, where going back means closing it
+    @Entry var closesSheet = false
 }
 
 //* the square button at the end of the prompt bar

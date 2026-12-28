@@ -8,6 +8,7 @@ import SwiftUI
 //* the open recipe as a sheet of paper, with the edge of another one behind it
 struct RecipePaper: View {
     let session: RecipeSessionController
+    var onInspectChip: ((InspectedChip) -> Void)?
 
     private static let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
@@ -43,6 +44,11 @@ struct RecipePaper: View {
             }
         } else if let error = viewModel.promptError {
             PromptErrorPageView(title: error.title, message: error.localizedDescription)
+        } else if viewModel.recipeMarkdown.isEmpty, let file = viewModel.recipeImport?.preview {
+            OriginalPage(file: file)
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .clipped()
         } else if viewModel.recipeMarkdown.isEmpty, review == nil {
             BlankPageView(framework: viewModel.framework, style: .full)
         } else {
@@ -70,6 +76,7 @@ struct RecipePaper: View {
             recipeEditReviewUndoRevision: session.reviewUndoRevision,
             introRevision: viewModel.recipeIntroRevision,
             consumeIntro: { viewModel.consumeRecipeIntro() },
+            onInspectChip: onInspectChip,
             onPickFramework: isWriting ? nil : { session.changeFramework(to: $0) },
             focusedChangeID: review?.changes.first?.id
         )

@@ -11,6 +11,9 @@ struct ClaudiaCooksApp: App {
     @State private var ingredientCatalog = IngredientCatalogStore.shared
 
     init() {
+        #if DEBUG
+        StartScreen.prepare()
+        #endif
         EnginePause.shared.start()
     }
 

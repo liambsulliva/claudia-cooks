@@ -7,73 +7,53 @@ import SwiftUI
 
 struct NewRecipeView: View {
     let session: RecipeSessionController
-    @Binding var path: [AppScreen]
+    //* runs once a recipe is started or imported, which is then the open one
+    let onStart: () -> Void
 
-    @State private var isChoosingFiles = false
+    @Environment(\.horizontalSizeClass) private var widthClass
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                BackButton(label: "Recipes")
+        Page(title: "New recipe", back: "Recipes") {
+            FrameworkGrid(columns: widthClass == .regular ? 3 : 2, session: session, onStart: onStart)
+        }
+    }
+}
 
-                Heading("New recipe", size: 36, weight: 720)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 6)
-                    .padding(.bottom, 14)
+struct FrameworkGrid: View {
+    let columns: Int
+    let session: RecipeSessionController
+    let onStart: () -> Void
 
-                LazyVGrid(columns: [GridItem(spacing: 10), GridItem()], spacing: 10) {
-                    ForEach(RecipeFramework.allCases) { framework in
-                        Button { start(framework) } label: { FrameworkCard(framework: framework) }
-                            .buttonStyle(.plain)
+    var body: some View {
+        VStack(spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(spacing: 10), count: columns), spacing: 10) {
+                ForEach(RecipeFramework.allCases) { framework in
+                    Button {
+                        session.startRecipe(with: framework)
+                        onStart()
+                    } label: {
+                        FrameworkCard(framework: framework)
                     }
+                    .buttonStyle(.plain)
                 }
-
-                importButton
-                    .padding(.top, 10)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
-        }
-        .background(Color.appBackground.ignoresSafeArea())
-        .toolbar(.hidden, for: .navigationBar)
-        .fileImporter(
-            isPresented: $isChoosingFiles,
-            allowedContentTypes: RecipeSourceKind.contentTypes,
-            allowsMultipleSelection: true
-        ) { result in
-            guard let files = try? result.get(), !files.isEmpty else { return }
-            session.importFiles(files)
-            path = [.recipe]
-        }
-    }
 
-    private var importButton: some View {
-        let shape = UnevenRoundedRectangle.leaf(8, 26)
-
-        return Button { isChoosingFiles = true } label: {
-            Text("Import a photo or file")
-                .font(.body.weight(.semibold))
-                .padding(.horizontal, 16)
-                .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
-                .overlay {
-                    shape.strokeBorder(Color.appText.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-                }
-                .contentShape(shape)
+            ImportButton { files in
+                session.importFiles(files)
+                onStart()
+            }
         }
-        .buttonStyle(.press)
-    }
-
-    private func start(_ framework: RecipeFramework) {
-        session.startRecipe(with: framework)
-        path = [.recipe]
     }
 }
 
 private struct FrameworkCard: View {
     let framework: RecipeFramework
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // large text would run under the icon in the corner
+            if textSize.isAccessibilitySize { Color.clear.frame(height: 54) }
             Heading(framework.title, size: 22, weight: 680)
             Text(framework.dishExamples)
                 .font(.footnote)

@@ -4,6 +4,12 @@
 <dict>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>NSAlarmKitUsageDescription</key>
+	<string>Claudia rings when a recipe timer is done, even when the app is closed.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Claudia reads recipes from the pages you photograph.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 </dict>
