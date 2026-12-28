@@ -78,8 +78,8 @@ precondition(!body.contains("diff-prefix") && !body.contains(">+<") && !body.con
 
 // steps keep the numbers they will have once the changes are accepted
 precondition(line("Heat the oil.").contains("<span class=\"diff-marker\"></span>"))
-precondition(line("Cook the chicken").contains("<span class=\"diff-marker\">1.</span>"))
-precondition(line("Squeeze a lime").contains("<span class=\"diff-marker\">3.</span>"))
+precondition(line("Cook the chicken").contains("<span class=\"diff-marker\">1</span>"))
+precondition(line("Squeeze a lime").contains("<span class=\"diff-marker\">3</span>"))
 
 // a macros change marks only the numbers that changed
 let nutrition = line("macro-chart")

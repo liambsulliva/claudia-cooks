@@ -14,6 +14,13 @@ extension Shape where Self == UnevenRoundedRectangle {
         )
     }
 
+    //* a step number, creased at the top left and the bottom right
+    static var stepTile: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 3, bottomLeadingRadius: 8, bottomTrailingRadius: 3, topTrailingRadius: 8, style: .continuous
+        )
+    }
+
     static var leafChip: UnevenRoundedRectangle { .leaf(4, 11) }
     static var leafPill: UnevenRoundedRectangle { .leaf(3, 11) }
     static var leafBadge: UnevenRoundedRectangle { .leaf(3, 8) }

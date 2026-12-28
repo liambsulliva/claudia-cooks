@@ -267,7 +267,7 @@ private struct IngredientModal: View {
                                 .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(Color.appInk)
                                 .frame(minWidth: 18, minHeight: 18)
-                                .background(accent, in: .leafBadge)
+                                .background(accent, in: .stepTile)
                                 .accessibilityLabel("Step \(step.number)")
 
                             Text(step.text)

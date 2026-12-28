@@ -1851,6 +1851,7 @@ enum RecipeMarkdownDocument {
         :root {
             color-scheme: light dark;
             --accent: \(framework.htmlAccentHex);
+            --fill: \(framework.htmlFillHex);
         }
         * { box-sizing: border-box; }
         html {
@@ -1941,6 +1942,34 @@ enum RecipeMarkdownDocument {
         li {
             margin-bottom: 4px;
         }
+        /* the list is positioned and not its items, since WebKit drops a positioned item when its text is deleted */
+        ol {
+            position: relative;
+            padding-left: 26px;
+            list-style: none;
+        }
+        ol > li {
+            margin-bottom: 6px;
+        }
+        ol > li::before, ol > li > .diff-marker:not(:empty) {
+            position: absolute;
+            left: 0;
+            box-sizing: border-box;
+            min-width: 18px;
+            height: 18px;
+            margin-top: 1px;
+            padding: 0 3px;
+            border-radius: 3px 8px 3px 8px;
+            background: var(--fill);
+            color: #263e32;
+            font: 600 .8rem/18px -apple-system, sans-serif;
+            font-variant-numeric: tabular-nums;
+            text-align: center;
+            -webkit-print-color-adjust: exact;
+        }
+        ol > li::before {
+            content: counter(list-item);
+        }
         li:last-child {
             margin-bottom: 0;
         }
@@ -1958,6 +1987,12 @@ enum RecipeMarkdownDocument {
             position: relative;
             padding-left: 16px;
         }
+        ol.diff-list > li {
+            padding-left: 26px;
+        }
+        ol.diff-list > li::before {
+            content: none;
+        }
         .diff-marker {
             position: absolute;
             left: -8px;
@@ -1966,6 +2001,10 @@ enum RecipeMarkdownDocument {
             text-align: right;
             -webkit-user-select: none;
             user-select: none;
+        }
+        ol > li > .diff-marker:not(:empty) {
+            left: 0;
+            width: auto;
         }
         [data-change-id] {
             position: relative;
@@ -1981,6 +2020,12 @@ enum RecipeMarkdownDocument {
         }
         .diff-list > li:is([data-diff="added"], [data-diff="removed"]) > .diff-marker {
             left: -2px;
+        }
+        ol.diff-list > li:is([data-diff="added"], [data-diff="removed"]) {
+            padding-left: 32px;
+        }
+        ol.diff-list > li:is([data-diff="added"], [data-diff="removed"]) > .diff-marker {
+            left: 6px;
         }
         [data-diff="block"] .diff-list {
             margin-bottom: 0;
