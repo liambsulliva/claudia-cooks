@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+@custom-variant ios (&:where([data-device="ios"] *));
+@custom-variant android (&:where([data-device="android"] *));
 
 @theme {
   --breakpoint-*: initial;

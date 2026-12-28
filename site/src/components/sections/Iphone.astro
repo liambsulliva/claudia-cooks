@@ -1,0 +1,72 @@
+---
+import type { ImageMetadata } from "astro";
+import { ios } from "../../content/home";
+import { iosDownload, site } from "../../data/site";
+import PhoneFrame from "../ui/PhoneFrame.astro";
+
+const files = import.meta.glob<ImageMetadata>("../../assets/images/ios/*.png", {
+  import: "default",
+  eager: true,
+});
+const shot = (theme: string, name: string) =>
+  files[`../../assets/images/ios/phone-${theme}-${name}.png`];
+
+const screens = [
+  { name: "list", alt: "The Recipes screen, with four saved recipes" },
+  { name: "new", alt: ios.screens.new },
+  { name: "ingredients", alt: ios.screens.ingredients },
+];
+---
+
+<section
+  class="bg-coral text-on-color ink-focus py-[clamp(2.8rem,4.6vw,4rem)]"
+  id="iphone"
+>
+  <div class="wrap grid gap-x-14 gap-y-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+    <div>
+      <h2 class="section-title lg:text-[3.1rem]">{ios.title}</h2>
+      <p class="mt-[0.7rem] max-w-[34rem] text-pretty lg:text-[1.2rem]">
+        {ios.text}
+      </p>
+    </div>
+    <div>
+      {iosDownload ? (
+        <a
+          class="solid-button bg-ink text-cream w-full sm:w-auto"
+          href={iosDownload}
+        >
+          Download for iPhone
+        </a>
+      ) : (
+        <p class="font-semibold">iPhone app coming soon</p>
+      )}
+      <p class="mt-2 text-[0.95rem]">{site.iosRequirements}</p>
+    </div>
+  </div>
+  <ul class="phones mt-9 flex snap-x snap-mandatory gap-5 overflow-x-auto sm:grid sm:grid-cols-3 sm:justify-between sm:gap-6 sm:overflow-visible lg:mt-12 lg:grid-cols-[repeat(3,20rem)]">
+    {screens.map(({ name, alt }) => (
+      <li class="w-[16.8rem] flex-none snap-center sm:w-auto">
+        <PhoneFrame
+          light={shot("light", name)}
+          dark={shot("dark", name)}
+          alt={alt}
+        />
+      </li>
+    ))}
+  </ul>
+</section>
+
+<style>
+  .phones {
+    padding-inline: 1.25rem;
+    scrollbar-width: none;
+  }
+
+  @media (width >= 641px) {
+    .phones {
+      width: min(100% - 2.5rem, 1080px);
+      margin-inline: auto;
+      padding-inline: 0;
+    }
+  }
+</style>

@@ -8,10 +8,11 @@
 		text: string;
 		label: string;
 		isIconOnly?: boolean;
+		isQuiet?: boolean;
 		class?: string;
 	}
 
-	let { text, label, isIconOnly = false, class: className = '' }: Props = $props();
+	let { text, label, isIconOnly = false, isQuiet = false, class: className = '' }: Props = $props();
 	let result = $state<'copied' | 'failed' | null>(null);
 
 	const message = $derived(
@@ -27,7 +28,14 @@
 
 <button
 	type="button"
-	class={[isIconOnly ? 'round-button [&_svg]:w-4.5' : 'solid-button', className]}
+	class={[
+		isIconOnly
+			? 'round-button [&_svg]:w-4.5'
+			: isQuiet
+				? 'ghost justify-center text-[0.95rem]'
+				: 'solid-button',
+		className
+	]}
 	aria-label={isIconOnly ? label : undefined}
 	onclick={handleCopy}
 >

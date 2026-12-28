@@ -1,6 +1,6 @@
 ---
 import { hero } from "../../content/home";
-import { site } from "../../data/site";
+import { iosDownload, site } from "../../data/site";
 import DownloadButtons from "../ui/DownloadButtons.astro";
 import HeroRecipe from "./HeroRecipe.svelte";
 ---
@@ -16,7 +16,14 @@ import HeroRecipe from "./HeroRecipe.svelte";
       </p>
       <DownloadButtons class="mt-[1.9rem] lg:mt-[2.2rem]" href="#install" />
       <p class="text-muted mt-4 text-[0.87rem] sm:text-[0.95rem]">
-        {site.requirements}
+        {iosDownload ? (
+          <>
+            <span class="ios:hidden">{site.requirements}</span>
+            <span class="ios:inline hidden">{site.iosRequirements}</span>
+          </>
+        ) : (
+          site.requirements
+        )}
       </p>
     </div>
     <HeroRecipe client:load />

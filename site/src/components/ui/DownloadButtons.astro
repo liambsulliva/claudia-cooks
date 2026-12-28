@@ -1,5 +1,5 @@
 ---
-import { links } from "../../data/site";
+import { iosDownload, links } from "../../data/site";
 import CopyButton from "./CopyButton.svelte";
 
 interface Props {
@@ -8,17 +8,32 @@ interface Props {
 }
 
 const { href, class: className } = Astro.props;
+const copyMacLink = {
+  text: links.repo,
+  label: "Copy the link for your Mac",
+};
 ---
 
 <div class={className}>
-  <a class="without-js solid-button hidden sm:inline-flex" href={href}>
+  <a class="solid-button ios:hidden android:hidden" href={href}>
     Download for Mac
   </a>
-  <div class="needs-js grid sm:hidden">
-    <CopyButton
-      client:idle
-      text={links.repo}
-      label="Copy the link for your Mac"
-    />
+  <div class="android:grid hidden sm:max-w-sm">
+    <CopyButton client:idle {...copyMacLink} />
+  </div>
+  <div class="ios:grid hidden gap-3 sm:max-w-sm">
+    {iosDownload ? (
+      <>
+        <a class="solid-button" href={iosDownload}>
+          Download for iPhone
+        </a>
+        <CopyButton client:idle isQuiet {...copyMacLink} />
+      </>
+    ) : (
+      <>
+        <p class="font-semibold">iPhone app coming soon</p>
+        <CopyButton client:idle {...copyMacLink} />
+      </>
+    )}
   </div>
 </div>

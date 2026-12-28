@@ -8,9 +8,11 @@ import fraunces from "@fontsource-variable/fraunces/files/fraunces-latin-full-no
 import geist from "@fontsource/geist-sans/files/geist-sans-latin-400-normal.woff2?url";
 import IconSprite from "../components/icons/IconSprite.astro";
 import { site } from "../data/site";
+import { deviceKind } from "../lib/device";
 
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 const url = new URL(`${base}/`, Astro.site);
+const setDevice = `document.documentElement.dataset.device = (${deviceKind})(navigator.userAgent, navigator.maxTouchPoints)`;
 const image = new URL(`${base}/og.png`, Astro.site);
 ---
 
@@ -41,13 +43,11 @@ const image = new URL(`${base}/og.png`, Astro.site);
         savedTheme ??
         (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     </script>
+    <script is:inline set:html={setDevice} />
     <noscript>
       <style is:inline>
         .needs-js {
           display: none !important;
-        }
-        .without-js {
-          display: inline-flex !important;
         }
       </style>
     </noscript>

@@ -1,0 +1,36 @@
+---
+import type { ImageMetadata } from "astro";
+import { Image } from "astro:assets";
+
+interface Props {
+  light: ImageMetadata;
+  dark: ImageMetadata;
+  alt: string;
+}
+
+const { light, dark, alt } = Astro.props;
+const screens = [
+  { src: light, class: "dark:hidden" },
+  { src: dark, class: "hidden dark:block" },
+];
+---
+
+<div class="relative w-full overflow-hidden rounded-[2.9rem] bg-[#14181a] p-[0.55rem]">
+  <div class="aspect-[1206/2622] overflow-hidden rounded-[2.35rem]">
+    {screens.map(({ src, class: visibility }) => (
+      <Image
+        class={`w-full ${visibility}`}
+        src={src}
+        alt={alt}
+        widths={[270, 540, 810]}
+        loading="lazy"
+        sizes="270px"
+        quality={80}
+      />
+    ))}
+  </div>
+  <span
+    class="absolute top-[2.6%] left-1/2 h-[4.1%] w-[29%] -translate-x-1/2 rounded-full bg-black"
+    aria-hidden="true"
+  ></span>
+</div>
