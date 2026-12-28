@@ -641,13 +641,14 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         return [
             language.promptOpening,
-            "Practical home-cook recipe writer. Use only selected ingredients plus basic pantry staples (salt, pepper, oil, water, vinegar) when needed.",
+            "Practical home-cook recipe writer. Use only selected ingredients plus basic pantry staples (salt, pepper, olive or vegetable oil, water, vinegar) when needed.",
+            RecipeFramework.oilRule,
             RecipeFramework.sharedCookingSkillGuardrail,
             framework.cookingSkill(for: measurementSystem ?? (language == .english ? nil : .metric)),
             unitLine,
             prefBlock,
             """
-            Write 3 to 6 steps. Group the actions that belong together into one step, as a short paragraph of 2 to 4 sentences on one line. Omit S or K if unnecessary. Use these markers:
+            \(RecipeFramework.stepRule) Omit S or K if unnecessary. Use these markers:
             T: Dish Title
             S: One-sentence summary.
             I:
