@@ -18,7 +18,24 @@ it("counts down, pauses and stops at zero", () => {
   vi.advanceTimersByTime(5000);
   expect(timer.left).toBe(2);
   timer.start();
-  vi.advanceTimersByTime(2000);
+  vi.advanceTimersByTime(1000);
+  expect(timer.isFinished).toBe(false);
+  vi.advanceTimersByTime(1000);
   expect(timer.left).toBe(0);
   expect(timer.isRunning).toBe(false);
+});
+
+it("stays finished until it is reset or started again", () => {
+  const timer = new Countdown(1);
+  timer.start();
+  vi.advanceTimersByTime(60_000);
+  expect(timer.isFinished).toBe(true);
+  timer.reset(2);
+  expect(timer.isFinished).toBe(false);
+  expect(timer.left).toBe(2);
+  timer.start();
+  vi.advanceTimersByTime(2000);
+  expect(timer.isFinished).toBe(true);
+  timer.start(5);
+  expect(timer.isFinished).toBe(false);
 });

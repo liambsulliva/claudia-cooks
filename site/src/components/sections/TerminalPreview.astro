@@ -29,10 +29,20 @@ const dots = ["#ee9a7b", "#ecca78", "#afc587"];
     ))}
     <p aria-hidden="true">
       <span class="text-[#afc587]">% </span>
-      <span class="cursor"></span>
+      <span class="cursor" data-cursor></span>
     </p>
   </div>
 </div>
+
+<script>
+  const cursor = document.querySelector("[data-cursor]");
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return;
+    entry.target.classList.add("is-seen");
+    observer.disconnect();
+  });
+  if (cursor) observer.observe(cursor);
+</script>
 
 <style>
   .cursor {
@@ -41,7 +51,11 @@ const dots = ["#ee9a7b", "#ecca78", "#afc587"];
     height: 1.2em;
     vertical-align: text-bottom;
     background: currentColor;
-    animation: blink 1.1s steps(1) infinite;
+  }
+
+  /* four blinks, because motion past 5 seconds needs a pause button */
+  .cursor.is-seen {
+    animation: blink 1.1s steps(1) 4;
   }
 
   @keyframes blink {

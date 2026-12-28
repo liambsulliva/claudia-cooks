@@ -9,6 +9,7 @@
 		type UnitSystem
 	} from '../../lib/amounts';
 	import { clock, Countdown } from '../../lib/countdown.svelte';
+	import CheckIcon from '../icons/CheckIcon.svelte';
 	import CrossIcon from '../icons/CrossIcon.svelte';
 	import UndoIcon from '../icons/UndoIcon.svelte';
 	import RecipeLine from '../ui/RecipeLine.svelte';
@@ -38,6 +39,7 @@
 	let undoButton = $state<HTMLButtonElement>();
 	let sheet: HTMLElement;
 	let timerChip: HTMLElement | undefined;
+	let timerName = $state('');
 	const timer = new Countdown();
 
 	const factor = $derived(servings / baseServings);
@@ -68,6 +70,7 @@
 
 	const handleStart = (seconds: number) => {
 		timerChip = openChip?.anchor;
+		timerName = openChip?.title ?? '';
 		timerChip?.focus({ preventScroll: true });
 		openChip = null;
 		timer.start(seconds);
@@ -132,11 +135,13 @@
 				<UndoIcon />
 			</button>
 		{/if}
-		{#if timer.isRunning}
+		{#if timer.isRunning || timer.isFinished}
 			<div
 				class="absolute top-[2.4rem] right-[0.7rem] z-5 flex items-center gap-[0.6rem] rounded-[7px_19px_19px_19px] bg-[#a9c9d2] py-[0.15rem] pr-[0.3rem] pl-[0.9rem] text-ink tabular-nums ink-focus sm:static"
 			>
-				<span role="timer">{clock(timer.left)}</span>
+				<span class="flex items-center gap-[0.4rem] [&_svg]:w-3" role="timer">
+					{#if timer.isFinished}<CheckIcon />Done{:else}{clock(timer.left)}{/if}
+				</span>
 				<button
 					type="button"
 					class="grid size-8 place-items-center [&_svg]:w-3"
@@ -147,6 +152,7 @@
 				</button>
 			</div>
 		{/if}
+		<span class="sr-only" role="status">{timer.isFinished ? `Timer, ${timerName}, Done` : ''}</span>
 		<div class="flex" role="group" aria-label="Units">
 			{#each units as { id, label } (id)}
 				<button
