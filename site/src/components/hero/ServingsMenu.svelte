@@ -36,16 +36,23 @@
 		}
 		const buttons = items();
 		const index = buttons.findIndex((button) => button === document.activeElement);
-		const next = nextIndex(event.key, index, buttons.length);
+		const next = nextIndex(event, index, buttons.length);
 		if (next === null) return;
 		event.preventDefault();
 		buttons[next].focus();
 	};
 
+	//! Safari doesn't focus a clicked button, so relatedTarget is null for clicks inside the menu too
 	const handleFocusOut = ({ relatedTarget }: FocusEvent) => {
-		if (!(relatedTarget instanceof Node) || !root.contains(relatedTarget)) isOpen = false;
+		if (relatedTarget instanceof Node && !root.contains(relatedTarget)) isOpen = false;
+	};
+
+	const handlePointerDown = ({ target }: PointerEvent) => {
+		if (target instanceof Node && !root.contains(target)) isOpen = false;
 	};
 </script>
+
+<svelte:window onpointerdown={handlePointerDown} />
 
 <div
 	bind:this={root}
@@ -67,7 +74,7 @@
 	</button>
 	{#if isOpen}
 		<div
-			class="absolute top-[2.6rem] left-0 z-7 animate-pop rounded-[5px_14px_14px_14px] bg-cream p-[0.35rem] text-ink shadow-[0_10px_34px_rgb(20_30_24/0.24)]"
+			class="absolute top-[2.6rem] left-0 z-7 animate-pop rounded-[5px_14px_14px_14px] bg-cream p-[0.35rem] text-ink shadow-[0_10px_34px_rgb(20_30_24/0.24)] ink-focus"
 			role="menu"
 			aria-label="Servings"
 		>

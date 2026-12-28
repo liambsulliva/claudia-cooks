@@ -35,6 +35,8 @@
 	let garlicStep = $state<Answer>('waiting');
 	let openChip = $state.raw<OpenChip | null>(null);
 	let undoButton = $state<HTMLButtonElement>();
+	let sheet: HTMLElement;
+	let timerChip: HTMLElement | undefined;
 	const timer = new Countdown();
 
 	const factor = $derived(servings / baseServings);
@@ -48,9 +50,13 @@
 		undoButton?.focus({ preventScroll: true });
 	};
 
-	const handleUndo = () => {
+	const handleUndo = async () => {
 		flakes = 'waiting';
 		garlicStep = 'waiting';
+		await tick();
+		sheet
+			.querySelector<HTMLElement>('[aria-label="Accept change"]')
+			?.focus({ preventScroll: true });
 	};
 
 	const handleChip = (event: MouseEvent, chip: { amount?: Amount; seconds?: number }) => {
@@ -60,9 +66,15 @@
 	};
 
 	const handleStart = (seconds: number) => {
-		openChip?.anchor.focus({ preventScroll: true });
+		timerChip = openChip?.anchor;
+		timerChip?.focus({ preventScroll: true });
 		openChip = null;
 		timer.start(seconds);
+	};
+
+	const handleDismiss = () => {
+		timer.reset();
+		timerChip?.focus({ preventScroll: true });
 	};
 
 	const closeChip = () => (openChip = null);
@@ -116,14 +128,14 @@
 		{/if}
 		{#if timer.isRunning}
 			<div
-				class="absolute top-[2.4rem] right-[0.7rem] z-5 flex items-center gap-[0.6rem] rounded-[7px_19px_19px_19px] bg-[#a9c9d2] py-[0.15rem] pr-[0.3rem] pl-[0.9rem] text-ink tabular-nums sm:static"
+				class="absolute top-[2.4rem] right-[0.7rem] z-5 flex items-center gap-[0.6rem] rounded-[7px_19px_19px_19px] bg-[#a9c9d2] py-[0.15rem] pr-[0.3rem] pl-[0.9rem] text-ink tabular-nums ink-focus sm:static"
 			>
 				<span role="timer">{clock(timer.left)}</span>
 				<button
 					type="button"
 					class="grid size-8 place-items-center [&_svg]:w-3"
 					aria-label="Dismiss timer"
-					onclick={() => timer.reset()}
+					onclick={handleDismiss}
 				>
 					<CrossIcon />
 				</button>
@@ -145,7 +157,8 @@
 
 	<div class="stack relative">
 		<article
-			class="relative aspect-[17/22] rounded-[14px] bg-white px-[1.1rem] py-[1.05rem] font-paper text-[0.84rem] leading-normal shadow-[0_1px_2px_rgb(38_62_50/0.16)] xs:px-5 xs:py-[1.3rem] xs:text-[0.95rem] sm:px-[2.1rem] sm:py-8 sm:text-[0.93rem]"
+			bind:this={sheet}
+			class="relative aspect-[17/22] rounded-[14px] bg-white px-[1.1rem] py-[0.8rem] font-paper text-[0.84rem] leading-normal shadow-[0_1px_2px_rgb(38_62_50/0.16)] ink-focus xs:px-5 xs:py-[1.3rem] xs:text-[0.95rem] sm:px-[2.1rem] sm:py-8 sm:text-[0.93rem]"
 		>
 			<p class="text-[0.9rem] font-semibold text-[#96371a]">Sautés</p>
 			<h2

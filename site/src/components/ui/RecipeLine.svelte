@@ -30,6 +30,7 @@
 	{#if icon}<SpriteIcon name={icon} class="mt-[0.28em]" />{/if}
 	{#if step}<span class="min-w-[1.1em] tabular-nums">{step}.</span>{/if}
 	<span class={['min-w-0 flex-1', change === 'removed' && 'line-through']}>
+		{#if change}<span class="sr-only">{change === 'added' ? 'Suggested:' : 'Removed:'}</span>{/if}
 		{@render children()}
 	</span>
 	{#if onAnswer}

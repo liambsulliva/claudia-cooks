@@ -6,7 +6,7 @@ import SunIcon from "../icons/SunIcon.svelte";
 <button
   id="theme-toggle"
   type="button"
-  class="ghost w-10 justify-center px-0 [&_svg]:w-5"
+  class="needs-js ghost w-10 justify-center px-0 [&_svg]:w-5"
   aria-label="Switch between light and dark"
 >
   <span class="dark:hidden">
@@ -20,15 +20,23 @@ import SunIcon from "../icons/SunIcon.svelte";
 <script>
   const root = document.documentElement;
   const system = matchMedia("(prefers-color-scheme: dark)");
+  let isChosen = false;
+
+  // storage throws when the browser blocks site data, so the choice then lasts until the page closes
+  try {
+    isChosen = localStorage.getItem("claudia-cooks-theme") !== null;
+  } catch {}
 
   document.getElementById("theme-toggle")?.addEventListener("click", () => {
     const theme = root.dataset.theme === "dark" ? "light" : "dark";
     root.dataset.theme = theme;
-    localStorage.setItem("theme", theme);
+    isChosen = true;
+    try {
+      localStorage.setItem("claudia-cooks-theme", theme);
+    } catch {}
   });
 
   system.addEventListener("change", ({ matches }) => {
-    if (localStorage.getItem("theme")) return;
-    root.dataset.theme = matches ? "dark" : "light";
+    if (!isChosen) root.dataset.theme = matches ? "dark" : "light";
   });
 </script>

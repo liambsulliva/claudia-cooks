@@ -24,36 +24,35 @@
 	let message = $state('');
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let sheet: HTMLElement;
+	let languageButtons: HTMLButtonElement[] = [];
 	const ingredients = $derived(written.slice(firstIngredient, stepsHeading));
 	const steps = $derived(written.slice(stepsHeading + 1));
-
-	const finish = () => {
-		isWriting = false;
-		message = `Translated to ${translations[shown].englishName}`;
-	};
 
 	const handleTranslate = () => {
 		clearTimeout(timer);
 		shown = selected;
-		message = '';
-		sheet.focus({ preventScroll: true });
+		message = `Translating to ${translations[shown].englishName}`;
+		languageButtons[shown].focus({ preventScroll: true });
 		sheet.scrollIntoView({ block: 'nearest' });
 
 		const lines = sheetLines(translations[shown]);
-		if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+		const finish = () => {
 			written = lines;
-			finish();
-			return;
-		}
+			isWriting = false;
+			message = `Translated to ${translations[shown].englishName}`;
+		};
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return finish();
 
 		const tokens = lines.flatMap((line, index) =>
 			textTokens(line).map((text) => ({ index, text }))
 		);
+		// phones hide the steps, so typing them there would only delay the finish
+		const lastLine = matchMedia('(min-width: 641px)').matches ? lines.length : stepsHeading;
 		written = [];
 		isWriting = true;
 		const writeNext = () => {
 			const token = tokens.shift();
-			if (!token) return finish();
+			if (!token || token.index >= lastLine) return finish();
 			written[token.index] = (written[token.index] ?? '') + token.text;
 			timer = setTimeout(writeNext, 15 + Math.random() * 45);
 		};
@@ -78,11 +77,12 @@
 		<p class="mt-[0.7rem] max-w-[38rem] text-pretty text-muted lg:mt-[1.1rem] lg:text-[1.2rem]">
 			{translate.text}
 		</p>
-		<div class="mt-[1.8rem] lg:mt-auto">
+		<div class="needs-js mt-[1.8rem] lg:mt-auto">
 			<p class="mb-[0.7rem] font-medium" id="languages-label">{translate.languages}</p>
 			<div class="flex flex-wrap gap-2" role="group" aria-labelledby="languages-label">
 				{#each translations as { code, language }, index (code)}
 					<button
+						bind:this={languageButtons[index]}
 						type="button"
 						class={[
 							'min-h-[2.4rem] squish leaf-sm px-[0.9rem] py-[0.3rem] text-[0.98rem] font-medium',
@@ -109,9 +109,8 @@
 
 	<article
 		bind:this={sheet}
-		class="relative mx-auto aspect-[17/22] w-full rounded-[14px] bg-white p-4 font-paper text-[0.93rem] leading-[1.55] text-ink shadow-[0_1px_2px_rgb(38_62_50/0.16)] outline-none xs:p-[1.2rem] sm:max-w-[32rem] sm:px-8 sm:py-6 sm:text-[1.08rem] sm:leading-[1.5] lg:mr-0"
+		class="relative mx-auto aspect-[17/22] w-full rounded-[14px] bg-white p-4 font-paper text-[0.93rem] leading-[1.55] text-ink shadow-[0_1px_2px_rgb(38_62_50/0.16)] xs:p-[1.2rem] sm:max-w-[32rem] sm:px-8 sm:py-6 sm:text-[1.08rem] sm:leading-[1.5] lg:mr-0"
 		lang={translations[shown].code}
-		tabindex="-1"
 		aria-busy={isWriting}
 		data-paper="translated"
 	>

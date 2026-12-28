@@ -5,8 +5,16 @@ const STEPS: Record<string, number> = {
   ArrowUp: -1,
 };
 
-//* the index an arrow, Home or End key moves to, or null for any other key
-export const nextIndex = (key: string, index: number, length: number) => {
+type KeyPress = Pick<KeyboardEvent, "key"> &
+  Partial<Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey">>;
+
+//* the index an arrow, Home or End key moves to, or null for any other key or a browser shortcut
+export const nextIndex = (
+  { key, altKey, ctrlKey, metaKey }: KeyPress,
+  index: number,
+  length: number,
+) => {
+  if (altKey || ctrlKey || metaKey) return null;
   if (key === "Home") return 0;
   if (key === "End") return length - 1;
   const step = STEPS[key];
