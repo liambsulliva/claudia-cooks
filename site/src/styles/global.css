@@ -60,6 +60,7 @@
   :root {
     color-scheme: light;
     font-size: 93.75%;
+    --focus-ring: var(--color-text);
     scroll-behavior: smooth;
   }
 
@@ -92,7 +93,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid currentColor;
+    outline: 2px solid var(--focus-ring);
     outline-offset: 3px;
   }
 
@@ -206,4 +207,9 @@
   font-weight: 700;
   letter-spacing: -0.04em;
   line-height: 1;
+}
+
+/* the paper and the colored cards keep their light background in dark mode */
+@utility ink-focus {
+  --focus-ring: var(--color-ink);
 }

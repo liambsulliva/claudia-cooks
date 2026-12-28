@@ -11,10 +11,10 @@ const { href, class: className } = Astro.props;
 ---
 
 <div class={className}>
-  <a class="solid-button hidden sm:inline-flex" href={href}>
+  <a class="without-js solid-button hidden sm:inline-flex" href={href}>
     Download for Mac
   </a>
-  <div class="grid sm:hidden">
+  <div class="needs-js grid sm:hidden">
     <CopyButton
       client:idle
       text={links.repo}

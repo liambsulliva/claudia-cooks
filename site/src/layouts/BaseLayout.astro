@@ -33,10 +33,24 @@ const image = new URL(`${base}/og.png`, Astro.site);
       <link rel="preload" href={font} as="font" type="font/woff2" crossorigin />
     ))}
     <script is:inline>
+      let savedTheme = null;
+      try {
+        savedTheme = localStorage.getItem("claudia-cooks-theme");
+      } catch {}
       document.documentElement.dataset.theme =
-        localStorage.getItem("theme") ??
+        savedTheme ??
         (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     </script>
+    <noscript>
+      <style is:inline>
+        .needs-js {
+          display: none !important;
+        }
+        .without-js {
+          display: inline-flex !important;
+        }
+      </style>
+    </noscript>
   </head>
   <body>
     <IconSprite />

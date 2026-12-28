@@ -15,7 +15,7 @@
 	const dish = $derived(dishList[selected]);
 
 	const handleKeyDown = (event: KeyboardEvent) => {
-		const next = nextIndex(event.key, selected, dishList.length);
+		const next = nextIndex(event, selected, dishList.length);
 		if (next === null) return;
 		event.preventDefault();
 		selected = next;

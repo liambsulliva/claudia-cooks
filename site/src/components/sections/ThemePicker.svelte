@@ -10,7 +10,7 @@
 		<legend class="sr-only">Theme</legend>
 		{#each themes as { name }, index (name)}
 			<label
-				class="flex min-h-[2.1rem] squish cursor-pointer items-center rounded-[4px_12px_12px_12px] px-[0.8rem] py-[0.2rem] has-checked:bg-butter has-checked:font-medium has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-3"
+				class="flex min-h-[2.1rem] squish cursor-pointer items-center rounded-[4px_12px_12px_12px] px-[0.8rem] py-[0.2rem] has-checked:bg-butter has-checked:font-medium has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-focus-visible:outline-(--focus-ring)"
 			>
 				<input class="sr-only" type="radio" name="theme" value={index} bind:group={selected} />
 				{name}

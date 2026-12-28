@@ -46,7 +46,7 @@
 
 <div
 	bind:this={panel}
-	class="absolute z-6 w-[min(18rem,calc(100%-1rem))] origin-top-left animate-pop rounded-[10px_24px_24px_24px] bg-cream px-[1.15rem] py-4 text-[0.95rem] text-ink shadow-[0_10px_34px_rgb(20_30_24/0.24)] outline-none"
+	class="absolute z-6 w-[min(18rem,calc(100%-1rem))] origin-top-left animate-pop rounded-[10px_24px_24px_24px] bg-cream px-[1.15rem] py-4 text-[0.95rem] text-ink shadow-[0_10px_34px_rgb(20_30_24/0.24)] outline-none ink-focus"
 	style:left={`${left}px`}
 	style:top={`${top}px`}
 	role="dialog"

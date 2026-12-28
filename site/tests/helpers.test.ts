@@ -5,10 +5,11 @@ import { textTokens } from "../src/lib/textTokens";
 import { iconSprite } from "../src/lib/iconSprite";
 
 it("wraps around with the arrow keys", () => {
-  expect(nextIndex("ArrowRight", 5, 6)).toBe(0);
-  expect(nextIndex("ArrowUp", 0, 6)).toBe(5);
-  expect(nextIndex("End", 0, 6)).toBe(5);
-  expect(nextIndex("Enter", 0, 6)).toBeNull();
+  expect(nextIndex({ key: "ArrowRight" }, 5, 6)).toBe(0);
+  expect(nextIndex({ key: "ArrowUp" }, 0, 6)).toBe(5);
+  expect(nextIndex({ key: "End" }, 0, 6)).toBe(5);
+  expect(nextIndex({ key: "Enter" }, 0, 6)).toBeNull();
+  expect(nextIndex({ key: "ArrowLeft", altKey: true }, 1, 6)).toBeNull();
 });
 
 it("turns svg files into symbols that take the text color", () => {
