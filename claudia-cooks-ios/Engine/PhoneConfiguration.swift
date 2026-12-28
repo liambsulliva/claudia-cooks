@@ -9,9 +9,11 @@ import TurboFieldfare
 //* ways to run Gemma on a phone, compared by the engine test
 nonisolated enum EngineSetup: String, CaseIterable {
     case small
-    case fast16
     case fast24
-    case fast32
+    case direct24
+    case direct32
+    case direct40
+    case early32
 
     //! count this up when a change to the engine makes the old results wrong
     private static let scoresKey = "engineScores1"
@@ -20,7 +22,7 @@ nonisolated enum EngineSetup: String, CaseIterable {
     static let chosen: EngineSetup = {
         if let name = UserDefaults.standard.string(forKey: "engineSetup"), let setup = EngineSetup(rawValue: name) { return setup }
         let scores = UserDefaults.standard.dictionary(forKey: scoresKey) as? [String: Double] ?? [:]
-        return scores.min { $0.value < $1.value }.flatMap { EngineSetup(rawValue: $0.key) } ?? .small
+        return allCases.filter { scores[$0.rawValue] != nil }.min { scores[$0.rawValue]! < scores[$1.rawValue]! } ?? .fast24
     }()
 
     //* nil for a setup that failed, so it is never chosen
@@ -35,21 +37,27 @@ nonisolated enum EngineSetup: String, CaseIterable {
         case .small:
             //! without forceLogitsHead the engine refuses every request above temperature 0, which includes recipes
             RuntimeConfiguration(expertCacheSlots: 16, rdadvisePolicy: .bounded, prefillChunkTokens: 256, forceLogitsHead: true)
-        case .fast16: Self.fast(slots: 16)
-        case .fast24: Self.fast(slots: 24)
-        case .fast32: Self.fast(slots: 32)
+        case .fast24: Self.fast(slots: 24, isDirect: false)
+        case .direct24: Self.fast(slots: 24)
+        case .direct32: Self.fast(slots: 32)
+        case .direct40: Self.fast(slots: 40)
+        case .early32: Self.fast(slots: 32, earlyReads: 3)
         }
     }
 
-    private static func fast(slots: Int) -> RuntimeConfiguration {
+    private static func fast(slots: Int, isDirect: Bool = true, earlyReads: Int = 1) -> RuntimeConfiguration {
         RuntimeConfiguration(
             expertCacheSlots: slots,
-            rdadvisePolicy: .bounded,
+            // the advice loads the file cache, so direct reads would fetch everything twice
+            rdadvisePolicy: isDirect ? .off : .bounded,
             prefillChunkTokens: 1024,
             forceLogitsHead: true,
             earlyExpertRead: .router,
             fastPrefill: true,
-            mapsExpertsWhileWriting: false
+            mapsExpertsWhileWriting: false,
+            readsExpertsDirectly: isDirect,
+            readsLayersAhead: isDirect,
+            earlyReadsPerLayer: earlyReads
         )
     }
 }

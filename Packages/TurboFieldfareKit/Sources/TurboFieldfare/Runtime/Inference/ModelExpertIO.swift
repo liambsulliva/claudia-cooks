@@ -178,6 +178,18 @@ extension Model {
         (try? routedExpertStreamer(layer: layer).canMapExperts) == true
     }
 
+    //! call before any expert is read, since a read ahead can already be using a layer's file
+    func readRoutedExpertsDirectly() {
+        streamersQueue.sync {
+            streamersBox.readsDirectly = true
+            streamersBox.streamers.forEach { $0?.readDirectly() }
+        }
+    }
+
+    func readRoutedExpertsAhead(layer: Int) throws {
+        try routedExpertStreamer(layer: layer).readAhead()
+    }
+
     func unmapRoutedExperts(layer: Int) {
         streamersQueue.sync { streamersBox.streamers[layer] }?.unmapExperts()
     }

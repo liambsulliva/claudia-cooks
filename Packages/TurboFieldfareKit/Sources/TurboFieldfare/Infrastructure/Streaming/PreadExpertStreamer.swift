@@ -84,6 +84,7 @@ public final class PreadExpertStreamer: @unchecked Sendable {
     public let cachePolicy: ExpertCachePolicy
 
     private let fd: Int32
+    private var directFD: Int32?
     // Mutated only by `adoptStagedExpert`, under `cacheLock`.
     private var slotPointers: [UnsafeMutableRawPointer]
     private var slotBuffers: [MTLBuffer]
@@ -104,6 +105,39 @@ public final class PreadExpertStreamer: @unchecked Sendable {
         cacheLock.lock()
         mappedExperts = nil
         cacheLock.unlock()
+    }
+
+    //! the flag belongs to the open file, so a duplicate of the usual descriptor would turn its cache off too
+    func readDirectly() {
+        guard directFD == nil, layout.streamOffset % UInt64(getpagesize()) == 0 else { return }
+        let opened = open(layout.path, O_RDONLY | O_CLOEXEC)
+        guard opened >= 0 else { return }
+        guard fcntl(opened, F_NOCACHE, 1) == 0 else { close(opened); return }
+        directFD = opened
+    }
+
+    //* fills the file cache with every expert of the layer that isn't in it yet
+    func readAhead() throws {
+        _ = try mappedBuffers(experts: Array(0..<layout.expertsPerLayer))
+    }
+
+    private func readExpert(_ expert: Int, into destination: UnsafeMutableRawPointer) throws {
+        let offset = layout.streamOffset + layout.expertOffset(layer: 0, expert: expert)
+        guard let directFD, offset % UInt64(getpagesize()) == 0 else {
+            return try readFull(into: destination, fileOffset: offset, count: Int(layout.expertStride))
+        }
+        let page = Int(getpagesize()), stride = Int(layout.expertStride)
+        let part = (stride / MappedExperts.readSplit + page - 1) / page * page
+        nonisolated(unsafe) let destination = destination
+        nonisolated(unsafe) var failure: Error?
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: (stride + part - 1) / part) { index in
+            let start = index * part
+            do {
+                try readFull(from: directFD, into: destination + start, fileOffset: offset + UInt64(start), count: min(part, stride - start))
+            } catch { lock.lock(); failure = error; lock.unlock() }
+        }
+        if let failure { throw failure }
     }
 
     var canMapExperts: Bool {
@@ -235,6 +269,7 @@ public final class PreadExpertStreamer: @unchecked Sendable {
 
     deinit {
         close(fd)
+        if let directFD { close(directFD) }
     }
 
     /// The buffer owns `pointer` from here on and frees it when released.
@@ -278,10 +313,7 @@ public final class PreadExpertStreamer: @unchecked Sendable {
         guard regionOffset + layout.expertStride <= layout.streamSize else {
             throw StreamerError.offsetOutOfRange(regionOffset)
         }
-        try readFull(
-            into: destination,
-            fileOffset: layout.streamOffset + regionOffset,
-            count: Int(layout.expertStride))
+        try readExpert(expert, into: destination)
     }
 
     /// Puts `staging`'s buffer in the slot `plan` assigned to its miss at
@@ -320,10 +352,11 @@ public final class PreadExpertStreamer: @unchecked Sendable {
         guard regionOffset + layout.expertStride <= layout.streamSize else {
             throw StreamerError.offsetOutOfRange(regionOffset)
         }
-        try readFull(
-            into: slotPointers[slot],
-            fileOffset: layout.streamOffset + regionOffset,
-            count: Int(layout.expertStride))
+        if layer == 0 {
+            try readExpert(expert, into: slotPointers[slot])
+        } else {
+            try readFull(into: slotPointers[slot], fileOffset: layout.streamOffset + regionOffset, count: Int(layout.expertStride))
+        }
         return (slotBuffers[slot], 0, layout.expertStride)
     }
 
@@ -548,13 +581,14 @@ public final class PreadExpertStreamer: @unchecked Sendable {
             maxCallNanos: maxCallNanos)
     }
 
-    private func readFull(into destination: UnsafeMutableRawPointer,
+    private func readFull(from descriptor: Int32? = nil,
+                          into destination: UnsafeMutableRawPointer,
                           fileOffset: UInt64,
                           count: Int) throws {
         var filled = 0
         while filled < count {
             let readCount = pread(
-                fd,
+                descriptor ?? fd,
                 destination.advanced(by: filled),
                 count - filled,
                 off_t(fileOffset) + off_t(filled))

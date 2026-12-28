@@ -215,6 +215,8 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     private let usesFastPrefill: Bool
     //* otherwise a layer is mapped only while a prompt passes through it, and writing copies experts into slots
     private let keepsExpertsMapped: Bool
+    private let readsLayersAhead: Bool
+    private let readAheadQueue = DispatchQueue(label: "turbo-fieldfare.layer-read-ahead", qos: .userInitiated)
     private let batchedRouted: PrefillBatchedRoutedExperts?
     private let batchedRoutedScratch: PrefillBatchedRoutedExperts.Scratch?
     private let batchedProjections: MPPPrefillAffineQMM?
@@ -295,6 +297,8 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
         let runsBatchedRouted = batchedRouted?.supports(d: cfg.hiddenSize, f: cfg.moeIntermediateSize) == true
         self.usesFastPrefill = isFast
         self.keepsExpertsMapped = isFast && runtimeConfiguration.mapsExpertsWhileWriting && model.hasAddressesForEveryExpert
+        if runtimeConfiguration.readsExpertsDirectly { model.readRoutedExpertsDirectly() }
+        self.readsLayersAhead = isFast && runtimeConfiguration.readsLayersAhead
         self.batchedRouted = runsBatchedRouted ? batchedRouted : nil
         self.batchedRoutedScratch = runsBatchedRouted
             ? try PrefillBatchedRoutedExperts.makeScratch(device: context.device, d: cfg.hiddenSize, f: cfg.moeIntermediateSize)
@@ -412,7 +416,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
         self.effectiveScaleBuffers = perLayer
         self.earlyExpertReads = runtimeConfiguration.earlyExpertRead == .off
             ? nil
-            : try NextLayerExpertPrefetcher(model: model)
+            : try NextLayerExpertPrefetcher(model: model, readsPerLayer: runtimeConfiguration.earlyReadsPerLayer)
     }
 
     public func reset() {
@@ -479,6 +483,11 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     }
 
     public private(set) var totalIoNanos: UInt64 = 0
+    //* what the engine test prints, summed since the runner was made
+    public private(set) var totalPromptReadNanos: UInt64 = 0
+    public private(set) var totalGPUWaitNanos: UInt64 = 0
+    public private(set) var totalExpertHits = 0
+    public private(set) var totalExpertMisses = 0
     public private(set) var totalCb1Nanos: UInt64 = 0
     public private(set) var totalCb2Nanos: UInt64 = 0
     public private(set) var totalHeadNanos: UInt64 = 0
@@ -979,7 +988,9 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
 
         //* mapped experts need no slot freed, so a layer's buffers are only waited for with the next layer's routing
         var unwaited: [MTLCommandBuffer] = []
+        let readingAhead = DispatchGroup()
         defer {
+            waitUntilRead(readingAhead)
             for buffer in unwaited { waitUntilCompleted(buffer) }
             if usesFastPrefill && !keepsExpertsMapped { (0..<cfg.numLayers).forEach(model.unmapRoutedExperts) }
         }
@@ -1255,9 +1266,14 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                     var runsBatched = false
                     if mapsExperts, let batchedRouted, let batchedRoutedScratch {
                         runsBatched = true
+                        let tReadAhead = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                        waitUntilRead(readingAhead)
+                        totalPromptReadNanos &+= clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tReadAhead
                         for first in stride(from: 0, to: routes.groups.count, by: 32) {
                             let part = Array(routes.groups[first..<min(first + 32, routes.groups.count)])
+                            let tRead = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
                             let experts = try model.mappedRoutedExperts(layer: L, experts: part.map { Int($0.expert) })
+                            totalPromptReadNanos &+= clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tRead
                             guard let tileCB = ctx.queue.makeCommandBuffer() else { throw ModelError.residentBufferWrapFailed }
                             tileCB.label = "prefill start=\(startPosition) count=\(t) layer=\(L) phase=routed_tile"
                             try batchedRouted.encodeTile(commandBuffer: tileCB, hidden: scratch.routedX, hiddenStrideElements: D,
@@ -1266,6 +1282,11 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                                          scratch: batchedRoutedScratch, d: D, f: cfg.moeIntermediateSize, topK: cfg.topKExperts)
                             GPUGate.shared.commit(tileCB)
                             unwaited.append(tileCB)
+                        }
+                        // a short prompt uses too few experts to read a whole layer for it
+                        if readsLayersAhead, L + 1 < cfg.numLayers, routes.groups.count * 4 > cfg.numExperts * 3 {
+                            nonisolated(unsafe) let model = model
+                            readAheadQueue.async(group: readingAhead) { try? model.readRoutedExpertsAhead(layer: L + 1) }
                         }
                     }
                     let routedTileScheduler = PrefillRoutedTileScheduler(config: schedulerConfig)
@@ -1747,6 +1768,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             let tWait = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
             waitUntilCompleted(cb)
             let waitNanos = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tWait
+            totalGPUWaitNanos &+= waitNanos
             if let pending = pendingRoutedCommand {
                 try finishPendingRoutedCommand(pending, waitIfNeeded: false)
                 pendingRoutedCommand = nil
@@ -1792,6 +1814,8 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             var phase1MissSlots: [UInt32] = []
 
             if let plan = plannedFetch {
+                totalExpertHits += plan.hits
+                totalExpertMisses += plan.misses.count
                 let missSet = Set(plan.misses)
                 phase1HitSlots = (0..<cfg.topKExperts)
                     .filter { !missSet.contains($0) }
@@ -2060,6 +2084,10 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     private nonisolated func waitForCompletion(_ cb: MTLCommandBuffer) throws {
         waitUntilCompleted(cb)
         try checkCommandBufferError(cb)
+    }
+
+    private nonisolated func waitUntilRead(_ group: DispatchGroup) {
+        group.wait()
     }
 
     private nonisolated func waitUntilCompleted(_ cb: MTLCommandBuffer) {

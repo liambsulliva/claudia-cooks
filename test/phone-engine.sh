@@ -17,15 +17,16 @@ for setup in EngineSetup.allCases {
     let phone = setup.configuration
     precondition(phone.headPath == .logits, "\(setup) would refuse every recipe")
     precondition(phone.prefillPolicy == .chunked)
+    precondition(!phone.readsExpertsDirectly || !phone.rdadviseEnabled, "\(setup) would read every expert twice")
     precondition(!phone.fastPrefill || (phone.prefillChunkTokens == 1024 && !phone.mapsExpertsWhileWriting))
 }
-precondition(EngineSetup.chosen == .small)
-EngineSetup.fast32.save(recipeSeconds: 80)
-EngineSetup.fast16.save(recipeSeconds: 70)
-EngineSetup.fast16.save(recipeSeconds: nil)
+precondition(EngineSetup.chosen == .fast24)
+EngineSetup.direct32.save(recipeSeconds: 80)
+EngineSetup.direct24.save(recipeSeconds: 70)
+EngineSetup.direct24.save(recipeSeconds: nil)
 let scores = UserDefaults.standard.dictionary(forKey: "engineScores1") as? [String: Double]
 UserDefaults.standard.removeObject(forKey: "engineScores1")
-precondition(scores == ["fast32": 80], "a setup that failed keeps its old score")
+precondition(scores == ["direct32": 80], "a setup that failed keeps its old score")
 print("All \(EngineSetup.allCases.count) of the phone's engine setups allow sampling")
 SWIFT
 swiftc -swift-version 6 -parse-as-library -emit-library -static -emit-module -module-name TurboFieldfare \

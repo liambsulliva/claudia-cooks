@@ -514,6 +514,13 @@ public actor ServerModelSession: ServerInferenceBackend {
     private let model: Model
     private let tokenizer: GFTokenizer
     private let runner: RealForwardRunner
+
+    //* where the time went, for the phone's engine test
+    public var timings: String {
+        let ms = { (nanos: UInt64) in String(nanos / 1_000_000) }
+        let early = runner.earlyExpertReadStats
+        return "prompt reads \(ms(runner.totalPromptReadNanos)) ms, writing reads \(ms(runner.totalIoNanos)) ms, gpu waits \(ms(runner.totalGPUWaitNanos)) ms, head \(ms(runner.totalHeadNanos)) ms, hits \(runner.totalExpertHits), misses \(runner.totalExpertMisses), early \(early?.used ?? 0) of \(early?.reads ?? 0)"
+    }
     private let scratch: RawCompletionScratch
     private let prefillConfig: PrefillRuntimeConfig
     private let maxContext: Int
