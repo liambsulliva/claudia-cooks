@@ -4,28 +4,28 @@ interface Command {
 }
 
 export const markdownRecipe = {
-  title: "Zesty Shrimp Street Tacos",
+  title: "Lemon Cilantro Shrimp Rice",
   servings: "4",
 };
 
 export const terminal: Command[] = [
   {
-    text: "ls",
+    text: "ls | tail -4",
     output: [
-      "Cinnamon Lamb Tagine.md",
-      "Ginger Soy Tofu Stir-fry.md",
-      "Sesame Soy Salmon Bowls.md",
-      "Zesty Shrimp Street Tacos.md",
+      "Lemon Cilantro Shrimp Rice.md",
+      "Pedernales River Chili.md",
+      "Spicy Pumpkin Feta Chowder.md",
+      "Zesty Beef Radish Tacos.md",
     ],
   },
   {
     text: `grep -m 5 "^- " "${markdownRecipe.title}.md"`,
     output: [
-      "- 1 lb shrimp, peeled",
-      "- 1 lb cabbage, shredded",
-      "- 2 jalapeños, minced",
-      "- 1 lime, juiced",
-      "- 4 tortillas, flour or corn",
+      "- 1 lb shrimp",
+      "- 2 cups cooked rice",
+      "- 2 carrots",
+      "- 1 lemon",
+      "- 2 tbsp cilantro",
     ],
   },
 ];
