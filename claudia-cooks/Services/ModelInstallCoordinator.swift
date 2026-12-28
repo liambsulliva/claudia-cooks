@@ -85,6 +85,14 @@ final class ModelInstallCoordinator {
         downloadProgress = nil
     }
 
+    #if DEBUG
+    //* a download that only shows, for pictures of its page
+    func showSample(_ modelName: String, fraction: Double) {
+        activeDownloadModelName = modelName
+        downloadProgress = MLXModelDownloadProgress(status: "", fraction: fraction)
+    }
+    #endif
+
     private func finishDownload() {
         activeDownloadModelName = nil
         downloadProgress = nil

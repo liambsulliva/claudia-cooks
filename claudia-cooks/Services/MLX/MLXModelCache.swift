@@ -15,6 +15,13 @@ actor MLXModelCache {
     private var loadedContainer: ModelContainer?
     private var loadingModel: (name: String, task: Task<ModelContainer, Error>)?
 
+    private var hub: HubClient {
+        guard !TurboFieldfareModelStore.allowsCellularDownloads else { return .default }
+        let session = URLSessionConfiguration.default
+        session.allowsCellularAccess = false
+        return HubClient(session: URLSession(configuration: session))
+    }
+
     func unload() {
         loadedModelName = nil
         loadedContainer = nil
@@ -35,7 +42,7 @@ actor MLXModelCache {
         progressHandler?(.starting)
 
         let repoID = try configuration.repoID(for: modelName)
-        let modelDirectory = try await HubClient.default.downloadSnapshot(
+        let modelDirectory = try await hub.downloadSnapshot(
             of: repoID,
             revision: "main",
             matching: configuration.downloadPatterns,

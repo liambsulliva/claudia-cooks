@@ -374,6 +374,30 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         maxTokens: Int,
         onPartialText: (@Sendable (String) -> Void)? = nil
     ) async throws -> String {
+        while true {
+            #if os(iOS)
+            try await MLXPause.shared.waitUntilOpen()
+            #endif
+            if let response = try await completeResponse(
+                container: container,
+                instructions: instructions,
+                userMessage: userMessage,
+                maxTokens: maxTokens,
+                onPartialText: onPartialText
+            ) {
+                return response
+            }
+        }
+    }
+
+    //* nil when the phone app left the screen partway, so this part has to be written again
+    private func completeResponse(
+        container: ModelContainer,
+        instructions: String,
+        userMessage: String,
+        maxTokens: Int,
+        onPartialText: (@Sendable (String) -> Void)?
+    ) async throws -> String? {
         let session = ChatSession(
             container,
             instructions: instructions,
@@ -389,6 +413,9 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         var response = ""
         var lastPartialInstant: ContinuousClock.Instant?
         for try await chunk in session.streamResponse(to: userMessage) {
+            #if os(iOS)
+            if MLXPause.shared.isClosed { return nil }
+            #endif
             if response.isEmpty, !chunk.isEmpty { ModelTextSignal.onFirstText?() }
             response += chunk
             if let onPartialText {
