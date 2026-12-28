@@ -33,6 +33,8 @@ extension Shape where Self == UnevenRoundedRectangle {
 
     static var leafRow: UnevenRoundedRectangle { .leafEdge(5, 16) }
     static var leafDockChip: UnevenRoundedRectangle { .leafEdge(3, 11) }
+    //* the sidebar button, a square with four small even corners
+    static var sidebarButton: UnevenRoundedRectangle { .leaf(8, 8) }
 }
 
 //* shrinks a button or chip while it is pressed, and springs it back

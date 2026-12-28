@@ -203,9 +203,9 @@ struct FrameworkDetailView: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Color.appText)
                 .frame(width: 36, height: 36)
-                .background(Color.appSurface, in: .leaf(6, 18))
+                .background(Color.appSurface, in: .sidebarButton)
         }
-        .buttonStyle(GhostButtonStyle(shape: .leaf(6, 18)))
+        .buttonStyle(GhostButtonStyle(shape: .sidebarButton))
         .help(title)
         .accessibilityLabel(title)
     }
