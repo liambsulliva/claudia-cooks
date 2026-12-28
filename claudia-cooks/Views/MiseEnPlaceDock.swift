@@ -398,9 +398,9 @@ struct MiseEnPlaceDock: View {
                 .truncationMode(.middle)
         }
         .foregroundStyle(.primary)
-        .padding(.horizontal, 9)
+        .padding(.horizontal, 11)
         .frame(height: 26)
-        .background(Color.appFaint, in: .leafDockChip)
+        .background(Color.appFaint, in: .capsule)
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(progress.fileName)
     }
@@ -408,46 +408,14 @@ struct MiseEnPlaceDock: View {
     private func ingredientTags(_ ingredients: [ActiveIngredientItem]) -> some View {
         IngredientTagLayout {
             ForEach(ingredients) { item in
-                activeIngredientPill(item)
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                ActiveIngredientPill(
+                    item: item,
+                    onInspect: { inspector?.inspect(item.rawValue, category: item.category) },
+                    onRemove: { viewModel.removeActiveIngredient(item) }
+                )
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
         }
-    }
-
-    private func activeIngredientPill(_ item: ActiveIngredientItem) -> some View {
-        HStack(spacing: 4) {
-            Button {
-                inspector?.inspect(item.rawValue, category: item.category)
-            } label: {
-                HStack(spacing: 4) {
-                    IngredientIconView(ingredient: item.rawValue)
-
-                    Text(item.label)
-                        .font(.caption2.weight(.semibold))
-                        .lineLimit(1)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.press)
-            .clickablePointer()
-            .accessibilityHint("Opens its details.")
-
-            Button {
-                viewModel.removeActiveIngredient(item)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
-            }
-            .buttonStyle(.press)
-            .clickablePointer()
-            .accessibilityLabel("Remove \(item.label)")
-        }
-        .help(item.label)
-        .padding(.leading, 7)
-        .padding(.trailing, 6)
-        .padding(.vertical, 4)
-        .foregroundStyle(Color.appInk)
-        .background(item.category.accentColor, in: .leafDockChip)
     }
 
     private var isEditingGeneratedRecipe: Bool {
@@ -565,5 +533,44 @@ private struct IngredientTagLayout: UnalignedLayout {
             }
         }
         return CGSize(width: plan.width, height: plan.rows.count == 2 ? height * 2 + spacing : height)
+    }
+}
+
+private struct ActiveIngredientPill: View {
+    let item: ActiveIngredientItem
+    let onInspect: () -> Void
+    let onRemove: () -> Void
+    @State private var isPressed = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onInspect) {
+                HStack(spacing: 4) {
+                    IngredientIconView(ingredient: item.rawValue)
+
+                    Text(item.label)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressReportingStyle(isPressed: $isPressed))
+            .clickablePointer()
+            .accessibilityHint("Opens its details.")
+
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .buttonStyle(.press)
+            .clickablePointer()
+            .accessibilityLabel("Remove \(item.label)")
+        }
+        .help(item.label)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .foregroundStyle(Color.appInk)
+        .background(item.category.accentColor, in: .capsule)
+        .modifier(PressScale(isPressed: isPressed))
     }
 }

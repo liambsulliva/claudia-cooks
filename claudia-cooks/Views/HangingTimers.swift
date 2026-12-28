@@ -111,6 +111,8 @@ private struct HangingTimerTag: View {
     @State private var start: CGPoint?
     @State private var finishCount = 0
     @State private var isRingHovered = false
+    @State private var isRingPressed = false
+    @State private var isPressed = false
 
     init(
         key: ChipTimers.Key, slot: CGPoint, windowWidth: CGFloat, launchFrame: CGRect?, pileScale: CGFloat,
@@ -187,9 +189,9 @@ private struct HangingTimerTag: View {
                 .frame(width: TimerStackLayout.tagSize.width, height: TimerStackLayout.tagSize.height)
                 .opacity(showsText ? 1 : 0)
                 .contentShape(.leaf(7, 19))
-                .glassEffect(.regular.interactive(), in: .leaf(7, 19))
+                .glassEffect(.regular, in: .leaf(7, 19))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressReportingStyle(isPressed: $isPressed))
             .clickablePointer()
             .help(key.line)
             .accessibilityLabel("\(words.timer), \(key.line)")
@@ -208,6 +210,7 @@ private struct HangingTimerTag: View {
                         .padding(.trailing, 7)
                 }
             }
+            .modifier(PressScale(isPressed: isPressed))
         }
     }
 
@@ -231,6 +234,7 @@ private struct HangingTimerTag: View {
             }
         }
         .frame(width: 17, height: 17)
+        .modifier(PressScale(isPressed: isRingPressed, hover: isRingHovered))
         .accessibilityHidden(true)
     }
 
@@ -250,10 +254,13 @@ private struct HangingTimerTag: View {
                 .frame(width: 32, height: 32)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressReportingStyle(isPressed: $isRingPressed))
         .clickablePointer()
         .onHover { isRingHovered = $0 }
-        .onDisappear { isRingHovered = false }
+        .onDisappear {
+            isRingHovered = false
+            isRingPressed = false
+        }
         .help(title)
         .accessibilityLabel(title)
     }

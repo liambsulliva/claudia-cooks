@@ -1907,6 +1907,18 @@ enum RecipeMarkdownDocument {
             opacity: .55;
         }
         .framework-label:hover::after { opacity: 1; }
+        /* the same two sizes as InteractionScale in the app */
+        :is(.rich-chip, .ingredient-bullet-icon, .diff-action, .framework-label:not(:empty), .scene button) {
+            transition: scale .34s cubic-bezier(.3, 1.9, .5, 1);
+        }
+        :is(.rich-chip, .ingredient-bullet-icon, .diff-action:enabled, .framework-label:not(:empty), .scene button):hover { scale: 1.04; }
+        :is(.rich-chip, .ingredient-bullet-icon, .diff-action:enabled, .framework-label:not(:empty), .scene button):active {
+            scale: .96;
+            transition: scale .09s ease-out;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            :is(.rich-chip, .ingredient-bullet-icon, .diff-action, .framework-label, .scene button) { scale: none !important; transition: none; }
+        }
         h1.recipe-title {
             margin: 0 0 8px;
             /* a saved recipe names the color it was written in */

@@ -62,7 +62,7 @@ private struct GeneralSettingsView: View {
                                 Label("Remove Preference", systemImage: "xmark.circle.fill")
                                     .labelStyle(.iconOnly)
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.press)
                             .clickablePointer()
                             .foregroundStyle(Color.appSecondaryText)
                             .help("Remove this preference note")

@@ -100,10 +100,8 @@ struct ScreenModePicker: View {
         return drag.startedOnThumb ? nil : .interactiveSpring(response: 0.16, dampingFraction: 0.86)
     }
 
-    //! the system lifts interactive glass only for a press that lands on it, so a fetched thumb is scaled to match
-    private var fetchedLift: CGFloat {
-        guard let drag, drag.isTracking, !drag.startedOnThumb, !reduceMotion else { return 1 }
-        return 1.04
+    private var thumbScale: CGFloat {
+        reduceMotion ? 1 : InteractionScale.value(isHovered: hoveredMode == selection, isPressed: drag != nil)
     }
 
     private var thumbDrag: some Gesture {
@@ -144,19 +142,19 @@ struct ScreenModePicker: View {
         .accessibilityAddTraits(selection == mode ? [.isButton, .isSelected] : .isButton)
     }
 
-    //! interactive glass lifts only while the button whose label holds it is pressed, so one button spans the track
+    //! the glass isn't interactive, since the system's own lift would add to the scale
     private func thumbSurface(thumbX: CGFloat) -> some View {
         Button {} label: {
             Color.clear
                 .glassEffect(
-                    .regular.tint(.appOn).interactive(),
+                    .regular.tint(.appOn),
                     in: .capsule
                 )
                 .frame(width: Self.segmentWidth, height: Self.innerRadius * 2)
-                .scaleEffect(fetchedLift)
+                .scaleEffect(thumbScale)
                 .offset(x: thumbX)
                 .animation(thumbAnimation, value: thumbX)
-                .animation(settle, value: fetchedLift)
+                .animation(settle, value: thumbScale)
                 .frame(width: Self.segmentWidth + Self.thumbTravel, alignment: .leading)
                 .padding(Self.inset)
                 .contentShape(.capsule)

@@ -886,7 +886,7 @@ private final class IngredientGraphFrameDriver {
     }
 }
 
-//* tracks each node's 0.2 s highlight fade and 1.06 drag spring so the canvas keeps smooth motion without per-node views
+//* tracks each node's 0.2 s highlight fade and press spring so the canvas keeps smooth motion without per-node views
 @MainActor
 private final class IngredientGraphVisualMotion {
     struct VisualState {
@@ -916,7 +916,7 @@ private final class IngredientGraphVisualMotion {
             case .normal:
                 HighlightValues(fill: 1, icon: 1, layer: 1, label: 1, shadow: 0.18, saturation: 1, brightness: 0, scale: 1)
             case .focused:
-                HighlightValues(fill: 1, icon: 1, layer: 1, label: 1, shadow: 0.18, saturation: 1, brightness: 0.06, scale: 1)
+                HighlightValues(fill: 1, icon: 1, layer: 1, label: 1, shadow: 0.18, saturation: 1, brightness: 0.06, scale: InteractionScale.hovered)
             case .connected:
                 HighlightValues(fill: 0.8, icon: 1, layer: 1, label: 1, shadow: 0.14, saturation: 1, brightness: 0, scale: 1)
             case .dimmed:
@@ -1087,7 +1087,7 @@ private final class IngredientGraphVisualMotion {
         let clampedDrag = max(0, min(1.2, drag))
         let shadowOpacity = base.shadow + (0.35 - base.shadow) * Double(min(1, clampedDrag))
         let shadowRadius = 4 + 6 * clampedDrag
-        let pop = base.scale + (1.06 - base.scale) * drag
+        let pop = base.scale + (InteractionScale.pressed - base.scale) * drag
         return VisualState(
             fillOpacity: base.fill,
             iconOpacity: base.icon,
