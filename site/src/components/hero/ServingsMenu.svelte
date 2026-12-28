@@ -1,24 +1,26 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { nextIndex } from '../../lib/arrowKeys';
+	import { servingCounts, servingsLabel } from '../../lib/servings';
 	import ChevronIcon from '../icons/ChevronIcon.svelte';
 
 	interface Props {
 		servings: number;
-		options: number[];
 	}
 
-	let { servings = $bindable(), options }: Props = $props();
+	let { servings = $bindable() }: Props = $props();
 	let isOpen = $state(false);
 	let root: HTMLDivElement;
 	let toggle: HTMLButtonElement;
+	let menu = $state<HTMLDivElement>();
 
 	const items = () => [...root.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]')];
 
 	const handleToggle = async () => {
 		isOpen = !isOpen;
 		await tick();
-		items()[options.indexOf(servings)]?.focus();
+		items()[servingCounts.indexOf(servings)]?.focus({ preventScroll: true });
+		menu?.scrollIntoView({ block: 'nearest' });
 	};
 
 	const handleSelect = (option: number) => {
@@ -69,16 +71,17 @@
 		aria-expanded={isOpen}
 		onclick={handleToggle}
 	>
-		{servings} servings
+		{servingsLabel(servings)}
 		<ChevronIcon />
 	</button>
 	{#if isOpen}
 		<div
-			class="absolute top-[2.6rem] left-0 z-7 animate-pop rounded-[5px_14px_14px_14px] bg-cream p-[0.35rem] text-ink shadow-[0_10px_34px_rgb(20_30_24/0.24)] ink-focus"
+			bind:this={menu}
+			class="absolute top-[2.6rem] left-0 z-7 animate-pop scroll-mb-4 rounded-[5px_14px_14px_14px] bg-cream p-[0.35rem] text-ink shadow-[0_10px_34px_rgb(20_30_24/0.24)] ink-focus"
 			role="menu"
 			aria-label="Servings"
 		>
-			{#each options as option (option)}
+			{#each servingCounts as option (option)}
 				<button
 					type="button"
 					class={[
@@ -90,7 +93,7 @@
 					tabindex="-1"
 					onclick={() => handleSelect(option)}
 				>
-					{option} servings
+					{servingsLabel(option)}
 				</button>
 			{/each}
 		</div>

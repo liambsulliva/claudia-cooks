@@ -123,7 +123,7 @@
 	<div
 		class="mb-2 flex min-h-10 items-center justify-between gap-2 text-[0.95rem] font-semibold text-text"
 	>
-		<ServingsMenu bind:servings options={[2, 4, 6, 8]} />
+		<ServingsMenu bind:servings />
 		{#if isAnswered}
 			<button
 				bind:this={undoButton}
