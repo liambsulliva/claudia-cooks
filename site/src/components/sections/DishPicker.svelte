@@ -62,7 +62,7 @@
 	{/each}
 </div>
 <div
-	class="mt-[1.6rem] grid items-start gap-9 sm:mt-[2.4rem] sm:grid-cols-2 sm:gap-x-12 lg:grid-cols-[minmax(0,1fr)_37rem] lg:gap-x-20"
+	class="mt-12 mb-4 grid items-start gap-9 sm:mt-20 sm:grid-cols-2 sm:gap-x-12 lg:mb-8 lg:grid-cols-[minmax(0,1fr)_37rem] lg:gap-x-20"
 	id="dish-panel"
 	role="tabpanel"
 	aria-labelledby={`dish-${dish.id}`}
