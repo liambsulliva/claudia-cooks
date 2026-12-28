@@ -38,15 +38,23 @@ cat > one.sh <<'SH'
 set=$1
 home="$PWD/out/home-$set"
 mkdir -p "$home"
-CFFIXED_USER_HOME="$home" FLOW_OUT="$home" FLOW_SET=$set \
-    "$PWD/derived/Build/Products/Debug/Claudia Cooks.app/Contents/MacOS/Claudia Cooks" -ApplePersistenceIgnoreState YES > "out/$set.log" 2>&1 &
-app=$!
-( sleep 150; kill -9 $app ) 2>/dev/null &
-timer=$!
-status=0
-wait $app || status=$?
-pkill -P $timer 2>/dev/null || true
-kill $timer 2>/dev/null || true
+# macOS can hang a launch on a helper it lacks without a desktop, so a set that has not started its checks gets two more tries
+for try in 1 2 3; do
+    CFFIXED_USER_HOME="$home" FLOW_OUT="$home" FLOW_SET=$set \
+        "$PWD/derived/Build/Products/Debug/Claudia Cooks.app/Contents/MacOS/Claudia Cooks" -ApplePersistenceIgnoreState YES > "out/$set.log" 2>&1 &
+    app=$!
+    waited=0
+    while kill -0 $app 2>/dev/null; do
+        started=$(sed -n '/^PASS /p;/^FAIL /p' "out/$set.log" | wc -l)
+        if [ $waited -ge 150 ] || { [ $waited -ge 25 ] && [ $started -eq 0 ]; }; then kill -9 $app; break; fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    status=0
+    wait $app || status=$?
+    [ $status -eq 137 ] && [ $started -eq 0 ] || break
+    echo "$set hung before its first check, try $try"
+done
 passed=$(sed -n '/^PASS /p' "out/$set.log" | wc -l | tr -d ' ')
 sed -n "s/^FAIL /FAIL $set, /p" "out/$set.log"
 if [ $status -ne 0 ]; then echo "FAIL $set, the app stopped with $status after $passed checks"; fi
