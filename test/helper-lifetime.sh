@@ -83,6 +83,7 @@ print("the helper stops with a model switch and with the app")
 exit(0)
 SWIFT
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
+    "$root/claudia-cooks/Services/TurboFieldfare/FastReadingPreferenceStore.swift" \
     "$root/claudia-cooks/Services/TurboFieldfare/TurboFieldfareServerController.swift" "$out/main.swift" -o "$out/test"
 "$out/test" "$out"
 

@@ -14,6 +14,7 @@ public struct ServerArguments: Equatable, Sendable {
     public let prefillChunkTokens: Int
     public let rdadvisePolicy: RDAdvicePolicyMode
     public let earlyExpertRead: RuntimeEarlyExpertRead
+    public let fastPrefill: Bool
     public let visionPack: String?
     public let visionResidency: VisionResidencyPolicy
 
@@ -55,6 +56,8 @@ public struct ServerArguments: Equatable, Sendable {
                                  (default off).
       --early-expert-read <s>    Prefetch predicted next-layer expert weights:
                                  off or router (default off).
+      --fast-prefill on|off      Batched prefill that reads experts in place from
+                                 the model file (default off).
       --help                     Show this help.
     """
 
@@ -89,7 +92,8 @@ public struct ServerArguments: Equatable, Sendable {
             prefillEnabled: prefillPolicy == .chunked,
             prefillChunkTokens: prefillChunkTokens,
             forceLogitsHead: forceLogitsHead,
-            earlyExpertRead: earlyExpertRead)
+            earlyExpertRead: earlyExpertRead,
+            fastPrefill: fastPrefill)
     }
 
     public static func parse(
@@ -111,6 +115,7 @@ public struct ServerArguments: Equatable, Sendable {
         var prefillChunkTokens = 128
         var rdadvisePolicy = RDAdvicePolicyMode.off
         var earlyExpertRead = RuntimeConfiguration.production.earlyExpertRead
+        var fastPrefill = RuntimeConfiguration.production.fastPrefill
         var index = 0
         while index < input.count {
             let flag = input[index]
@@ -178,7 +183,7 @@ public struct ServerArguments: Equatable, Sendable {
                 default: throw ServerArgumentError.invalid("--prefill must be on or off")
                 }
             case "--prefill-chunk-tokens":
-                // `auto` is an alias for the cap here, and nothing downstream
+                // `auto` is an alias for `autoChunkTokenCap` here, and nothing downstream
                 // learns it was spelled that way. A per-request size is the
                 // smallest allowed size that covers the span, so the cap
                 // prefills every prompt in exactly the spans that size would,
@@ -188,7 +193,7 @@ public struct ServerArguments: Equatable, Sendable {
                 // fixed 328 KB, and the
                 // server would reallocate it on every size change.
                 if value == "auto" {
-                    prefillChunkTokens = PrefillRuntimeConfig.maxChunkTokens
+                    prefillChunkTokens = PrefillRuntimeConfig.autoChunkTokenCap
                     break
                 }
                 guard let parsed = Int(value),
@@ -211,6 +216,12 @@ public struct ServerArguments: Equatable, Sendable {
                         "--early-expert-read must be off or router")
                 }
                 earlyExpertRead = parsed
+            case "--fast-prefill":
+                switch value {
+                case "on": fastPrefill = true
+                case "off": fastPrefill = false
+                default: throw ServerArgumentError.invalid("--fast-prefill must be on or off")
+                }
             default:
                 throw ServerArgumentError.invalid("unknown flag: \(flag)")
             }
@@ -243,6 +254,7 @@ public struct ServerArguments: Equatable, Sendable {
                                prefillChunkTokens: prefillChunkTokens,
                                rdadvisePolicy: rdadvisePolicy,
                                earlyExpertRead: earlyExpertRead,
+                               fastPrefill: fastPrefill,
                                visionPack: visionPack,
                                visionResidency: visionResidency)
     }

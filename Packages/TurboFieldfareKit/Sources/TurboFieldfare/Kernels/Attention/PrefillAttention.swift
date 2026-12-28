@@ -51,8 +51,59 @@ struct PrefillAttentionParams: Sendable, Equatable {
 }
 
 
+/// One compiled shape of the grouped TensorOps full-attention kernel. Each
+/// threadgroup computes eight rows: `headsPerGroup` query heads that read the
+/// same KV head, for `tokensPerGroup` query tokens.
+struct PrefillTensorOpsVariant: Hashable, Sendable {
+    static let rowsPerThreadgroup = 8
+
+    var headsPerGroup: Int
+    var headDim: Int
+
+    var tokensPerGroup: Int { Self.rowsPerThreadgroup / headsPerGroup }
+
+    /// Every attention shape TUFF's chunked prefill runs. Full layers:
+    /// Gemma 4 26B-A4B and 12B (512, groups of 8 and 16), E2B (512/8), E4B
+    /// (512/4), Qwen 3.6 (256/8), Qwen 3.8 Flash Next (256/12), MiniMax
+    /// (128/6). Sliding layers: Gemma 4 26B-A4B and 12B (256/2), E2B (256/8),
+    /// E4B (256/4). GPT-OSS has its own runner and attention sinks.
+    static let all: [PrefillTensorOpsVariant] = [
+        PrefillTensorOpsVariant(headsPerGroup: 8, headDim: 512),
+        PrefillTensorOpsVariant(headsPerGroup: 4, headDim: 512),
+        PrefillTensorOpsVariant(headsPerGroup: 8, headDim: 256),
+        PrefillTensorOpsVariant(headsPerGroup: 4, headDim: 256),
+        PrefillTensorOpsVariant(headsPerGroup: 2, headDim: 256),
+        PrefillTensorOpsVariant(headsPerGroup: 2, headDim: 128),
+    ]
+
+    var functionName: String {
+        if headsPerGroup == 8 && headDim == 512 {
+            return "tuff_attention_2d_validity_v2"
+        }
+        return "tuff_attention_2d_g\(headsPerGroup)_d\(headDim)"
+    }
+
+    /// The variant for a dispatch, or nil when no compiled shape fits. The
+    /// kernel applies the sliding window, FP16 ring addressing and
+    /// bidirectional image blocks the same way the tiled kernel does, so only
+    /// the head geometry decides.
+    static func select(params: PrefillAttentionParams) -> PrefillTensorOpsVariant? {
+        guard params.numKVHeads > 0,
+              params.numQHeads % params.numKVHeads == 0 else {
+            return nil
+        }
+        let queryHeadsPerKV = Int(params.numQHeads / params.numKVHeads)
+        // Larger groups read each K/V tile for more heads, so prefer them.
+        return all
+            .filter { $0.headDim == Int(params.headDim)
+                && queryHeadsPerKV % $0.headsPerGroup == 0 }
+            .max { $0.headsPerGroup < $1.headsPerGroup }
+    }
+}
+
 final class PrefillAttention {
     private let context: MetalContext
+    private let usesTiledTensorOps: Bool
     private let psoCausalTiled: MTLComputePipelineState
     private let psoParamsSmoke: MTLComputePipelineState
     private let psoFullTensorOps2DValidityV2: MTLComputePipelineState?
@@ -61,14 +112,15 @@ final class PrefillAttention {
         psoFullTensorOps2DValidityV2 != nil
     }
 
-    convenience init(context: MetalContext) throws {
-        try self.init(context: context, simulatingMissingTensorOps: false)
+    convenience init(context: MetalContext, usesTiledTensorOps: Bool = false) throws {
+        try self.init(context: context, simulatingMissingTensorOps: false, usesTiledTensorOps: usesTiledTensorOps)
     }
 
     /// Tests can force the production fallback even on a host where the MSL 4
     /// TensorOps pipeline builds.
-    init(context: MetalContext, simulatingMissingTensorOps: Bool) throws {
+    init(context: MetalContext, simulatingMissingTensorOps: Bool, usesTiledTensorOps: Bool = false) throws {
         self.context = context
+        self.usesTiledTensorOps = usesTiledTensorOps
         self.psoCausalTiled = try context.pipeline("attention_prefill_causal_tiled")
         self.psoParamsSmoke = try context.pipeline("prefill_attention_params_smoke")
         if simulatingMissingTensorOps {
@@ -104,6 +156,22 @@ final class PrefillAttention {
             effectiveParams.bidirectionalBlockEnd = 0
         }
         validate(effectiveParams)
+
+        if usesTiledTensorOps, let variant = PrefillTensorOpsVariant.select(params: effectiveParams),
+           let tiled = try? context.pipeline(variant.functionName, constants: kvRingCapacity > 0 ? [MetalFunctionConstant(index: 76, value: .uint32(kvRingCapacity))] : []) {
+            guard let enc = commandBuffer.makeComputeCommandEncoder() else { return }
+            enc.setComputePipelineState(tiled)
+            for (index, (buffer, offset)) in [(q, qOffset), (k, kOffset), (v, vOffset), (out, outOffset)].enumerated() {
+                enc.setBuffer(buffer, offset: offset, index: index)
+            }
+            enc.setBytes(&effectiveParams, length: MemoryLayout<PrefillAttentionParams>.stride, index: 4)
+            enc.dispatchThreadgroups(
+                MTLSize(width: (Int(effectiveParams.queryCount) + variant.tokensPerGroup - 1) / variant.tokensPerGroup,
+                        height: Int(effectiveParams.numQHeads) / variant.headsPerGroup, depth: 1),
+                threadsPerThreadgroup: MTLSize(width: 128, height: 1, depth: 1))
+            enc.endEncoding()
+            return
+        }
 
         let requestsTensorOps = path == .fullTensorOps2DPreferred
             || path == .fullTensorOps2DValidityV2

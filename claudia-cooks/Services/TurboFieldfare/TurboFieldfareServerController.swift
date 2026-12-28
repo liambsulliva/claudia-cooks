@@ -17,6 +17,7 @@ actor TurboFieldfareServerController {
     private nonisolated static let runningHelper = OSAllocatedUnfairLock<pid_t?>(initialState: nil)
     private var process: Process?
     private var activePort: Int?
+    private var readsFast = false
     private var startupTask: Task<URL, Error>?
     private var lastHealthyAt: ContinuousClock.Instant?
     private var terminationObserverInstalled = false
@@ -26,6 +27,11 @@ actor TurboFieldfareServerController {
 
         if let startupTask {
             return try await startupTask.value
+        }
+
+        // the helper takes its settings when it starts
+        if process != nil, readsFast != FastReadingPreferenceStore.isEnabled {
+            stopProcess()
         }
 
         if let process, process.isRunning, let port = activePort {
@@ -105,7 +111,8 @@ actor TurboFieldfareServerController {
         modelPath: String,
         port: Int,
         maxContext: Int,
-        physicalMemoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory
+        physicalMemoryBytes: UInt64 = ProcessInfo.processInfo.physicalMemory,
+        readsFast: Bool = false
     ) -> [String] {
         var arguments = [
             "--model", modelPath,
@@ -113,9 +120,14 @@ actor TurboFieldfareServerController {
             "--model-id", TurboFieldfareModelStore.serverModelID,
             "--max-context", String(maxContext),
             "--prompt-cache-mode", "single-prefix",
-            "--prefill-chunk-tokens", "256",
+            "--prefill-chunk-tokens", readsFast ? "1024" : "256",
             "--rdadvise", "bounded"
         ]
+
+        //! fast reading uses experts in place, and more slots only take memory from the file cache it reads through
+        if readsFast {
+            return arguments + ["--fast-prefill", "on", "--expert-cache-slots", "16"]
+        }
 
         //! keep 8 GB Macs at 16 expert cache slots and off speculative early reads
         if physicalMemoryBytes >= expandedCacheMemoryFloorBytes {
@@ -151,12 +163,15 @@ actor TurboFieldfareServerController {
         let port = try allocateFreeLoopbackPort()
         let maxContext = TurboFieldfareModelStore.recommendedMaxContext
 
+        let readsFast = FastReadingPreferenceStore.isEnabled
+        self.readsFast = readsFast
         let child = Process()
         child.executableURL = helperURL
         child.arguments = Self.serverArguments(
             modelPath: modelURL.path,
             port: port,
-            maxContext: maxContext
+            maxContext: maxContext,
+            readsFast: readsFast
         )
 
         let errorPipe = Pipe()

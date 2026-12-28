@@ -223,14 +223,16 @@ public struct PrefillRuntimeConfig: Sendable, Equatable {
     /// 256 is free: the runner floors the chunk at
     /// `VisionConfig().maximumPooledTokens` (280) for the KV ring and for the
     /// multimodal scratch layout, so every size up to 280 produces byte-identical
-    /// geometry. 512 is the first size that costs anything, and raising this past
-    /// 280 should come with a test that asserts ring bytes the way
-    /// `PrefillChunkScratchTests` asserts scratch.
-    public static let maxChunkTokens = 256
+    /// geometry. 512 and 1,024 cost ring and scratch memory, which is sized from
+    /// the chunk the caller selects.
+    public static let maxChunkTokens = 1_024
+
+    //* what `auto` picks, the largest chunk that costs no more memory than the vision scratch already does
+    public static let autoChunkTokenCap = 256
 
     /// Chunk sizes a caller may select. Capped at `maxChunkTokens` - see there
     /// for why the larger sizes the scratch layout can handle are not offered.
-    public static let allowedChunkTokens = [32, 64, 128, 256]
+    public static let allowedChunkTokens = [32, 64, 128, 256, 512, 1_024]
 
     /// The largest selectable chunk no greater than `requested`.
     ///
@@ -249,7 +251,7 @@ public struct PrefillRuntimeConfig: Sendable, Equatable {
     /// reaches it and never more than the prompt needs.
     public static func autoChunkTokens(
         promptTokens: Int,
-        cap: Int = maxChunkTokens
+        cap: Int = autoChunkTokenCap
     ) -> Int {
         let ceiling = min(cap, maxChunkTokens)
         for candidate in allowedChunkTokens where candidate >= promptTokens {

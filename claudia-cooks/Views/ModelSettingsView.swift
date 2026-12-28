@@ -7,6 +7,7 @@ import SwiftUI
 
 struct ModelSettingsView: View {
     @State private var viewModel = MLXModelSettingsViewModel.shared
+    @AppStorage(FastReadingPreferenceStore.userDefaultsKey) private var isFastReadingEnabled = false
 
     var body: some View {
         @Bindable var viewModel = viewModel
@@ -40,6 +41,16 @@ struct ModelSettingsView: View {
                         modelRow(item)
                     }
                 }
+            }
+
+            SettingsSection("Fast Reading (Experimental)") {
+                Text("Gemma 4 26B reads your ingredients and recipes faster, so the first words appear sooner. A recipe can come out slightly different.")
+                    .foregroundStyle(Color.appSecondaryText)
+
+                Toggle("Fast reading", isOn: $isFastReadingEnabled)
+                    .onChange(of: isFastReadingEnabled) {
+                        RecipeGenerationService.fastReadingDidChange()
+                    }
             }
 
             SettingsSection("Custom Hugging Face Models") {

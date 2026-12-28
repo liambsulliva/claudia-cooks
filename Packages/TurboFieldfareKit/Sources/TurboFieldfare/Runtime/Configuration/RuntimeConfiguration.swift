@@ -62,6 +62,8 @@ public struct RuntimeConfiguration: Sendable, Equatable {
     public let prefillAttentionPath: RuntimePrefillAttentionPath
     public let headPath: RuntimeHeadPath
     public let earlyExpertRead: RuntimeEarlyExpertRead
+    //* reads prompts in batches, with the experts used where they lie in the model file
+    public let fastPrefill: Bool
 
     public init(expertCacheSlots: Int = 16,
                 expertCachePolicy: RuntimeExpertCachePolicy = .lfu,
@@ -70,7 +72,8 @@ public struct RuntimeConfiguration: Sendable, Equatable {
                 prefillChunkTokens: Int = 128,
                 prefillAttentionPath: RuntimePrefillAttentionPath = .fullTensorOps2DPreferred,
                 forceLogitsHead: Bool = false,
-                earlyExpertRead: RuntimeEarlyExpertRead = .off) {
+                earlyExpertRead: RuntimeEarlyExpertRead = .off,
+                fastPrefill: Bool = false) {
         precondition(Self.allowedExpertCacheSlots.contains(expertCacheSlots),
                      "unsupported expert-cache slot count")
         precondition(Self.allowedPrefillChunkTokens.contains(prefillChunkTokens),
@@ -83,6 +86,7 @@ public struct RuntimeConfiguration: Sendable, Equatable {
         self.prefillAttentionPath = prefillAttentionPath
         self.headPath = forceLogitsHead ? .logits : .fusedRows
         self.earlyExpertRead = earlyExpertRead
+        self.fastPrefill = fastPrefill
     }
 
     public static var production: RuntimeConfiguration {
