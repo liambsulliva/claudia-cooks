@@ -744,6 +744,15 @@ const CURATED = {
     storage: "Keep cold in its carton at the back of the fridge and use within ten days.",
     prep: "Pour in over low heat near the end and simmer gently until it coats a spoon.",
   },
+  "Sour Cream": {
+    fdcId: 171257,
+    cupMod: "cup",
+    fk: null,
+    unsure: "FoodKeeper only says to go by the package date, so there is no fridge day count",
+    flavour: "Cool, thick, tangy cream that balances spicy, smoky, and starchy dishes.",
+    storage: "Keep cold in its tub, scoop with a clean spoon, and use by the package date.",
+    prep: "Stir in off the heat, since boiling makes it curdle, or spoon on cold to finish.",
+  },
 
   // Fats - Oils
   "Olive Oil": {
@@ -1114,6 +1123,15 @@ const CURATED = {
     storage: "Keep capped in a cool dark pantry.",
     prep: "Whisk with olive oil and mustard for a quick dressing or deglaze a skillet.",
   },
+  "Red Wine Vinegar": {
+    fdcId: 172240,
+    cupMod: "cup",
+    fk: null,
+    unsure: "FoodKeeper lists vinegar for the pantry only, so there is no fridge day count",
+    flavour: "Sharp, fruity, robust acidity that holds up to olive oil, onions, and red meat.",
+    storage: "Keep tightly capped in a cool dark cupboard.",
+    prep: "Whisk into vinaigrettes, splash into stews at the end, or soak sliced onions in it.",
+  },
   "Sherry Vinegar": {
     fdcId: null,
     cupMod: null,
@@ -1327,6 +1345,15 @@ const CURATED = {
     flavour: "Dense, sweet-tart concentrated tomato that brings deep savoury body to stews and braises.",
     storage: "Chill leftover paste in a small sealed container for up to five days or freeze by the tablespoon.",
     prep: "Cook in hot oil for a minute until brick-red and fragrant before adding liquid.",
+  },
+  Honey: {
+    fdcId: 169640,
+    cupMod: "cup",
+    fk: null,
+    unsure: "FoodKeeper lists honey for the pantry only, so there is no fridge day count",
+    flavour: "Floral, thick sweetness that softens acid and heat and browns quickly in a hot pan.",
+    storage: "Keep sealed at room temperature, and warm the jar gently in water if it crystallises.",
+    prep: "Whisk into dressings and marinades, or brush on near the end of roasting so it doesn't burn.",
   },
 
   // Enhancers - Umami Boosters

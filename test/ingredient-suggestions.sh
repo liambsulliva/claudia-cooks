@@ -8,7 +8,7 @@ import Foundation
 
 let categories = IngredientCategory.allCases
 let items = categories.flatMap { IngredientCatalog.options(for: $0) }
-precondition(items.count == 138 && Set(items).count == 138, "the catalogue changed, so check the pairing table")
+precondition(items.count == 141 && Set(items).count == 141, "the catalogue changed, so check the pairing table")
 
 // the table names catalogue items only, and lists each pair once
 var seenPairs = Set<String>()
@@ -26,7 +26,7 @@ for (item, partners) in ClassicIngredientPairings.table {
     }
 }
 let unpaired = items.filter { !paired.contains($0) }
-precondition(seenPairs.count == 413, "the table holds \(seenPairs.count) pairs")
+precondition(seenPairs.count == 436, "the table holds \(seenPairs.count) pairs")
 precondition(unpaired == ["Shortening"], "items with no pairing changed: \(unpaired)")
 
 func shelves(
@@ -59,10 +59,10 @@ precondition(
 )
 precondition(forChicken.map(\.category) == [.carbs, .produce, .aromatics, .spices, .acids, .liquids])
 
-// among equal scores, a category with no pick yet goes ahead of one that has a pick
+// honey goes with both picks, then a category with no pick yet goes ahead of one that has a pick
 let forChickenAndLemon = IngredientSuggestions.suggestions(for: shelves([.protein: ["Chicken"], .acids: ["Lemon"]]))
 precondition(
-    names(forChickenAndLemon) == ["Rice", "Kale", "Ricotta", "Garlic", "Paprika", "Chicken Broth"],
+    names(forChickenAndLemon) == ["Honey", "Rice", "Kale", "Ricotta", "Garlic", "Paprika"],
     "chicken and lemon suggest \(names(forChickenAndLemon))"
 )
 

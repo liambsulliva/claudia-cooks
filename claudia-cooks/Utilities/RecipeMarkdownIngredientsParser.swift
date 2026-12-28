@@ -614,6 +614,8 @@ struct IngredientCatalogIndex {
         "pea": "green english garden",
         "corn": "sweet yellow white",
         "avocado": "hass",
+        "honey": "raw clover wildflower",
+        "sour cream": "light full fat",
         "cheddar": "sharp mild aged white",
         "mozzarella": "low moisture",
         "tofu": "firm super",
