@@ -1911,7 +1911,9 @@ enum RecipeMarkdownDocument {
         :is(.rich-chip, .ingredient-bullet-icon, .diff-action, .framework-label:not(:empty), .scene button) {
             transition: scale .34s cubic-bezier(.3, 1.9, .5, 1);
         }
-        :is(.rich-chip, .ingredient-bullet-icon, .diff-action:enabled, .framework-label:not(:empty), .scene button):hover { scale: 1.04; }
+        @media (hover: hover) {
+            :is(.rich-chip, .ingredient-bullet-icon, .diff-action:enabled, .framework-label:not(:empty), .scene button):hover { scale: 1.04; }
+        }
         :is(.rich-chip, .ingredient-bullet-icon, .diff-action:enabled, .framework-label:not(:empty), .scene button):active {
             scale: .96;
             transition: scale .09s ease-out;
