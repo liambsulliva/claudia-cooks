@@ -61,22 +61,26 @@
 		</div>
 	</div>
 
-	<div class="grid items-start sm:grid-cols-[minmax(0,17.5rem)_minmax(0,23rem)] lg:justify-end">
+	<div
+		class="grid items-start sm:grid-cols-[minmax(0,17rem)_minmax(0,22.5rem)] sm:gap-4 lg:justify-end"
+	>
 		<div
-			class="aspect-[17/22] w-[78%] -rotate-[2.2deg] rounded-[3px] bg-[#f3ecd9] px-[1.4rem] py-6 font-hand text-[0.9rem] leading-[1.6] text-[#3d3a30] sm:w-auto"
+			class="relative aspect-[17/22] w-[78%] bg-white p-4 font-paper text-[0.74rem] leading-[1.45] text-[#1d1d1f] shadow-[0_1px_2px_rgb(38_62_50/0.16)] xs:p-5 xs:text-[0.8rem] sm:w-auto"
 			data-paper="original"
 		>
-			<h3 class="mb-[0.6rem] text-[1.25rem]">{originalRecipe.title}</h3>
-			<ul>
+			<h3 class="mb-[0.4rem] text-[1.15rem] font-semibold">{originalRecipe.title}</h3>
+			<ul class="list-disc pl-[1.1em]">
 				{#each originalRecipe.ingredients as line (line)}
 					<li>{line}</li>
 				{/each}
 			</ul>
-			<p class="mt-[0.9rem]">{originalRecipe.steps}</p>
+			<ol class="mt-[0.7rem] list-decimal border-t border-[#c7c7cc] pt-[0.7rem] pl-[1.4em]">
+				{#each originalRecipe.steps as step (step)}<li>{step}</li>{/each}
+			</ol>
 		</div>
 		<article
 			bind:this={sheet}
-			class="relative -mt-28 ml-auto aspect-[17/22] w-full rounded-[14px] bg-white p-4 font-paper text-[0.84rem] leading-[1.55] text-ink shadow-[0_1px_2px_rgb(38_62_50/0.16)] outline-none xs:w-[92%] xs:p-[1.2rem] xs:text-[0.93rem] sm:mt-[2.4rem] sm:-ml-[0.6rem] sm:w-auto sm:p-6"
+			class="relative -mt-28 ml-auto aspect-[17/22] w-full rounded-[14px] bg-white p-4 font-paper text-[0.84rem] leading-[1.55] text-ink shadow-[0_0_18px_rgb(38_62_50/0.28)] outline-none xs:w-[92%] xs:p-[1.2rem] xs:text-[0.93rem] sm:mt-[2.4rem] sm:ml-0 sm:w-auto sm:p-6 sm:shadow-[0_1px_2px_rgb(38_62_50/0.16)]"
 			lang={recipe.code}
 			tabindex="-1"
 			data-paper="imported"

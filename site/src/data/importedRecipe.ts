@@ -19,8 +19,11 @@ export const originalRecipe = {
     "1/2 cup grated Parmesan",
     "2 tbsp olive oil",
   ],
-  steps:
-    "Toss the potatoes with the garlic, nutmeg and oil. Cover and bake at 375 for 40 minutes. Uncover, add the cheese, and bake until it bubbles.",
+  steps: [
+    "Toss the potatoes with the garlic, nutmeg and oil.",
+    "Cover and bake at 375 for 40 minutes.",
+    "Uncover, add the cheese, and bake until it bubbles.",
+  ],
 };
 
 export const ingredientIcons = [
