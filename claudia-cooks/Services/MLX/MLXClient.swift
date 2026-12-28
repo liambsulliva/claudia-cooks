@@ -477,7 +477,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         \(framework.mlxCategoryGuidance)
         Generate the ingredient list for a concise \(framework.title.lowercased()) dish (\(framework.dishExamples)) from the user's selections.
         List amounts appropriate to the dish style (e.g. enough broth for soup, enough bread for handhelds, enough starch for a bowl).
-        Use only the selected ingredients plus common pantry staples such as salt, pepper, oil, water, and vinegar ONLY if applicable.
+        Use only the selected ingredients plus common pantry staples such as salt, pepper, olive or vegetable oil, water, and vinegar ONLY if applicable.
+        \(RecipeFramework.oilRule)
         Do not invent unavailable specialty ingredients.\(ingredientTranslationSuffix(language))\(measurementSystemPromptSuffix)
         Reply with a single JSON object only. No markdown, no code fences, no commentary, no thinking tags.
         \(language.jsonReminder)
@@ -764,7 +765,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
 
         let ingredientInstruction = context.ingredientLines.isEmpty
             ? ""
-            : "\nUse only the selected ingredients, plus common pantry staples such as salt, pepper, oil, water, and vinegar ONLY when applicable."
+            : "\nUse only the selected ingredients, plus common pantry staples such as salt, pepper, olive or vegetable oil, water, and vinegar ONLY when applicable."
 
         let variantInstruction = variantSelectionPromptLines(
             for: selections,

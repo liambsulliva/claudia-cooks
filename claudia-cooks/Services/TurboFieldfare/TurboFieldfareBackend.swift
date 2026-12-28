@@ -569,7 +569,8 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         return [
             language.promptOpening,
-            "Practical home-cook recipe writer. Use only selected ingredients plus basic pantry staples (salt, pepper, oil, water, vinegar) when needed.",
+            "Practical home-cook recipe writer. Use only selected ingredients plus basic pantry staples (salt, pepper, olive or vegetable oil, water, vinegar) when needed.",
+            RecipeFramework.oilRule,
             RecipeFramework.sharedCookingSkillGuardrail,
             framework.cookingSkill(for: measurementSystem ?? (language == .english ? nil : .metric)),
             unitLine,
