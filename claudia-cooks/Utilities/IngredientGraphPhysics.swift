@@ -3,8 +3,10 @@ import Foundation
 
 struct IngredientGraphPhysics {
     static let labelWidth: CGFloat = 100
-    // low enough for a dragged node to sink well into a neighbor before it yields
-    private static let contactSpring: CGFloat = 140
+    // soft enough for a neighbor to start moving without a jolt
+    private static let contactSpring: CGFloat = 200
+    private static let heldEasing: CGFloat = 45
+    private static let heldDamping: CGFloat = 14
 
     private struct Random: RandomNumberGenerator {
         var state: UInt64
@@ -135,10 +137,11 @@ struct IngredientGraphPhysics {
 
     mutating func hold(_ nodeID: String, at point: CGPoint) {
         guard let index = indices[nodeID] else { return }
+        let moved = heldIndex != index || hypot(point.x - points[index].x, point.y - points[index].y) > 0.01
         heldIndex = index
         points[index] = point
         velocities[index] = .zero
-        wake()
+        if moved { wake() }
     }
 
     mutating func release() {
@@ -173,18 +176,27 @@ struct IngredientGraphPhysics {
         let heat = max(0, 1 - elapsed / duration)
         let cooling = min(1, heat * 2)
         let forces = accelerations(heat: heat)
-        let damping = exp(-8 * dt)
+        let damping = exp(-(heldIndex != nil ? Self.heldDamping : 8) * dt)
         for i in nodes.indices where i != heldIndex {
             let velocity = (velocities[i] + forces[i] * (dt * cooling)) * damping
             velocities[i] = velocity.limited(to: 1100 * scale * cooling)
             points[i] = Self.inside(points[i] + velocities[i] * dt, nodes[i].walls)
         }
-        guard heldIndex == nil else {
-            isSettled = heat == 0
-            return
+        // keep a held hub from squeezing neighbors together, then ease the last overlaps apart as the graph cools
+        let easing = heldIndex != nil ? Self.heldEasing + (60 - Self.heldEasing) * (1 - cooling) : 60 * (1 - cooling)
+        var overlap: CGFloat = 0
+        if easing > 0 {
+            let before = points
+            overlap = separate(passes: 4, strength: 1 - exp(-easing * dt), ramp: heldIndex != nil ? cooling : 0)
+            for i in nodes.indices where i != heldIndex {
+                let correction = points[i] - before[i]
+                let squared = correction.dot(correction)
+                if squared > 0 {
+                    let inward = velocities[i].dot(correction) / squared
+                    if inward < 0 { velocities[i] -= correction * inward }
+                }
+            }
         }
-        // the springs fade as the graph cools, and this eases the last overlaps apart in their place
-        let overlap = cooling < 1 ? separate(passes: 4, strength: 1 - exp(-60 * (1 - cooling) * dt)) : 0
         isSettled = heat == 0 && (overlap < 0.05 * scale || elapsed > duration + 1.2)
     }
 
@@ -216,19 +228,20 @@ struct IngredientGraphPhysics {
                 force[j] += push
             }
         }
+        let heldPull = heldIndex.map { 38 / max(1, sqrt(nodes[$0].degree / 6)) } ?? 38
         for edge in edges {
             let a = edge.source, b = edge.target
             let delta = points[b] - points[a]
             let pull = delta * ((1 - edge.length * lengthFactor / max(1, delta.length)) * edge.weight)
-            force[a] += pull * (b == heldIndex ? 38 : 32 / sqrt(nodes[a].degree))
-            force[b] -= pull * (a == heldIndex ? 38 : 32 / sqrt(nodes[b].degree))
+            force[a] += pull * (b == heldIndex ? heldPull : 32 / sqrt(nodes[a].degree))
+            force[b] -= pull * (a == heldIndex ? heldPull : 32 / sqrt(nodes[b].degree))
         }
         return force
     }
 
     //* moves overlapping nodes apart by a share of their overlap, and returns the deepest one it found in the last pass
     @discardableResult
-    private mutating func separate(passes: Int, strength: CGFloat = 1) -> CGFloat {
+    private mutating func separate(passes: Int, strength: CGFloat = 1, ramp: CGFloat = 0) -> CGFloat {
         var deepest: CGFloat = 0
         let reach = (nodes.map(\.reach).max() ?? 0) * 2
         for i in nodes.indices where i != heldIndex { points[i] = Self.inside(points[i], nodes[i].walls) }
@@ -245,7 +258,8 @@ struct IngredientGraphPhysics {
                     let distance = sqrt(squared)
                     guard gap - distance > 0.01 else { continue }
                     let direction = distance > 0 ? delta * (1 / distance) : CGVector(dx: 1, dy: 0)
-                    let push = direction * ((gap - distance) * strength)
+                    let blend = ramp > 0 ? min(1, (gap - distance) / (0.18 * gap) + (1 - ramp)) : 1
+                    let push = direction * ((gap - distance) * strength * blend)
                     let fraction: CGFloat = i == heldIndex ? 0 : j == heldIndex ? 1 : 0.5
                     if i != heldIndex { points[i] = Self.inside(points[i] + push * -fraction, nodes[i].walls) }
                     if j != heldIndex { points[j] = Self.inside(points[j] + push * (1 - fraction), nodes[j].walls) }

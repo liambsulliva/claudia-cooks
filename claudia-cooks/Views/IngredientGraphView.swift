@@ -18,6 +18,7 @@ struct IngredientGraphView: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog: IngredientCatalogStore?
     @State private var graph = IngredientGraphData.empty
     @State private var hasLoadedGraph = false
+    @State private var loadedRefreshKey = ""
     @State private var pinnedCategory: IngredientCategory?
     @State private var hoveredCategory: IngredientCategory?
     @State private var focusedNodeID: String?
@@ -68,8 +69,17 @@ struct IngredientGraphView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onAppear {
+            if !hasLoadedGraph {
+                reloadGraph(for: graphRefreshKey)
+            }
+        }
         .task(id: graphRefreshKey) {
+            let key = graphRefreshKey
             if hasLoadedGraph {
+                guard key != loadedRefreshKey else {
+                    return
+                }
                 do {
                     try await Task.sleep(for: .milliseconds(350))
                 } catch {
@@ -77,7 +87,7 @@ struct IngredientGraphView: View {
                 }
             }
 
-            reloadGraph()
+            reloadGraph(for: key)
         }
         .onChange(of: inspector?.graphFocus, initial: true) { _, _ in
             consumeGraphFocus()
@@ -201,8 +211,9 @@ struct IngredientGraphView: View {
     }
 
     @MainActor
-    private func reloadGraph() {
+    private func reloadGraph(for key: String) {
         graph = IngredientGraphBuilder.build(recipes: recipes)
+        loadedRefreshKey = key
         hasLoadedGraph = true
         consumeGraphFocus()
     }
@@ -230,6 +241,8 @@ struct IngredientGraphView: View {
 // MARK: - Interactive canvas
 
 private struct InteractiveIngredientGraphCanvas: View {
+    private static let labelSize = NSFont.preferredFont(forTextStyle: .caption2).pointSize
+
     let graph: IngredientGraphData
     let highlightedNodeIDs: Set<String>?
     let coveredEdges: EdgeInsets
@@ -237,9 +250,12 @@ private struct InteractiveIngredientGraphCanvas: View {
     let focusRequestID: Int
     let onNodeClick: ((IngredientGraphNode) -> Void)?
 
+    @Environment(\.self) private var environment
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var press: IngredientGraphPress?
     @State private var physics = IngredientGraphPhysics()
+    @State private var renderIndex = IngredientGraphRenderIndex.empty
+    @State private var frameDriver = IngredientGraphFrameDriver()
     @State private var draggingNodeID: String?
     @State private var hoveredNodeID: String?
     @State private var hoverViewportPoint: CGPoint?
@@ -259,172 +275,147 @@ private struct InteractiveIngredientGraphCanvas: View {
             )
             let viewport = currentViewport(in: visible)
 
-            TimelineView(.animation(minimumInterval: 1 / 60, paused: physics.isSettled)) { timeline in
-                ZStack(alignment: .topLeading) {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .gesture(backdropPanGesture(visible: visible))
-                        .simultaneousGesture(TapGesture().onEnded {
-                            focusedNodeID = nil
-                        })
-
-                    IngredientGraphZoom(scale: viewport.scale, offset: viewport.offset) { scale, offset in
-                        graphContent(visible: visible, size: geometry.size, scale: scale, offset: offset)
-                    }
+            ZStack(alignment: .topLeading) {
+                IngredientGraphZoom(scale: viewport.scale, offset: viewport.offset) { scale, offset in
+                    graphContent(visible: visible, size: geometry.size, scale: scale, offset: offset)
                 }
-                .coordinateSpace(name: "ingredientGraphViewport")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                .overlay {
-                    IngredientGraphViewportEventCatcher(visible: visible) { factor, anchor in
-                        zoomViewport(by: factor, at: anchor, visible: visible)
-                    }
+            }
+            .contentShape(Rectangle())
+            .gesture(canvasGesture(visible: visible))
+            .coordinateSpace(name: "ingredientGraphViewport")
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .overlay {
+                IngredientGraphViewportEventCatcher(visible: visible) { factor, anchor in
+                    zoomViewport(by: factor, at: anchor, visible: visible)
                 }
-                .onContinuousHover(coordinateSpace: .named("ingredientGraphViewport")) { phase in
-                    switch phase {
-                    case .active(let location):
-                        hoverViewportPoint = location
-                        updateHoveredNode(atViewportPoint: location, visible: visible)
-                    case .ended:
-                        guard draggingNodeID == nil else {
-                            return
-                        }
-                        hoverViewportPoint = nil
-                        hoveredNodeID = nil
-                    }
-                }
-                .onAppear {
-                    placeNodes(in: visible.size, preservingExisting: false)
-                    lastFrameDate = timeline.date
-                    if focusedNodeID != nil {
-                        pendingFocusCenter = true
-                        centerOnFocusedNode(in: visible, animated: false)
-                    }
-                }
-                .onChange(of: timeline.date) { _, date in
-                    stepPhysics(at: date)
-                    refreshHoveredNode(visible: visible)
-                }
-                .onChange(of: visible) { previous, visible in
-                    guard visible.width > 1, visible.height > 1 else {
+            }
+            .onContinuousHover(coordinateSpace: .named("ingredientGraphViewport")) { phase in
+                switch phase {
+                case .active(let location):
+                    hoverViewportPoint = location
+                    updateHoveredNode(atViewportPoint: location, visible: visible)
+                case .ended:
+                    guard draggingNodeID == nil else {
                         return
                     }
-                    physics.shift(by: currentViewport(in: visible).positionShift(from: previous))
-                    placeNodes(in: visible.size, preservingExisting: true)
-                    if pendingFocusCenter {
-                        centerOnFocusedNode(in: visible, animated: false)
-                    }
-                }
-                .onChange(of: graph.layoutKey) { _, _ in
-                    placeNodes(in: visible.size, preservingExisting: true)
+                    hoverViewportPoint = nil
                     hoveredNodeID = nil
-                    if pendingFocusCenter {
-                        centerOnFocusedNode(in: visible, animated: false)
-                    }
                 }
-                .onChange(of: focusRequestID) { _, _ in
-                    guard focusedNodeID != nil else {
-                        return
-                    }
+            }
+            .onAppear {
+                renderIndex = IngredientGraphRenderIndex(graph: graph)
+                placeNodes(in: visible.size, preservingExisting: false)
+                lastFrameDate = .now
+                syncFrameDriver(visible: visible)
+                if focusedNodeID != nil {
                     pendingFocusCenter = true
-                    centerOnFocusedNode(in: visible, animated: !reduceMotion)
+                    centerOnFocusedNode(in: visible, animated: false)
                 }
+            }
+            .onDisappear {
+                frameDriver.stop()
+            }
+            .onChange(of: physics.isSettled) { _, _ in
+                syncFrameDriver(visible: visible)
+            }
+            .onChange(of: visible) { previous, visible in
+                guard visible.width > 1, visible.height > 1 else {
+                    return
+                }
+                physics.shift(by: currentViewport(in: visible).positionShift(from: previous))
+                placeNodes(in: visible.size, preservingExisting: true)
+                syncFrameDriver(visible: visible)
+                if pendingFocusCenter {
+                    centerOnFocusedNode(in: visible, animated: false)
+                }
+            }
+            .onChange(of: graph.layoutKey) { _, _ in
+                renderIndex = IngredientGraphRenderIndex(graph: graph)
+                placeNodes(in: visible.size, preservingExisting: true)
+                syncFrameDriver(visible: visible)
+                hoveredNodeID = nil
+                if pendingFocusCenter {
+                    centerOnFocusedNode(in: visible, animated: false)
+                }
+            }
+            .onChange(of: focusRequestID) { _, _ in
+                guard focusedNodeID != nil else {
+                    return
+                }
+                pendingFocusCenter = true
+                centerOnFocusedNode(in: visible, animated: !reduceMotion)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    //* draws the graph at its zoomed size, since a scale effect would stretch the canvas and the bubbles' shadow layers as bitmaps
+    private var activeRenderIndex: IngredientGraphRenderIndex {
+        renderIndex.layoutKey == graph.layoutKey ? renderIndex : IngredientGraphRenderIndex(graph: graph)
+    }
+
+    //* draws edges and bubbles in one canvas with resolved colors so dragging stays off the per-view shadow path
     private func graphContent(visible: CGRect, size: CGSize? = nil, scale: CGFloat = 1, offset: CGSize = .zero) -> some View {
-        let neighborNodeIDs = hoveredNeighborNodeIDs()
+        let index = activeRenderIndex
+        let physicsSnapshot = physics
+        let dragID = draggingNodeID
+        let focusID = focusNodeID()
+        let highlighted = highlightedNodeIDs
         let origin = CGPoint(x: visible.minX + offset.width, y: visible.minY + offset.height)
-        let zoom = physics.scale * scale
+        let zoom = physicsSnapshot.scale * scale
+        let palette = IngredientGraphCanvasPalette.cached(
+            in: environment,
+            themeID: ThemeStore.shared.selection.active.id
+        )
 
-        return ZStack(alignment: .topLeading) {
-            Canvas { context, _ in
-                context.translateBy(x: origin.x, y: origin.y)
-                context.scaleBy(x: scale, y: scale)
-                drawEdges(in: &context)
-            }
-            .allowsHitTesting(false)
+        return Canvas { context, _ in
+            let fallbackCenter = CGPoint(x: visible.width / 2, y: visible.height / 2)
+            let centers = index.nodes.map { physicsSnapshot.position(of: $0.id) ?? fallbackCenter }
+            let graphRadii = index.baseRadii.map { $0 * physicsSnapshot.scale }
 
-            ForEach(graph.nodes) { node in
-                let center = physics.position(of: node.id) ?? CGPoint(x: visible.width / 2, y: visible.height / 2)
-                let highlight = highlight(for: node, hoveredNeighborNodeIDs: neighborNodeIDs)
+            var edgeContext = context
+            edgeContext.translateBy(x: origin.x, y: origin.y)
+            edgeContext.scaleBy(x: scale, y: scale)
+            drawEdges(
+                in: &edgeContext,
+                index: index,
+                centers: centers,
+                radii: graphRadii,
+                highlighted: highlighted,
+                focusID: focusID,
+                palette: palette
+            )
 
-                IngredientGraphNodeBubble(
-                    node: node,
-                    radius: graph.radius(for: node),
-                    zoom: zoom,
-                    isDragging: draggingNodeID == node.id,
-                    highlight: highlight
-                )
-                .position(x: origin.x + center.x * scale, y: origin.y + center.y * scale)
-                .gesture(nodeDragGesture(node: node, visible: visible))
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(node.name)
-                .accessibilityValue(node.occurrenceCount == 1 ? "In 1 recipe" : "In \(node.occurrenceCount) recipes")
-                .accessibilityAddTraits(onNodeClick == nil ? [] : .isButton)
-                .accessibilityAction {
-                    onNodeClick?(node)
-                }
-                .zIndex(nodeZIndex(for: node, highlight: highlight))
-            }
+            drawNodes(
+                in: &context,
+                index: index,
+                centers: centers,
+                origin: origin,
+                scale: scale,
+                zoom: zoom,
+                highlighted: highlighted,
+                focusID: focusID,
+                dragID: dragID,
+                palette: palette
+            )
         }
         .frame(width: (size ?? visible.size).width, height: (size ?? visible.size).height, alignment: .topLeading)
+        .accessibilityElement(children: .contain)
+        .accessibilityChildren {
+            ForEach(index.nodes) { node in
+                Color.clear
+                    .accessibilityLabel(node.name)
+                    .accessibilityValue(node.occurrenceCount == 1 ? "In 1 recipe" : "In \(node.occurrenceCount) recipes")
+                    .accessibilityAddTraits(onNodeClick == nil ? [] : .isButton)
+                    .accessibilityAction {
+                        onNodeClick?(node)
+                    }
+            }
+        }
     }
 
     private func focusNodeID() -> String? {
         draggingNodeID ?? hoveredNodeID ?? focusedNodeID
-    }
-
-    private func hoveredNeighborNodeIDs() -> Set<String> {
-        guard highlightedNodeIDs == nil, let focusNodeID = focusNodeID() else {
-            return []
-        }
-
-        return graph.edges.reduce(into: Set<String>()) { result, edge in
-            if edge.sourceID == focusNodeID {
-                result.insert(edge.targetID)
-            } else if edge.targetID == focusNodeID {
-                result.insert(edge.sourceID)
-            }
-        }
-    }
-
-    private func highlight(
-        for node: IngredientGraphNode,
-        hoveredNeighborNodeIDs: Set<String>
-    ) -> IngredientGraphNodeHighlight {
-        if let highlightedNodeIDs {
-            return highlightedNodeIDs.contains(node.id) ? .normal : .dimmed
-        }
-
-        guard let focusNodeID = focusNodeID() else {
-            return .normal
-        }
-
-        if node.id == focusNodeID {
-            return .focused
-        }
-
-        return hoveredNeighborNodeIDs.contains(node.id) ? .connected : .dimmed
-    }
-
-    private func nodeZIndex(for node: IngredientGraphNode, highlight: IngredientGraphNodeHighlight) -> Double {
-        if draggingNodeID == node.id {
-            return 2
-        }
-
-        if highlight == .focused {
-            return 1.5
-        }
-
-        if highlight == .normal || highlight == .connected {
-            return 1
-        }
-
-        return 0
     }
 
     private func edgeEndpoints(
@@ -456,51 +447,231 @@ private struct InteractiveIngredientGraphCanvas: View {
         )
     }
 
-    private func drawEdges(in context: inout GraphicsContext) {
-        let nodeByID = Dictionary(uniqueKeysWithValues: graph.nodes.map { ($0.id, $0) })
+    private struct EdgeBatchKey: Hashable {
+        let recipeBucket: Int
+        let isFocused: Bool
+        let isDimmed: Bool
+    }
 
-        for edge in graph.edges {
-            guard
-                let sourceCenter = physics.position(of: edge.sourceID),
-                let targetCenter = physics.position(of: edge.targetID),
-                let sourceNode = nodeByID[edge.sourceID],
-                let targetNode = nodeByID[edge.targetID],
-                let endpoints = edgeEndpoints(
-                    from: sourceCenter,
-                    sourceRadius: radius(for: sourceNode),
-                    to: targetCenter,
-                    targetRadius: radius(for: targetNode)
-                )
-            else {
+    private func drawEdges(
+        in context: inout GraphicsContext,
+        index: IngredientGraphRenderIndex,
+        centers: [CGPoint],
+        radii: [CGFloat],
+        highlighted: Set<String>?,
+        focusID: String?,
+        palette: IngredientGraphCanvasPalette
+    ) {
+        let focusIndex = highlighted == nil ? focusID.flatMap { index.indexByID[$0] } : nil
+        let focusColor = focusIndex.flatMap { index.nodes[$0].category }.map { palette.sign(for: $0) } ?? palette.text
+        var batches: [EdgeBatchKey: Path] = [:]
+
+        for edge in index.edges {
+            guard let endpoints = edgeEndpoints(
+                from: centers[edge.source],
+                sourceRadius: radii[edge.source],
+                to: centers[edge.target],
+                targetRadius: radii[edge.target]
+            ) else {
                 continue
             }
 
-            var path = Path()
-            path.move(to: endpoints.start)
-            path.addLine(to: endpoints.end)
-
-            var opacity = min(0.05 + CGFloat(edge.recipeCount) * 0.06, 0.4)
-            var strokeColor = Color.appText
-
-            if let highlightedNodeIDs {
-                let isEmphasized = highlightedNodeIDs.contains(edge.sourceID)
-                    && highlightedNodeIDs.contains(edge.targetID)
-                opacity *= isEmphasized ? 1 : 0.12
-            } else if let focusNodeID = focusNodeID(), let focusedNode = nodeByID[focusNodeID] {
-                let isIncidentToFocusedNode = edge.sourceID == focusNodeID || edge.targetID == focusNodeID
-                if isIncidentToFocusedNode {
-                    strokeColor = focusedNode.category?.signColor ?? .appText
-                    opacity = min(0.35 + opacity, 0.9)
-                } else {
-                    opacity *= 0.12
-                }
+            let isFocused: Bool
+            let isDimmed: Bool
+            if let highlighted {
+                isFocused = false
+                isDimmed = !(highlighted.contains(index.nodes[edge.source].id)
+                    && highlighted.contains(index.nodes[edge.target].id))
+            } else if let focusIndex {
+                let incident = edge.source == focusIndex || edge.target == focusIndex
+                isFocused = incident
+                isDimmed = !incident
+            } else {
+                isFocused = false
+                isDimmed = false
             }
 
+            let key = EdgeBatchKey(recipeBucket: edge.recipeBucket, isFocused: isFocused, isDimmed: isDimmed)
+            var path = batches[key] ?? Path()
+            path.move(to: endpoints.start)
+            path.addLine(to: endpoints.end)
+            batches[key] = path
+        }
+
+        // draw dimmed edges first, normal next, and focused edges on top
+        let orderedKeys = batches.keys.sorted { lhs, rhs in
+            let lRank = lhs.isFocused ? 2 : (lhs.isDimmed ? 0 : 1)
+            let rRank = rhs.isFocused ? 2 : (rhs.isDimmed ? 0 : 1)
+            if lRank != rRank { return lRank < rRank }
+            return lhs.recipeBucket < rhs.recipeBucket
+        }
+
+        for key in orderedKeys {
+            guard let path = batches[key] else { continue }
+            var opacity = min(0.05 + CGFloat(key.recipeBucket) * 0.06, 0.4)
+            let baseColor: Color.Resolved
+            if key.isFocused {
+                baseColor = focusColor
+                opacity = min(0.35 + opacity, 0.9)
+            } else {
+                baseColor = palette.text
+                if key.isDimmed { opacity *= 0.12 }
+            }
+            let lineWidth = min(1.2 + CGFloat(key.recipeBucket - 1) * 1.4, 8)
             context.stroke(
                 path,
-                with: .color(strokeColor.opacity(opacity)),
-                lineWidth: graph.lineWidth(for: edge)
+                with: .color(palette.color(baseColor, opacity: Double(opacity))),
+                lineWidth: lineWidth
             )
+        }
+    }
+
+    private func drawNodes(
+        in context: inout GraphicsContext,
+        index: IngredientGraphRenderIndex,
+        centers: [CGPoint],
+        origin: CGPoint,
+        scale: CGFloat,
+        zoom: CGFloat,
+        highlighted: Set<String>?,
+        focusID: String?,
+        dragID: String?,
+        palette: IngredientGraphCanvasPalette
+    ) {
+        let focusIndex = highlighted == nil ? focusID.flatMap { index.indexByID[$0] } : nil
+        let neighborSet = focusIndex.map { index.neighbors[$0] } ?? []
+
+        var dimmedOrder: [Int] = []
+        var normalOrder: [Int] = []
+        var focusedOrder: [Int] = []
+        var draggingOrder: [Int] = []
+        var highlights = Array(repeating: IngredientGraphNodeHighlight.normal, count: index.nodes.count)
+
+        for i in index.nodes.indices {
+            let node = index.nodes[i]
+            let state: IngredientGraphNodeHighlight
+            if let highlighted {
+                state = highlighted.contains(node.id) ? .normal : .dimmed
+            } else if let focusIndex {
+                if i == focusIndex {
+                    state = .focused
+                } else {
+                    state = neighborSet.contains(i) ? .connected : .dimmed
+                }
+            } else {
+                state = .normal
+            }
+            highlights[i] = state
+
+            if dragID == node.id {
+                draggingOrder.append(i)
+            } else if state == .focused {
+                focusedOrder.append(i)
+            } else if state == .dimmed {
+                dimmedOrder.append(i)
+            } else {
+                normalOrder.append(i)
+            }
+        }
+
+        let labelFontSize = Self.labelSize * zoom
+        let maxLabelWidth = IngredientGraphPhysics.labelWidth * zoom
+        let labelNSNormal = palette.labelNSColor(isDimmed: false, isFocused: false)
+        let labelNSFocused = palette.labelNSColor(isDimmed: false, isFocused: true)
+        let labelNSDimmed = palette.labelNSColor(isDimmed: true, isFocused: false)
+
+        let drawOrder = dimmedOrder + normalOrder + focusedOrder + draggingOrder
+        for i in drawOrder {
+            let node = index.nodes[i]
+            let state = highlights[i]
+            let isDimmed = state == .dimmed
+            let isFocused = state == .focused
+            let isConnected = state == .connected
+            let isDragging = dragID == node.id
+
+            let center = CGPoint(x: origin.x + centers[i].x * scale, y: origin.y + centers[i].y * scale)
+            let baseRadius = index.baseRadii[i] * zoom
+            let pop: CGFloat = isDragging ? 1.06 : (isDimmed ? 0.94 : 1)
+            let drawnRadius = baseRadius * pop
+            let layerOpacity: Double = isDimmed ? 0.55 : 1
+            let fillOpacity: Double = isDimmed ? 0.4 : (isConnected ? 0.8 : 1)
+            let iconOpacity: Double = isDimmed ? 0.35 : 1
+            let shadowOpacity: Double = isDimmed ? 0.06 : (isDragging ? 0.35 : (isConnected ? 0.14 : 0.18))
+            let shadowRadius = (isDragging ? 10 : 4) * zoom
+
+            // radial gradient mimics the bubble's drop shadow without an offscreen Core Animation blur per node
+            let shadowCenter = CGPoint(x: center.x, y: center.y + 2 * zoom)
+            let shadowOuter = drawnRadius + shadowRadius * 1.65
+            let shadowInner = max(0, drawnRadius - shadowRadius * 0.55)
+            let shadowRect = CGRect(
+                x: shadowCenter.x - shadowOuter,
+                y: shadowCenter.y - shadowOuter,
+                width: shadowOuter * 2,
+                height: shadowOuter * 2
+            )
+            let shadowBase = palette.nodeBase(for: node.category, isDimmed: isDimmed, isFocused: isFocused)
+            let peakAlpha = shadowOpacity * layerOpacity
+            let gradient = Gradient(stops: [
+                .init(color: palette.color(shadowBase, opacity: peakAlpha), location: 0),
+                .init(color: palette.color(shadowBase, opacity: peakAlpha * 0.62), location: 0.35),
+                .init(color: palette.color(shadowBase, opacity: peakAlpha * 0.24), location: 0.68),
+                .init(color: palette.color(shadowBase, opacity: peakAlpha * 0.05), location: 0.88),
+                .init(color: palette.color(shadowBase, opacity: 0), location: 1)
+            ])
+            context.fill(
+                Path(ellipseIn: shadowRect),
+                with: .radialGradient(gradient, center: shadowCenter, startRadius: shadowInner, endRadius: shadowOuter)
+            )
+
+            let circleRect = CGRect(
+                x: center.x - drawnRadius,
+                y: center.y - drawnRadius,
+                width: drawnRadius * 2,
+                height: drawnRadius * 2
+            )
+            let circlePath = Path(ellipseIn: circleRect)
+            context.fill(
+                circlePath,
+                with: .color(palette.occlusionColor(isDimmed: isDimmed, isFocused: isFocused, opacity: layerOpacity))
+            )
+            context.fill(
+                circlePath,
+                with: .color(palette.color(shadowBase, opacity: fillOpacity * layerOpacity))
+            )
+
+            let iconSize = drawnRadius * 1.1
+            let iconRect = CGRect(
+                x: center.x - iconSize / 2,
+                y: center.y - iconSize / 2,
+                width: iconSize,
+                height: iconSize
+            )
+            let iconStyle: IngredientGraphIconCache.Style = isDimmed ? .dimmed : (isFocused ? .focused : .normal)
+            if let cachedIcon = IngredientGraphIconCache.image(for: node.name, style: iconStyle) {
+                context.opacity = iconOpacity * layerOpacity
+                context.draw(cachedIcon, in: iconRect)
+                context.opacity = 1
+            }
+
+            let labelStyle: Int = isDimmed ? 2 : (isFocused ? 1 : 0)
+            let labelNSColor = isDimmed ? labelNSDimmed : (isFocused ? labelNSFocused : labelNSNormal)
+            if let cachedLabel = IngredientGraphLabelCache.image(
+                for: node.name,
+                isFocused: isFocused,
+                maxWidth: maxLabelWidth,
+                fontSize: labelFontSize,
+                color: labelNSColor,
+                appearanceKey: palette.appearanceKey,
+                style: labelStyle
+            ) {
+                let labelRect = CGRect(
+                    x: center.x - cachedLabel.size.width / 2,
+                    y: center.y + baseRadius + 5 * zoom - 1,
+                    width: cachedLabel.size.width,
+                    height: cachedLabel.size.height
+                )
+                context.draw(cachedLabel.image, in: labelRect)
+            }
         }
     }
 
@@ -512,33 +683,60 @@ private struct InteractiveIngredientGraphCanvas: View {
         updateHoveredNode(atViewportPoint: hoverViewportPoint, visible: visible)
     }
 
+    private func hitNode(atViewportPoint viewportPoint: CGPoint, visible: CGRect) -> IngredientGraphNode? {
+        let index = activeRenderIndex
+        let graphPoint = currentViewport(in: visible).graphPoint(for: viewportPoint)
+        let focusID = focusNodeID()
+        let focusIndex = highlightedNodeIDs == nil ? focusID.flatMap { index.indexByID[$0] } : nil
+        let neighborSet = focusIndex.map { index.neighbors[$0] } ?? []
+
+        var bestNode: IngredientGraphNode?
+        var bestRank = -1
+        var bestDistanceSquared = CGFloat.infinity
+
+        for i in index.nodes.indices {
+            let node = index.nodes[i]
+            guard let center = physics.position(of: node.id) else {
+                continue
+            }
+
+            let r = index.baseRadii[i] * physics.scale
+            let dx = graphPoint.x - center.x
+            let dy = graphPoint.y - center.y
+            let distanceSquared = dx * dx + dy * dy
+            guard distanceSquared <= r * r else {
+                continue
+            }
+
+            let rank: Int
+            if draggingNodeID == node.id {
+                rank = 3
+            } else if i == focusIndex {
+                rank = 2
+            } else if let highlightedNodeIDs {
+                rank = highlightedNodeIDs.contains(node.id) ? 1 : 0
+            } else if focusIndex != nil {
+                rank = neighborSet.contains(i) ? 1 : 0
+            } else {
+                rank = 1
+            }
+
+            if rank > bestRank || (rank == bestRank && distanceSquared < bestDistanceSquared) {
+                bestRank = rank
+                bestDistanceSquared = distanceSquared
+                bestNode = node
+            }
+        }
+
+        return bestNode
+    }
+
     private func updateHoveredNode(atViewportPoint viewportPoint: CGPoint, visible: CGRect) {
         if draggingNodeID != nil {
             return
         }
 
-        let graphPoint = currentViewport(in: visible).graphPoint(for: viewportPoint)
-        let nextHoveredNodeID = graph.nodes.compactMap { node -> (id: String, distanceSquared: CGFloat)? in
-            guard let center = physics.position(of: node.id) else {
-                return nil
-            }
-
-            let radius = radius(for: node)
-            let deltaX = graphPoint.x - center.x
-            let deltaY = graphPoint.y - center.y
-            let distanceSquared = deltaX * deltaX + deltaY * deltaY
-
-            guard distanceSquared <= radius * radius else {
-                return nil
-            }
-
-            return (node.id, distanceSquared)
-        }
-        .min { lhs, rhs in
-            lhs.distanceSquared < rhs.distanceSquared
-        }?
-        .id
-
+        let nextHoveredNodeID = hitNode(atViewportPoint: viewportPoint, visible: visible)?.id
         guard hoveredNodeID != nextHoveredNodeID else {
             return
         }
@@ -546,61 +744,49 @@ private struct InteractiveIngredientGraphCanvas: View {
         hoveredNodeID = nextHoveredNodeID
     }
 
-    private func nodeDragGesture(node: IngredientGraphNode, visible: CGRect) -> some Gesture {
+    private func canvasGesture(visible: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("ingredientGraphViewport"))
             .onChanged { value in
-                var held = press.flatMap { $0.nodeID == node.id ? $0 : nil }
-                    ?? IngredientGraphPress(nodeID: node.id, start: value.startLocation)
-                held.move(to: value.location)
+                var activePress = press
+                if activePress == nil, panStartOffset == nil {
+                    if let hit = hitNode(atViewportPoint: value.startLocation, visible: visible) {
+                        activePress = IngredientGraphPress(nodeID: hit.id, start: value.startLocation)
+                    }
+                }
 
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
 
-                withTransaction(transaction) {
-                    if held.isDrag {
-                        focusedNodeID = nil
+                if var held = activePress {
+                    held.move(to: value.location)
+                    let node = activeRenderIndex.indexByID[held.nodeID].map { activeRenderIndex.nodes[$0] }
+                    withTransaction(transaction) {
+                        if held.isDrag {
+                            focusedNodeID = nil
+                        }
+                        press = held
+                        //* a press holds the node where it is, and the node goes to the pointer once the press is a drag
+                        let pinned = held.isDrag && node != nil
+                            ? currentViewport(in: visible).dragPoint(
+                                for: value.location,
+                                radius: radius(for: node!)
+                            )
+                            : physics.position(of: held.nodeID) ?? .zero
+                        draggingNodeID = held.nodeID
+                        hoveredNodeID = held.nodeID
+                        hoverViewportPoint = value.location
+                        physics.hold(held.nodeID, at: pinned)
+                        if reduceMotion {
+                            physics.settle()
+                        }
                     }
-                    press = held
-                    //* a press holds the node where it is, and the node goes to the pointer once the press is a drag
-                    let pinned = held.isDrag
-                        ? currentViewport(in: visible).dragPoint(
-                            for: value.location,
-                            radius: radius(for: node)
-                        )
-                        : physics.position(of: node.id) ?? .zero
-                    draggingNodeID = node.id
-                    hoveredNodeID = node.id
-                    hoverViewportPoint = value.location
-                    physics.hold(node.id, at: pinned)
-                    if reduceMotion {
-                        physics.settle()
-                    }
+                    return
                 }
-            }
-            .onEnded { value in
-                var released = press.flatMap { $0.nodeID == node.id ? $0 : nil }
-                    ?? IngredientGraphPress(nodeID: node.id, start: value.startLocation)
-                released.move(to: value.location)
-                press = nil
-                draggingNodeID = nil
-                physics.release()
-                if reduceMotion {
-                    physics.settle()
-                }
-                refreshHoveredNode(visible: visible)
 
-                if released.isClick {
-                    focusedNodeID = nil
-                    onNodeClick?(node)
+                let distance = hypot(value.translation.width, value.translation.height)
+                guard panStartOffset != nil || distance >= 1 else {
+                    return
                 }
-            }
-    }
-
-    private func backdropPanGesture(visible: CGRect) -> some Gesture {
-        DragGesture(minimumDistance: 1, coordinateSpace: .named("ingredientGraphViewport"))
-            .onChanged { value in
-                var transaction = Transaction()
-                transaction.disablesAnimations = true
 
                 withTransaction(transaction) {
                     if panStartOffset == nil {
@@ -617,9 +803,31 @@ private struct InteractiveIngredientGraphCanvas: View {
                 }
             }
             .onEnded { value in
-                panStartOffset = nil
-                hoverViewportPoint = value.location
-                refreshHoveredNode(visible: visible)
+                if var released = press {
+                    released.move(to: value.location)
+                    let clickedNode = activeRenderIndex.indexByID[released.nodeID].map { activeRenderIndex.nodes[$0] }
+                    press = nil
+                    draggingNodeID = nil
+                    physics.release()
+                    if reduceMotion {
+                        physics.settle()
+                    }
+                    refreshHoveredNode(visible: visible)
+
+                    if released.isClick, let clickedNode {
+                        focusedNodeID = nil
+                        onNodeClick?(clickedNode)
+                    }
+                    return
+                }
+
+                if panStartOffset != nil {
+                    panStartOffset = nil
+                    hoverViewportPoint = value.location
+                    refreshHoveredNode(visible: visible)
+                } else {
+                    focusedNodeID = nil
+                }
             }
     }
 
@@ -695,6 +903,45 @@ private struct InteractiveIngredientGraphCanvas: View {
         withTransaction(transaction) {
             physics.step(deltaTime: CGFloat(min(max(elapsed, 1 / 120), 1 / 30)))
         }
+    }
+
+    private func syncFrameDriver(visible: CGRect) {
+        if physics.isSettled {
+            frameDriver.stop()
+        } else {
+            lastFrameDate = .now
+            frameDriver.start {
+                stepPhysics(at: .now)
+                refreshHoveredNode(visible: visible)
+            }
+        }
+    }
+}
+
+//* drives 60 Hz physics ticks on the main run loop outside SwiftUI's render pass so each frame draws once
+@MainActor
+private final class IngredientGraphFrameDriver {
+    private var timer: Timer?
+    private var onTick: (() -> Void)?
+
+    func start(onTick: @escaping () -> Void) {
+        self.onTick = onTick
+        guard timer == nil else {
+            return
+        }
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.onTick?()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        onTick = nil
     }
 }
 
@@ -837,73 +1084,379 @@ private struct IngredientGraphZoom<Content: View>: View, Animatable {
     }
 }
 
-private struct IngredientGraphNodeBubble: View {
-    private static let labelSize = NSFont.preferredFont(forTextStyle: .caption2).pointSize
-
-    let node: IngredientGraphNode
-    let baseRadius: CGFloat
-    let zoom: CGFloat
-    let isDragging: Bool
-    var highlight: IngredientGraphNodeHighlight = .normal
-
-    private var isDimmed: Bool { highlight == .dimmed }
-    private var isFocused: Bool { highlight == .focused }
-    private var isConnected: Bool { highlight == .connected }
-    private var nodeColor: Color { node.category?.accentColor ?? .appOn }
-    private var fillOpacity: Double { isDimmed ? 0.4 : (isConnected ? 0.8 : 1) }
-    private var iconOpacity: Double { isDimmed ? 0.35 : 1 }
-    private var shadowOpacity: Double { isDimmed ? 0.06 : (isDragging ? 0.35 : (isConnected ? 0.14 : 0.18)) }
-    private var radius: CGFloat { baseRadius * zoom }
-    private var pop: CGFloat { isDragging ? 1.06 : (isDimmed ? 0.94 : 1) }
-
-    init(node: IngredientGraphNode, radius: CGFloat, zoom: CGFloat, isDragging: Bool, highlight: IngredientGraphNodeHighlight) {
-        self.node = node
-        self.baseRadius = radius
-        self.zoom = zoom
-        self.isDragging = isDragging
-        self.highlight = highlight
+private struct IngredientGraphRenderIndex {
+    struct Edge {
+        let source: Int
+        let target: Int
+        let recipeBucket: Int
     }
 
-    private var edgeOcclusionColor: Color {
-        Color.appBackground
-    }
+    static let empty = IngredientGraphRenderIndex(graph: .empty)
 
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(edgeOcclusionColor)
+    let layoutKey: String
+    let nodes: [IngredientGraphNode]
+    let indexByID: [String: Int]
+    let baseRadii: [CGFloat]
+    let edges: [Edge]
+    let neighbors: [Set<Int>]
 
-            Circle()
-                .fill(nodeColor.opacity(fillOpacity))
-
-            IngredientIconView(ingredient: node.name, size: radius * pop * 1.1)
-                .foregroundStyle(Color.appInk)
-                .opacity(iconOpacity)
+    init(graph: IngredientGraphData) {
+        layoutKey = graph.layoutKey
+        nodes = graph.nodes
+        var map: [String: Int] = [:]
+        map.reserveCapacity(graph.nodes.count)
+        var radii: [CGFloat] = []
+        radii.reserveCapacity(graph.nodes.count)
+        for (offset, node) in graph.nodes.enumerated() {
+            map[node.id] = offset
+            radii.append(graph.radius(for: node))
         }
-        .frame(width: radius * pop * 2, height: radius * pop * 2)
-        .shadow(
-            color: nodeColor.opacity(shadowOpacity),
-            radius: (isDragging ? 10 : 4) * zoom,
-            y: 2 * zoom
+        indexByID = map
+        baseRadii = radii
+
+        var adj = Array(repeating: Set<Int>(), count: graph.nodes.count)
+        var indexedEdges: [Edge] = []
+        indexedEdges.reserveCapacity(graph.edges.count)
+        for edge in graph.edges {
+            guard let source = map[edge.sourceID], let target = map[edge.targetID] else {
+                continue
+            }
+            adj[source].insert(target)
+            adj[target].insert(source)
+            indexedEdges.append(Edge(source: source, target: target, recipeBucket: min(max(edge.recipeCount, 1), 6)))
+        }
+        edges = indexedEdges
+        neighbors = adj
+    }
+}
+
+//* resolves dynamic theme and category colors once per theme and appearance so canvas frames skip AppKit lookups
+@MainActor
+private struct IngredientGraphCanvasPalette {
+    private struct CacheKey: Hashable {
+        let themeID: String
+        let colorScheme: ColorScheme
+    }
+
+    private static var cache: [CacheKey: IngredientGraphCanvasPalette] = [:]
+
+    let appearanceKey: Int
+    let background: Color.Resolved
+    let text: Color.Resolved
+    let fallbackAccent: Color.Resolved
+    let accents: [IngredientCategory: Color.Resolved]
+    let signs: [IngredientCategory: Color.Resolved]
+
+    static func cached(in environment: EnvironmentValues, themeID: String) -> IngredientGraphCanvasPalette {
+        let key = CacheKey(themeID: themeID, colorScheme: environment.colorScheme)
+        if let existing = cache[key] {
+            return existing
+        }
+        let built = IngredientGraphCanvasPalette(environment: environment)
+        cache[key] = built
+        return built
+    }
+
+    private init(environment: EnvironmentValues) {
+        appearanceKey = environment.colorScheme == .dark ? 1 : 0
+        background = Color.appBackground.resolve(in: environment)
+        text = Color.appText.resolve(in: environment)
+        fallbackAccent = Color.appOn.resolve(in: environment)
+        var accentMap: [IngredientCategory: Color.Resolved] = [:]
+        var signMap: [IngredientCategory: Color.Resolved] = [:]
+        for category in IngredientCategory.allCases {
+            accentMap[category] = category.accentColor.resolve(in: environment)
+            signMap[category] = category.signColor.resolve(in: environment)
+        }
+        accents = accentMap
+        signs = signMap
+    }
+
+    func sign(for category: IngredientCategory) -> Color.Resolved {
+        signs[category] ?? text
+    }
+
+    func nodeBase(for category: IngredientCategory?, isDimmed: Bool, isFocused: Bool) -> Color.Resolved {
+        let base = category.flatMap { accents[$0] } ?? fallbackAccent
+        return Self.transform(base, isDimmed: isDimmed, isFocused: isFocused)
+    }
+
+    func occlusionColor(isDimmed: Bool, isFocused: Bool, opacity: Double) -> Color {
+        color(Self.transform(background, isDimmed: isDimmed, isFocused: isFocused), opacity: opacity)
+    }
+
+    func labelNSColor(isDimmed: Bool, isFocused: Bool) -> NSColor {
+        let adjusted = Self.transform(text, isDimmed: isDimmed, isFocused: isFocused)
+        let alpha = CGFloat(adjusted.opacity) * (isDimmed ? 0.3 * 0.55 : 1)
+        return NSColor(
+            srgbRed: CGFloat(Self.linearToSRGB(adjusted.red)),
+            green: CGFloat(Self.linearToSRGB(adjusted.green)),
+            blue: CGFloat(Self.linearToSRGB(adjusted.blue)),
+            alpha: alpha
         )
-        .frame(width: radius * 2, height: radius * 2)
-        .overlay(alignment: .top) {
-            Text(node.name)
-                .font(.system(size: Self.labelSize * zoom, weight: .semibold))
-                .foregroundStyle(Color.appText)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                // a long name shows whole under the pointer, and stays within the label width otherwise
-                .fixedSize(horizontal: isFocused, vertical: true)
-                .frame(width: IngredientGraphPhysics.labelWidth * zoom)
-                .offset(y: radius * 2 + 5 * zoom)
-                .opacity(isDimmed ? 0.3 : 1)
+    }
+
+    func color(_ resolved: Color.Resolved, opacity: Double) -> Color {
+        var copy = resolved
+        copy.opacity *= Float(opacity)
+        return Color(copy)
+    }
+
+    private static func transform(_ resolved: Color.Resolved, isDimmed: Bool, isFocused: Bool) -> Color.Resolved {
+        guard isDimmed || isFocused else {
+            return resolved
         }
-        .opacity(isDimmed ? 0.55 : 1)
-        .brightness(isFocused ? 0.06 : 0)
-        .saturation(isDimmed ? 0.25 : 1)
-        .animation(.easeInOut(duration: 0.2), value: highlight)
-        .animation(.spring(response: 0.28, dampingFraction: 0.72), value: isDragging)
+        var r = linearToSRGB(resolved.red)
+        var g = linearToSRGB(resolved.green)
+        var b = linearToSRGB(resolved.blue)
+        if isDimmed {
+            let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            r = luma + (r - luma) * 0.25
+            g = luma + (g - luma) * 0.25
+            b = luma + (b - luma) * 0.25
+        }
+        if isFocused {
+            r = min(1, r + 0.06)
+            g = min(1, g + 0.06)
+            b = min(1, b + 0.06)
+        }
+        var out = resolved
+        out.red = srgbToLinear(r)
+        out.green = srgbToLinear(g)
+        out.blue = srgbToLinear(b)
+        return out
+    }
+
+    private static func linearToSRGB(_ c: Float) -> Float {
+        let clamped = max(0, min(1, c))
+        return clamped <= 0.0031308 ? clamped * 12.92 : 1.055 * pow(clamped, 1 / 2.4) - 0.055
+    }
+
+    private static func srgbToLinear(_ c: Float) -> Float {
+        let clamped = max(0, min(1, c))
+        return clamped <= 0.04045 ? clamped / 12.92 : pow((clamped + 0.055) / 1.055, 2.4)
+    }
+}
+
+//* rasterizes each food icon once into a tinted bitmap so the canvas avoids vector re-renders while dragging
+@MainActor
+private enum IngredientGraphIconCache {
+    enum Style: Int {
+        case normal = 0
+        case focused = 1
+        case dimmed = 2
+    }
+
+    private struct Key: Hashable {
+        let assetName: String
+        let style: Style
+    }
+
+    private static var cache: [Key: Image] = [:]
+
+    static func image(for ingredient: String, style: Style) -> Image? {
+        let assetName = IngredientIcon.name(for: ingredient)
+        let key = Key(assetName: assetName, style: style)
+        if let cached = cache[key] {
+            return cached
+        }
+        guard let source = NSImage(named: NSImage.Name(assetName)) else {
+            return nil
+        }
+
+        let pixels = 128
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let context = CGContext(
+            data: nil,
+            width: pixels,
+            height: pixels,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        let sourceSize = source.size
+        let targetRect: CGRect
+        if sourceSize.width > 0, sourceSize.height > 0 {
+            let ratio = min(CGFloat(pixels) / sourceSize.width, CGFloat(pixels) / sourceSize.height)
+            let width = sourceSize.width * ratio
+            let height = sourceSize.height * ratio
+            targetRect = CGRect(
+                x: (CGFloat(pixels) - width) / 2,
+                y: (CGFloat(pixels) - height) / 2,
+                width: width,
+                height: height
+            )
+        } else {
+            targetRect = CGRect(x: 0, y: 0, width: pixels, height: pixels)
+        }
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        source.draw(in: targetRect, from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+
+        context.setBlendMode(.sourceIn)
+        context.setFillColor(tintColor(for: style))
+        context.fill(CGRect(x: 0, y: 0, width: pixels, height: pixels))
+
+        guard let cgImage = context.makeImage() else {
+            return nil
+        }
+        let image = Image(decorative: cgImage, scale: 2)
+        cache[key] = image
+        return image
+    }
+
+    private static func tintColor(for style: Style) -> CGColor {
+        var r = ThemeColor.ink.red
+        var g = ThemeColor.ink.green
+        var b = ThemeColor.ink.blue
+        switch style {
+        case .normal:
+            break
+        case .focused:
+            r = min(1, r + 0.06)
+            g = min(1, g + 0.06)
+            b = min(1, b + 0.06)
+        case .dimmed:
+            let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            r = luma + (r - luma) * 0.25
+            g = luma + (g - luma) * 0.25
+            b = luma + (b - luma) * 0.25
+        }
+        return CGColor(srgbRed: r, green: g, blue: b, alpha: 1)
+    }
+}
+
+//* caches middle-truncated label bitmaps at 2x scale so drag frames avoid CoreText layout
+@MainActor
+private enum IngredientGraphLabelCache {
+    struct Entry {
+        let image: Image
+        let size: CGSize
+    }
+
+    private struct TruncateKey: Hashable {
+        let text: String
+        let fontHalfPt: Int
+        let widthPt: Int
+    }
+
+    private struct BitmapKey: Hashable {
+        let text: String
+        let fontHalfPt: Int
+        let appearanceKey: Int
+        let style: Int
+    }
+
+    private static var truncatedCache: [TruncateKey: String] = [:]
+    private static var bitmapCache: [BitmapKey: Entry] = [:]
+
+    static func image(
+        for text: String,
+        isFocused: Bool,
+        maxWidth: CGFloat,
+        fontSize: CGFloat,
+        color: NSColor,
+        appearanceKey: Int,
+        style: Int
+    ) -> Entry? {
+        let clampedFont = max(1, fontSize)
+        let fontHalfPt = Int((clampedFont * 2).rounded())
+        let displayText = isFocused
+            ? text
+            : truncated(text, maxWidth: maxWidth, fontHalfPt: fontHalfPt)
+        let key = BitmapKey(text: displayText, fontHalfPt: fontHalfPt, appearanceKey: appearanceKey, style: style)
+        if let cached = bitmapCache[key] {
+            return cached
+        }
+        if bitmapCache.count > 1024 {
+            bitmapCache.removeAll(keepingCapacity: true)
+        }
+
+        let font = NSFont.systemFont(ofSize: CGFloat(fontHalfPt) / 2, weight: .semibold)
+        let attributed = NSAttributedString(string: displayText, attributes: [
+            .font: font,
+            .foregroundColor: color
+        ])
+        let measured = attributed.size()
+        let widthPt = ceil(measured.width) + 2
+        let heightPt = ceil(measured.height) + 2
+        let widthPx = max(2, Int(widthPt * 2))
+        let heightPx = max(2, Int(heightPt * 2))
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let context = CGContext(
+            data: nil,
+            width: widthPx,
+            height: heightPx,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return nil
+        }
+
+        context.scaleBy(x: 2, y: 2)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        attributed.draw(at: NSPoint(x: 1, y: 1))
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let cgImage = context.makeImage() else {
+            return nil
+        }
+        let entry = Entry(
+            image: Image(decorative: cgImage, scale: 2),
+            size: CGSize(width: CGFloat(widthPx) / 2, height: CGFloat(heightPx) / 2)
+        )
+        bitmapCache[key] = entry
+        return entry
+    }
+
+    private static func truncated(_ text: String, maxWidth: CGFloat, fontHalfPt: Int) -> String {
+        let key = TruncateKey(text: text, fontHalfPt: fontHalfPt, widthPt: Int(maxWidth.rounded()))
+        if let cached = truncatedCache[key] {
+            return cached
+        }
+        if truncatedCache.count > 1024 {
+            truncatedCache.removeAll(keepingCapacity: true)
+        }
+
+        let font = NSFont.systemFont(ofSize: CGFloat(fontHalfPt) / 2, weight: .semibold)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font]
+        if (text as NSString).size(withAttributes: attrs).width <= maxWidth {
+            truncatedCache[key] = text
+            return text
+        }
+
+        let chars = Array(text)
+        guard chars.count > 2 else {
+            truncatedCache[key] = text
+            return text
+        }
+
+        var low = 1
+        var high = chars.count - 1
+        var best = "…"
+        while low <= high {
+            let keep = (low + high) / 2
+            let left = (keep + 1) / 2
+            let right = keep - left
+            let candidate = String(chars.prefix(left)) + "…" + String(chars.suffix(right))
+            if (candidate as NSString).size(withAttributes: attrs).width <= maxWidth {
+                best = candidate
+                low = keep + 1
+            } else {
+                high = keep - 1
+            }
+        }
+        truncatedCache[key] = best
+        return best
     }
 }
 
