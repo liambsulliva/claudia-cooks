@@ -400,7 +400,7 @@ struct MiseEnPlaceDock: View {
         .foregroundStyle(.primary)
         .padding(.horizontal, 9)
         .frame(height: 26)
-        .background(Color.appFaint, in: .leafPill)
+        .background(Color.appFaint, in: .leafDockChip)
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(progress.fileName)
     }
@@ -447,7 +447,7 @@ struct MiseEnPlaceDock: View {
         .padding(.trailing, 6)
         .padding(.vertical, 4)
         .foregroundStyle(Color.appInk)
-        .background(item.category.accentColor, in: .leafPill)
+        .background(item.category.accentColor, in: .leafDockChip)
     }
 
     private var isEditingGeneratedRecipe: Bool {
