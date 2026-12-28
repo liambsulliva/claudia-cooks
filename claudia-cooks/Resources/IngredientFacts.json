@@ -1164,6 +1164,23 @@
         "fridgeDays": "USDA FoodKeeper, Cream (heavy)"
       }
     },
+    "sour cream": {
+      "name": "Sour Cream",
+      "flavour": "Cool, thick, tangy cream that balances spicy, smoky, and starchy dishes.",
+      "storage": "Keep cold in its tub, scoop with a clean spoon, and use by the package date.",
+      "prep": "Stir in off the heat, since boiling makes it curdle, or spoon on cold to finish.",
+      "per100g": {
+        "kcal": 198,
+        "protein": 2.4,
+        "carbs": 4.6,
+        "fat": 19.4
+      },
+      "gramsPerCup": 230,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 171257"
+      }
+    },
     "olive oil": {
       "name": "Olive Oil",
       "flavour": "Fruity, grassy oil with a light peppery note suited to dressings and medium-high heat.",
@@ -1895,6 +1912,23 @@
       "fridgeDays": null,
       "sources": {}
     },
+    "red wine vinegar": {
+      "name": "Red Wine Vinegar",
+      "flavour": "Sharp, fruity, robust acidity that holds up to olive oil, onions, and red meat.",
+      "storage": "Keep tightly capped in a cool dark cupboard.",
+      "prep": "Whisk into vinaigrettes, splash into stews at the end, or soak sliced onions in it.",
+      "per100g": {
+        "kcal": 19,
+        "protein": 0,
+        "carbs": 0.3,
+        "fat": 0
+      },
+      "gramsPerCup": 239,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 172240"
+      }
+    },
     "sherry vinegar": {
       "name": "Sherry Vinegar",
       "flavour": "Nutty, oak-aged acidity with warm complexity and less sweetness than balsamic.",
@@ -2289,6 +2323,23 @@
       "sources": {
         "nutrition": "USDA FoodData Central SR Legacy, FDC ID 170459",
         "fridgeDays": "USDA FoodKeeper, Tomato paste"
+      }
+    },
+    "honey": {
+      "name": "Honey",
+      "flavour": "Floral, thick sweetness that softens acid and heat and browns quickly in a hot pan.",
+      "storage": "Keep sealed at room temperature, and warm the jar gently in water if it crystallises.",
+      "prep": "Whisk into dressings and marinades, or brush on near the end of roasting so it doesn't burn.",
+      "per100g": {
+        "kcal": 304,
+        "protein": 0.3,
+        "carbs": 82.4,
+        "fat": 0
+      },
+      "gramsPerCup": 339,
+      "fridgeDays": null,
+      "sources": {
+        "nutrition": "USDA FoodData Central SR Legacy, FDC ID 169640"
       }
     },
     "fish sauce": {

@@ -7,7 +7,7 @@ cat > "$out/main.swift" <<'SWIFT'
 import Foundation
 
 let items = IngredientCategory.allCases.flatMap { IngredientCatalog.options(for: $0) }
-precondition(items.count == 138 && Set(items).count == 138, "the catalogue changed, so check the icon table")
+precondition(items.count == 141 && Set(items).count == 141, "the catalogue changed, so check the icon table")
 
 let onPlaceholder = items.filter { IngredientIcon.name(for: $0) == IngredientIcon.placeholder }
 precondition(onPlaceholder.isEmpty, "items on the placeholder: \(onPlaceholder)")

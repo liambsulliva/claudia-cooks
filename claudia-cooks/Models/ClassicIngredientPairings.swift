@@ -78,6 +78,7 @@ enum ClassicIngredientPairings {
         ("Blue Cheese", ["Beef", "Hot Sauce"]),
         ("Milk", ["Butter", "Eggs", "Potatoes", "Cheddar"]),
         ("Heavy Cream", ["Mushrooms", "Pasta", "Parmesan", "Garlic", "Leeks", "Potatoes"]),
+        ("Sour Cream", ["Potatoes", "Tortilla", "Mushrooms", "Beef", "Beans", "Paprika", "Lime", "Dill"]),
 
         ("Avocado Oil", ["Lime", "Grapefruit"]),
         ("Coconut Oil", ["Ginger"]),
@@ -111,6 +112,7 @@ enum ClassicIngredientPairings {
         ("Apple Cider Vinegar", ["Mustard"]),
         ("Balsamic", ["Olive Oil"]),
         ("White Wine Vinegar", ["Mustard", "Olive Oil"]),
+        ("Red Wine Vinegar", ["Olive Oil", "Oregano", "Mustard", "Shallot", "Cucumber", "Tomatoes", "Feta"]),
         ("Sherry Vinegar", ["Olive Oil"]),
 
         ("Vegetable Broth", ["Onion"]),
@@ -128,6 +130,7 @@ enum ClassicIngredientPairings {
         ("Peanut Butter", ["Soy Sauce", "Lime", "Coconut Milk"]),
         ("Tomato Paste", ["Onion", "Garlic", "Beef"]),
         ("Fish Sauce", ["Lime", "Garlic"]),
+        ("Honey", ["Mustard", "Soy Sauce", "Garlic", "Lemon", "Carrots", "Salmon", "Chicken", "Goat Cheese"]),
         ("Anchovy Paste", ["Garlic", "Lemon", "Olive Oil"]),
     ]
 

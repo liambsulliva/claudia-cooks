@@ -79,12 +79,12 @@ Check.that(RecipeMacroCalculator.calculate(for: bowl([("200 g", "chicken thighs"
 for (first, second) in [
     ("garlic", "garlic cloves"), ("Chicken", "chicken thighs"), ("Chicken (Thigh)", "boneless chicken thighs"), ("Tomatoes", "cherry tomatoes"), ("Beans", "black beans"), ("Lemon", "lemon juice"), ("Eggs", "egg yolks"),
     ("Onion", "red onion"), ("Olive Oil", "extra virgin olive oil"), ("Chicken Broth", "broth"), ("Thyme", "thyme sprigs"), ("Cheddar", "cheddar cheese"), ("Chicken Broth", "chicken stock"), ("Scallions", "green onions"),
-    ("Nuts (Walnuts)", "chopped walnuts"), ("White Fish (Cod)", "cod fillets"), ("Parsley", "fresh parsley")
+    ("Nuts (Walnuts)", "chopped walnuts"), ("White Fish (Cod)", "cod fillets"), ("Parsley", "fresh parsley"), ("Honey", "raw honey"), ("Sour Cream", "light sour cream")
 ] { Check.that(IngredientContextSubject.isSameIngredient(first, second) && IngredientContextSubject.isSameIngredient(second, first), "\(first) is not \(second)") }
 for (first, second) in [
     ("Chicken", "chicken broth"), ("Rice", "rice vinegar"), ("Rice", "rice noodles"), ("cloves", "garlic cloves"), ("ground cloves", "garlic cloves"), ("Tomatoes", "tomato paste"), ("Butter", "peanut butter"), ("Butter", "almond butter"),
     ("Potatoes", "sweet potato"), ("Beans", "green beans"), ("Coconut Milk", "coconut oil"), ("Garlic", "garlic powder"), ("Mushrooms", "mushroom powder"), ("Onion", "green onions"), ("Lemon", "lemongrass"), ("Egg", "eggplant"),
-    ("Celery", "celery root"), ("Peas", "chickpeas"), ("Peas", "snow peas"), ("Parsley", "dried parsley"), ("Nuts", "peanut butter"), ("Milk", "oat milk")
+    ("Celery", "celery root"), ("Peas", "chickpeas"), ("Peas", "snow peas"), ("Parsley", "dried parsley"), ("Nuts", "peanut butter"), ("Milk", "oat milk"), ("Heavy Cream", "sour cream"), ("Honey", "honey mustard"), ("Red Wine", "red wine vinegar")
 ] { Check.that(!IngredientContextSubject.isSameIngredient(first, second), "\(first) counts as \(second)") }
 
 // MARK: - Notes, choices and plurals

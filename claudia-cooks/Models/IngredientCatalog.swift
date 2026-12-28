@@ -63,7 +63,7 @@ enum IngredientCatalog {
                 ),
                 IngredientOptionGroup(
                     subgroup: "Milk & Cream",
-                    options: ["Milk", "Heavy Cream"]
+                    options: ["Milk", "Heavy Cream", "Sour Cream"]
                 ),
             ]
         case .fats:
@@ -111,7 +111,7 @@ enum IngredientCatalog {
             [
                 IngredientOptionGroup(
                     subgroup: "Vinegar",
-                    options: ["Rice Vinegar", "Apple Cider Vinegar", "Balsamic", "White Wine Vinegar", "Sherry Vinegar"]
+                    options: ["Rice Vinegar", "Apple Cider Vinegar", "Balsamic", "White Wine Vinegar", "Red Wine Vinegar", "Sherry Vinegar"]
                 ),
                 IngredientOptionGroup(
                     subgroup: "Citrus",
@@ -137,7 +137,7 @@ enum IngredientCatalog {
             [
                 IngredientOptionGroup(
                     subgroup: "Condiments",
-                    options: ["Soy Sauce", "Mustard", "Hot Sauce", "Tahini", "Peanut Butter", "Tomato Paste"]
+                    options: ["Soy Sauce", "Mustard", "Hot Sauce", "Tahini", "Peanut Butter", "Tomato Paste", "Honey"]
                 ),
                 IngredientOptionGroup(
                     subgroup: "Umami Boosters",

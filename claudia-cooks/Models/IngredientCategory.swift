@@ -66,8 +66,8 @@ enum IngredientCategory: String, CaseIterable, Identifiable, Hashable, Codable, 
 
     var maxSelectionCount: Int {
         switch self {
-        case .protein, .carbs, .dairy, .fats, .acids, .liquids: 2
-        case .aromatics, .enhancers: 3
+        case .protein, .carbs, .fats, .acids, .liquids: 2
+        case .dairy, .aromatics, .enhancers: 3
         case .produce, .spices: 4
         }
     }
