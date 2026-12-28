@@ -172,10 +172,7 @@ struct RecipeRows: View {
 struct SettingsLabel: View {
     var body: some View {
         SolarIcon("solar-settings", size: 22)
-            .foregroundStyle(Color.appText)
-            .frame(width: 44, height: 44)
-            .background(Color.appDock, in: .leaf(6, 22))
-            .contentShape(.leaf(6, 22))
+            .topButtonShape()
     }
 }
 

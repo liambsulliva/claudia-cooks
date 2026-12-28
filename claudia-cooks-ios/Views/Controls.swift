@@ -17,10 +17,17 @@ struct TopButtonLabel: View {
     var body: some View {
         Image(systemName: systemImage)
             .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(Color.appText)
+            .topButtonShape()
+    }
+}
+
+extension View {
+    //* the round button of the top bar, where the leaf shape is left to chips, cards and actions
+    func topButtonShape() -> some View {
+        foregroundStyle(Color.appText)
             .frame(width: 44, height: 44)
-            .background(Color.appDock, in: .leaf(6, 22))
-            .contentShape(.leaf(6, 22))
+            .background(Color.appDock, in: .circle)
+            .contentShape(.circle)
     }
 }
 
