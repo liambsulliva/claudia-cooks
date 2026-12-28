@@ -37,7 +37,7 @@ export const keep = {
   title: "Keep every recipe",
   graph: "See which ingredients your recipes share",
   graphAlt:
-    "A graph that links chicken, garlic and bell pepper to the ingredients they are cooked with",
+    "A graph of seven recipes, with garlic linked to tomatoes, onion, feta and beef broth",
   markdown: "Saved as Markdown files",
   diary: "Copy ingredients into MyFitnessPal",
   diaryText:
