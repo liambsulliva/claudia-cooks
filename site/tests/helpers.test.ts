@@ -27,7 +27,12 @@ it("splits text into tokens that join back into the same text", () => {
     " de",
     " ajo",
   ]);
+  const german = [
+    "Frühlingszwiebeln, in Ringe geschnitten",
+    "1 TL Kreuzkümmel ",
+  ];
   translations
     .flatMap(({ ingredients, steps }) => [...ingredients, ...steps])
+    .concat(german)
     .forEach((line) => expect(textTokens(line).join("")).toBe(line));
 });

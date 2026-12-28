@@ -109,7 +109,7 @@
 
 	<article
 		bind:this={sheet}
-		class="relative mx-auto aspect-[17/22] w-full rounded-[14px] bg-white p-4 font-paper text-[0.93rem] leading-[1.55] text-ink shadow-[0_1px_2px_rgb(38_62_50/0.16)] [--step-tile:#f1b272] xs:p-[1.2rem] sm:max-w-[32rem] sm:px-8 sm:py-6 sm:text-[1.08rem] sm:leading-[1.5] lg:mr-0"
+		class="relative mx-auto aspect-[17/22] w-full rounded-[14px] bg-white p-4 font-paper text-[0.93rem] leading-[1.55] wrap-break-word text-ink shadow-[0_1px_2px_rgb(38_62_50/0.16)] [--step-tile:#f1b272] xs:p-[1.2rem] sm:max-w-[32rem] sm:px-8 sm:py-6 sm:text-[1.08rem] sm:leading-[1.43] lg:mr-0 [&:lang(de)]:hyphens-auto"
 		lang={translations[shown].code}
 		aria-busy={isWriting}
 		data-paper="translated"
@@ -150,10 +150,3 @@
 		{/if}
 	</article>
 </div>
-
-<style>
-	[lang='ja'] :is(h3, h4) {
-		font-family: system-ui, sans-serif;
-		letter-spacing: 0;
-	}
-</style>
