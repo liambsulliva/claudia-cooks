@@ -17,10 +17,14 @@ final class EnginePause {
     @ObservationIgnored private var isInBackground = false
     @ObservationIgnored private var isInactive = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+    @ObservationIgnored private var unloadTask: Task<Void, Never>?
+    // iOS lets an app run for about 30 seconds after it leaves the screen
+    private static let secondsKeptInBackground = 20
 
     var allowsWarmUps: Bool {
         let info = ProcessInfo.processInfo
-        return !isInBackground && !info.isLowPowerModeEnabled && info.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
+        return !EngineTest.isRunning && !isInBackground && !info.isLowPowerModeEnabled && info.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
     }
 
     func start() {
@@ -36,25 +40,50 @@ final class EnginePause {
         observe(UIApplication.didEnterBackgroundNotification) { pause in
             pause.isInBackground = true
             pause.update()
-            Self.freeMemoryIfIdle()
+            TurboFieldfareBackend.shared.pauseWarmUps()
+            pause.unloadSoon()
         }
         observe(UIApplication.willEnterForegroundNotification) { pause in
             pause.isInBackground = false
+            pause.unloadTask?.cancel()
             pause.update()
+            TurboFieldfareBackend.shared.resumeWarmUps()
         }
         observe(UIApplication.didReceiveMemoryWarningNotification) { _ in
-            Self.freeMemoryIfIdle()
+            Task { await Self.freeMemoryIfIdle() }
         }
         observe(ProcessInfo.thermalStateDidChangeNotification) { $0.checkHeat() }
         checkHeat()
     }
 
-    private static func freeMemoryIfIdle() {
-        Task {
-            await TurboFieldfareServerController.shared.stopIfIdle()
-            guard await !InferenceActivityTracker.shared.isBusy else { return }
-            await MLXModelCache.shared.unload()
+    //* a quick look at another app keeps the model loaded
+    private func unloadSoon() {
+        unloadTask?.cancel()
+        endBackgroundTask()
+        backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in
+            MainActor.assumeIsolated { self?.endBackgroundTask() }
         }
+        unloadTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.secondsKeptInBackground))
+            if !Task.isCancelled { await Self.freeMemoryIfIdle() }
+            if !Task.isCancelled { self?.endBackgroundTask() }
+        }
+    }
+
+    private func endBackgroundTask() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
+    }
+
+    private static func freeMemoryIfIdle() async {
+        //! a prompt held at the GPU gate keeps the engine alive, and unloading it now would load a second one next to it
+        guard !TurboFieldfareBackend.shared.isReadingAhead else { return }
+        if await TurboFieldfareServerController.shared.stopIfIdle() {
+            TurboFieldfareBackend.shared.engineDidUnload()
+        }
+        guard await !InferenceActivityTracker.shared.isBusy else { return }
+        await MLXModelCache.shared.unload()
     }
 
     private func checkHeat() {

@@ -66,8 +66,9 @@ actor TurboFieldfareServerController {
     }
 
     //* gives the memory back while nothing is being written
-    func stopIfIdle() async {
-        guard loading == nil, await !InferenceActivityTracker.shared.isBusy else { return }
+    func stopIfIdle() async -> Bool {
+        guard session != nil, loading == nil, await !InferenceActivityTracker.shared.isBusy else { return false }
         session = nil
+        return true
     }
 }

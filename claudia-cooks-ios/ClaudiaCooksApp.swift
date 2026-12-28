@@ -22,9 +22,7 @@ struct ClaudiaCooksApp: App {
             RootView(libraryStore: libraryStore)
                 .environment(libraryStore)
                 .environment(ingredientCatalog)
-                #if DEBUG
                 .task { await EngineTest.runIfAsked() }
-                #endif
         }
     }
 }

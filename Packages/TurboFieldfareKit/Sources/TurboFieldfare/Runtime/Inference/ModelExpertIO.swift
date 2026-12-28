@@ -178,6 +178,16 @@ extension Model {
         (try? routedExpertStreamer(layer: layer).canMapExperts) == true
     }
 
+    func unmapRoutedExperts(layer: Int) {
+        streamersQueue.sync { streamersBox.streamers[layer] }?.unmapExperts()
+    }
+
+    //* a free Apple account can't sign the wider address space an iPhone needs for this
+    var hasAddressesForEveryExpert: Bool {
+        let bytes = packedExpertsLayout.numLayers * packedExpertsLayout.expertsPerLayer * Int(packedExpertsLayout.expertStride)
+        return MappedExperts.hasAddresses(for: bytes + 4 * MappedExperts.spareAddressBytes)
+    }
+
     func mappedRoutedExperts(layer: Int, experts: [Int]) throws -> [TensorView] {
         Self.makeExpertViews(try routedExpertStreamer(layer: layer).mappedBuffers(experts: experts), layer: layer, experts: experts)
     }

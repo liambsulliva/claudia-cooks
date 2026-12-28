@@ -93,11 +93,7 @@ final class EngineLog {
         return max(1, Int(((expected - date.timeIntervalSince(requestStarted)) / 60).rounded(.up)))
     }
 
-    //* the last request's numbers in one line, for the engine test
-    var lastLine: String {
-        guard let entry = entries.last, let data = try? JSONEncoder().encode(entry) else { return "" }
-        return String(decoding: data, as: UTF8.self)
-    }
+    var last: Entry? { entries.last }
 
     private static var footprint: Int {
         var info = task_vm_info_data_t()

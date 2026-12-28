@@ -197,6 +197,21 @@ backend.restoreWarmPrefix()
 await until("the edit prompt went back") { FakeServer.requests.count == before + 1 }
 precondition(FakeServer.requests.last!.text.hasSuffix("Edit request: ") && FakeServer.requests.last!.text.contains("T: \(soup.title)"))
 
+// on a phone a prompt being read finishes first, since the next one starts with the same words
+backend.cancelPendingPrewarm()
+TurboFieldfareBackend.letsReadsFinish = true
+FakeServer.warmUpDelay = 1.5
+let phoneStart = FakeServer.requests.count
+backend.prewarmGenerationPrefix(for: .braises, selections: chicken)
+await until("the braise was read early") { FakeServer.requests.count == phoneStart + 1 }
+backend.prewarmGenerationPrefix(for: .braises, selections: beef)
+try await Task.sleep(for: .milliseconds(700))
+precondition(FakeServer.requests.count == phoneStart + 1, "the second prompt didn't wait for the first")
+await until("the second braise was read") { FakeServer.requests.count == phoneStart + 2 }
+_ = try await backend.generateRecipe(framework: .braises, selections: select(["Pork"]), onPartialResponse: nil)
+precondition(FakeServer.requests[phoneStart...].prefix(3).allSatisfy { $0.isFinished && !$0.isStopped }, "a phone dropped a prompt it had read")
+precondition(!FakeServer.requests[phoneStart + 2].isWarmUp, "the recipe didn't follow the prompt being read")
+
 backend.cancelPendingPrewarm()
 await controller.stop()
 print("Warm-up checks passed")

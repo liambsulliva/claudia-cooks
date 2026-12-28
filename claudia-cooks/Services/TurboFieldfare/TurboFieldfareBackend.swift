@@ -46,6 +46,13 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let macroPromptMode: RecipeMacroCalculator.MacroPromptMode
         let preferences: String?
         let ingredientPrefix: String?
+
+        var instructions: PrefixCacheKey {
+            PrefixCacheKey(
+                framework: framework, language: language, measurementSystem: measurementSystem,
+                macroPromptMode: macroPromptMode, preferences: preferences, ingredientPrefix: nil
+            )
+        }
     }
 
     //* a prompt the server reads before anyone asks for it
@@ -66,6 +73,12 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 return false
             }
         }
+
+        //* recipes with the same instructions differ only in their ingredients, which come last
+        func sharesStart(with wanted: WarmPrompt) -> Bool {
+            guard case .recipe(let read) = self, case .recipe(let wanted) = wanted else { return false }
+            return read.instructions == wanted.instructions
+        }
     }
 
     private let serverController: TurboFieldfareServerController
@@ -76,6 +89,15 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     private var prewarmTask: Task<Void, Never>?
     //* what the warm-up in flight has sent, nil while it still waits to start
     private var promptBeingRead: WarmPrompt?
+    private var readingTask: Task<Void, Never>?
+    #if os(iOS)
+    //! a phone reads a prompt in one piece, so stopping it saves no time and drops the start the next prompt shares
+    static var letsReadsFinish = true
+    //* a warm-up that was stopped or lost while the app was off screen
+    private var owesWarmUp = false
+    #else
+    static var letsReadsFinish = false
+    #endif
     //* the recipe whose edits are warm, with the prompt it was written from
     private var recipeReadyToEdit: (recipe: GeneratedRecipe, key: PrefixCacheKey)?
     private var prewarmGeneration = 0
@@ -91,16 +113,45 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         prewarmGeneration &+= 1
         prewarmTask?.cancel()
         prewarmTask = nil
+        readingTask?.cancel()
+        readingTask = nil
         promptBeingRead = nil
+    }
+
+    #if os(iOS)
+    var isReadingAhead: Bool { promptBeingRead != nil }
+
+    //* a prompt already being read waits at the GPU gate instead
+    func pauseWarmUps() {
+        guard hasPendingPrewarm, !isReadingAhead else { return }
+        cancelPendingPrewarm()
+        owesWarmUp = true
+    }
+
+    func engineDidUnload() {
+        cancelPendingPrewarm()
+        warmedPrefixKey = nil
+        owesWarmUp = true
+    }
+
+    func resumeWarmUps() {
+        guard owesWarmUp else { return }
+        owesWarmUp = false
+        restoreWarmPrefix()
+    }
+    #endif
+
+    private func sharesStartBeingRead(_ prompt: WarmPrompt) -> Bool {
+        Self.letsReadsFinish && promptBeingRead?.sharesStart(with: prompt) == true
     }
 
     //* a warm-up already reading this prompt gets to finish, since stopping it drops what the server has read
     private func finishWarmUp(reading prompt: WarmPrompt) async throws {
-        if let promptBeingRead, promptBeingRead.covers(prompt), let prewarmTask {
+        if let promptBeingRead, promptBeingRead.covers(prompt) || sharesStartBeingRead(prompt), let readingTask {
             await withTaskCancellationHandler {
-                await prewarmTask.value
+                await readingTask.value
             } onCancel: {
-                prewarmTask.cancel()
+                readingTask.cancel()
             }
             try Task.checkCancellation()
         }
@@ -189,16 +240,23 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     }
 
     private func warmUp(_ prompt: WarmPrompt, messages: [ChatMessage], after debounceDelay: Duration) {
-        cancelPendingPrewarm()
         #if os(iOS)
-        guard EnginePause.shared.allowsWarmUps else { return }
+        guard EnginePause.shared.allowsWarmUps else { return cancelPendingPrewarm() }
         #endif
+        let earlierRead = sharesStartBeingRead(prompt) ? readingTask : nil
+        if earlierRead == nil {
+            cancelPendingPrewarm()
+        } else {
+            prewarmGeneration &+= 1
+            if prewarmTask != readingTask { prewarmTask?.cancel() }
+        }
         let generation = prewarmGeneration
         prewarmTask = Task { [weak self] in
             defer {
                 if let self, self.prewarmGeneration == generation {
                     self.prewarmTask = nil
                     self.promptBeingRead = nil
+                    self.readingTask = nil
                 }
             }
 
@@ -207,6 +265,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             } catch {
                 return
             }
+            await earlierRead?.value
 
             guard let self, self.shouldCommitPrewarm(generation: generation) else {
                 return
@@ -217,12 +276,13 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
             do {
                 let connection = try await self.serverController.ensureRunning()
-                guard self.shouldCommitPrewarm(generation: generation),
-                      await !InferenceActivityTracker.shared.isBusy else {
+                guard await !InferenceActivityTracker.shared.isBusy,
+                      self.shouldCommitPrewarm(generation: generation) else {
                     return
                 }
 
                 self.promptBeingRead = prompt
+                self.readingTask = self.prewarmTask
                 //! the server drops its cached prefix when a request is cancelled
                 self.warmedPrefixKey = nil
                 _ = try await self.streamChatCompletion(

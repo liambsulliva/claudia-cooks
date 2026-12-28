@@ -70,7 +70,12 @@ public enum ExpertCachePolicy: String, Sendable {
 
 /// `pread`-based routed-expert streamer with a fixed per-layer slot cache.
 public final class PreadExpertStreamer: @unchecked Sendable {
+    #if os(iOS)
+    //! an iPhone app has a few GB of addresses, and wider steps between slots waste some of them
+    public static let scratchAlignment = 16 * 1024
+    #else
     public static let scratchAlignment = 2 * 1024 * 1024
+    #endif
     public static var cachePolicyDefault: ExpertCachePolicy { .lfu }
 
     public let layout: StreamLayout
@@ -84,17 +89,32 @@ public final class PreadExpertStreamer: @unchecked Sendable {
     private var slotBuffers: [MTLBuffer]
 
     //* experts bound where they lie in the mapped file, read into the file cache first when missing
-    private lazy var mappedExperts = MappedExperts(fd: fd, layout: layout, device: slotBuffers[0].device, pageSize: Int(getpagesize()))
+    private var mappedExperts: MappedExperts?
+
+    //! call with cacheLock held
+    private func mapExperts() -> MappedExperts? {
+        if mappedExperts == nil {
+            mappedExperts = MappedExperts(fd: fd, layout: layout, device: slotBuffers[0].device, pageSize: Int(getpagesize()))
+        }
+        return mappedExperts
+    }
+
+    //! only once every command buffer that uses the mapped experts has finished
+    func unmapExperts() {
+        cacheLock.lock()
+        mappedExperts = nil
+        cacheLock.unlock()
+    }
 
     var canMapExperts: Bool {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        return mappedExperts != nil
+        return mapExperts() != nil
     }
 
     func mappedBuffers(experts: [Int]) throws -> [(buffer: MTLBuffer, offset: UInt64, size: UInt64)] {
         cacheLock.lock()
-        let found = mappedExperts
+        let found = mapExperts()
         cacheLock.unlock()
         guard let mapped = found else { throw StreamerError.bufferWrapFailed }
         let missing = experts.filter { !mapped.isResident($0) }
@@ -585,6 +605,16 @@ final class MappedExperts: @unchecked Sendable {
     /// as every page, at a fraction of the `mincore` cost.
     static let residencyProbes = 8
 
+    //* left free for everything else the app allocates
+    static let spareAddressBytes = 512 * 1024 * 1024
+
+    //* whether one free range of addresses is that long, which takes no memory to find out
+    static func hasAddresses(for bytes: Int) -> Bool {
+        guard let range = mmap(nil, bytes, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0), range != MAP_FAILED else { return false }
+        munmap(range, bytes)
+        return true
+    }
+
     let buffers: [MTLBuffer]
     private let mapping: Mapping
     private let expertStarts: [UnsafeMutableRawPointer]
@@ -606,7 +636,8 @@ final class MappedExperts: @unchecked Sendable {
             return nil
         }
         let mappedBytes = Int(last) + length
-        guard let raw = mmap(nil, mappedBytes, PROT_READ, MAP_SHARED, fd, off_t(layout.streamOffset)),
+        guard Self.hasAddresses(for: mappedBytes + Self.spareAddressBytes),
+              let raw = mmap(nil, mappedBytes, PROT_READ, MAP_SHARED, fd, off_t(layout.streamOffset)),
               raw != MAP_FAILED else { return nil }
         let mapping = Mapping(base: raw, bytes: mappedBytes)
         var buffers: [MTLBuffer] = []

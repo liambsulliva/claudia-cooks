@@ -10,12 +10,23 @@ engine=Packages/TurboFieldfareKit/Sources/TurboFieldfare
     awk '/^public enum ExpertCachePolicy/,/^}/' "$engine/Infrastructure/Streaming/PreadExpertStreamer.swift"
 } > "$out/policies.swift"
 cat > "$out/main.swift" <<'SWIFT'
+import Foundation
 import TurboFieldfare
 
-let phone = RuntimeConfiguration.phone
-precondition(phone.headPath == .logits, "the engine would refuse every recipe")
-precondition(phone.prefillPolicy == .chunked)
-print("The phone's engine settings allow sampling with \(phone.expertCacheSlots) expert slots")
+for setup in EngineSetup.allCases {
+    let phone = setup.configuration
+    precondition(phone.headPath == .logits, "\(setup) would refuse every recipe")
+    precondition(phone.prefillPolicy == .chunked)
+    precondition(!phone.fastPrefill || (phone.prefillChunkTokens == 1024 && !phone.mapsExpertsWhileWriting))
+}
+precondition(EngineSetup.chosen == .small)
+EngineSetup.fast32.save(recipeSeconds: 80)
+EngineSetup.fast16.save(recipeSeconds: 70)
+EngineSetup.fast16.save(recipeSeconds: nil)
+let scores = UserDefaults.standard.dictionary(forKey: "engineScores1") as? [String: Double]
+UserDefaults.standard.removeObject(forKey: "engineScores1")
+precondition(scores == ["fast32": 80], "a setup that failed keeps its old score")
+print("All \(EngineSetup.allCases.count) of the phone's engine setups allow sampling")
 SWIFT
 swiftc -swift-version 6 -parse-as-library -emit-library -static -emit-module -module-name TurboFieldfare \
     -emit-module-path "$out/TurboFieldfare.swiftmodule" -o "$out/libTurboFieldfare.a" "$out/policies.swift" \

@@ -64,6 +64,8 @@ public struct RuntimeConfiguration: Sendable, Equatable {
     public let earlyExpertRead: RuntimeEarlyExpertRead
     //* reads prompts in batches, with the experts used where they lie in the model file
     public let fastPrefill: Bool
+    //* with fast prefill, keeps every expert mapped while writing too, where the address space has room for them
+    public let mapsExpertsWhileWriting: Bool
 
     public init(expertCacheSlots: Int = 16,
                 expertCachePolicy: RuntimeExpertCachePolicy = .lfu,
@@ -73,7 +75,8 @@ public struct RuntimeConfiguration: Sendable, Equatable {
                 prefillAttentionPath: RuntimePrefillAttentionPath = .fullTensorOps2DPreferred,
                 forceLogitsHead: Bool = false,
                 earlyExpertRead: RuntimeEarlyExpertRead = .off,
-                fastPrefill: Bool = false) {
+                fastPrefill: Bool = false,
+                mapsExpertsWhileWriting: Bool = true) {
         precondition(Self.allowedExpertCacheSlots.contains(expertCacheSlots),
                      "unsupported expert-cache slot count")
         precondition(Self.allowedPrefillChunkTokens.contains(prefillChunkTokens),
@@ -87,6 +90,7 @@ public struct RuntimeConfiguration: Sendable, Equatable {
         self.headPath = forceLogitsHead ? .logits : .fusedRows
         self.earlyExpertRead = earlyExpertRead
         self.fastPrefill = fastPrefill
+        self.mapsExpertsWhileWriting = mapsExpertsWhileWriting
     }
 
     public static var production: RuntimeConfiguration {

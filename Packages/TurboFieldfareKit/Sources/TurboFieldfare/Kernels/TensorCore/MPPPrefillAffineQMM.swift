@@ -174,7 +174,7 @@ final class MPPPrefillAffineQMM {
                      m: m, n: n, k: k)
         }
         encoder.endEncoding()
-        commandBuffer.commit()
+        GPUGate.shared.commit(commandBuffer)
         commandBuffer.waitUntilCompleted()
         return commandBuffer.status == .completed
             && memcmp(yReference.contents(), yCandidate.contents(), yBytes) == 0

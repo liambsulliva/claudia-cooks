@@ -213,6 +213,8 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     private let effectiveScaleBuffers: [MTLBuffer]
     //* fast prefill, where every kernel falls back to the usual path when the GPU can't build it
     private let usesFastPrefill: Bool
+    //* otherwise a layer is mapped only while a prompt passes through it, and writing copies experts into slots
+    private let keepsExpertsMapped: Bool
     private let batchedRouted: PrefillBatchedRoutedExperts?
     private let batchedRoutedScratch: PrefillBatchedRoutedExperts.Scratch?
     private let batchedProjections: MPPPrefillAffineQMM?
@@ -292,6 +294,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             : nil
         let runsBatchedRouted = batchedRouted?.supports(d: cfg.hiddenSize, f: cfg.moeIntermediateSize) == true
         self.usesFastPrefill = isFast
+        self.keepsExpertsMapped = isFast && runtimeConfiguration.mapsExpertsWhileWriting && model.hasAddressesForEveryExpert
         self.batchedRouted = runsBatchedRouted ? batchedRouted : nil
         self.batchedRoutedScratch = runsBatchedRouted
             ? try PrefillBatchedRoutedExperts.makeScratch(device: context.device, d: cfg.hiddenSize, f: cfg.moeIntermediateSize)
@@ -976,7 +979,10 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
 
         //* mapped experts need no slot freed, so a layer's buffers are only waited for with the next layer's routing
         var unwaited: [MTLCommandBuffer] = []
-        defer { for buffer in unwaited { waitUntilCompleted(buffer) } }
+        defer {
+            for buffer in unwaited { waitUntilCompleted(buffer) }
+            if usesFastPrefill && !keepsExpertsMapped { (0..<cfg.numLayers).forEach(model.unmapRoutedExperts) }
+        }
         for L in 0..<cfg.numLayers {
             model.beginOpeningRoutedExpertStreamer(layer: L)
             let mapsExperts = usesFastPrefill && model.canMapRoutedExperts(layer: L)
@@ -1150,6 +1156,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                     // the queue runs in order, so everything sent before this buffer has finished too
                     for finished in unwaited { try waitForCompletion(finished) }
                     unwaited.removeAll()
+                    if mapsExperts && !keepsExpertsMapped && L > 0 { model.unmapRoutedExperts(layer: L - 1) }
 
                     let routeCount = t * cfg.topKExperts
                     let idPtr = scratch.routeIDs.contents()
@@ -1766,7 +1773,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
 
             let routedOffsets = model.routedExpertOffsets(layer: L)
             let topK = UInt32(cfg.topKExperts)
-            let mapsExperts = usesFastPrefill && model.canMapRoutedExperts(layer: L)
+            let mapsExperts = keepsExpertsMapped && model.canMapRoutedExperts(layer: L)
             let canPlanPhase1HitSplit =
                 cfg.topKExperts <= MoE.maxStreamedExperts && !mapsExperts
             let plannedFetch = canPlanPhase1HitSplit
