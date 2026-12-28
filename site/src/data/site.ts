@@ -5,9 +5,13 @@ export const site = {
   description:
     "A Mac app that writes recipes from the ingredients you pick, with Gemma 4 running on your Mac.",
   requirements: "Apple Silicon, macOS 26.4 or later, 8 GB of memory",
+  iosRequirements: "iPhone 15 Pro or later, iOS 26 or later",
   downloadSize: "15 GB",
   freeSpace: "16 GB",
 };
+
+// TODO: set this to the iPhone app's page once it has one
+export const iosDownload: string | null = null;
 
 export const links = {
   repo,
