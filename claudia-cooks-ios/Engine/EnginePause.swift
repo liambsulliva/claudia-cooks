@@ -18,6 +18,11 @@ final class EnginePause {
     @ObservationIgnored private var isInactive = false
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
+    var allowsWarmUps: Bool {
+        let info = ProcessInfo.processInfo
+        return !isInBackground && !info.isLowPowerModeEnabled && info.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue
+    }
+
     func start() {
         guard observers.isEmpty else { return }
         observe(UIApplication.willResignActiveNotification) { pause in
