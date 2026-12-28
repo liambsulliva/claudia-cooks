@@ -181,7 +181,7 @@ enum RecipeMarkdownDiffRenderer {
         var number = 0
         let items = lines.map { line -> String in
             if line.proposed != nil { number += 1 }
-            let marker = isOrdered ? (line.proposed == nil ? "" : "\(number).") : "•"
+            let marker = isOrdered ? (line.proposed == nil ? "" : "\(number)") : "•"
             return lineHTML(
                 before: line.base,
                 original: line.base == nil ? nil : originals.next(),

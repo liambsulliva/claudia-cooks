@@ -17,4 +17,16 @@ extension RecipeFramework {
         case .bakes: "#5A3D72"
         }
     }
+
+    //* the card color, behind the step numbers
+    var htmlFillHex: String {
+        switch self {
+        case .handhelds: "#ECCA78"
+        case .bowls: "#AFC587"
+        case .soups: "#F1B272"
+        case .sautes: "#EE9A7B"
+        case .braises: "#D99CB3"
+        case .bakes: "#C6ADD6"
+        }
+    }
 }
