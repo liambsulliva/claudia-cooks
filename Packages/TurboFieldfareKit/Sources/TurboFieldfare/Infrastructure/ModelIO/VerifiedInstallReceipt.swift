@@ -120,8 +120,16 @@ public enum VerifiedInstallReceiptReader {
             throw ModelError.trustedReceiptInvalid(detail: "manifest SHA mismatch")
         }
 
-        let actualPath = directoryURL.standardizedFileURL.path
-        guard receipt.modelDirectoryPath == actualPath else {
+        let actual = directoryURL.standardizedFileURL
+        #if os(iOS)
+        // iOS gives the app container a new path on every update, so only the
+        // model's own folder name can be compared.
+        let isSameDirectory = URL(fileURLWithPath: receipt.modelDirectoryPath).lastPathComponent
+            == actual.lastPathComponent
+        #else
+        let isSameDirectory = receipt.modelDirectoryPath == actual.path
+        #endif
+        guard isSameDirectory else {
             throw ModelError.trustedReceiptInvalid(detail: "model directory mismatch")
         }
     }

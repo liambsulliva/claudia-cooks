@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import NIOCore
 import NIOHTTP1
@@ -931,3 +932,4 @@ private final class StreamState: @unchecked Sendable {
         }
     }
 }
+#endif

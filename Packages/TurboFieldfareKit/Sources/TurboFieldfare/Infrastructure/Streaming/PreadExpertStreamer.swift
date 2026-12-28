@@ -505,6 +505,8 @@ public final class PreadExpertStreamer: @unchecked Sendable {
                 count - filled,
                 off_t(fileOffset) + off_t(filled))
             if readCount < 0 {
+                // A signal can interrupt a read, and nothing was lost.
+                if errno == EINTR { continue }
                 throw StreamerError.preadFailed(errno: errno)
             }
             if readCount == 0 {

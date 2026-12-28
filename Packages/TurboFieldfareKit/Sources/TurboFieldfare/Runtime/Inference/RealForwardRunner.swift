@@ -1113,7 +1113,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                         topK: UInt32(cfg.topKExperts),
                         hiddenStrideElements: UInt32(D))
 
-                    cb.commit()
+                    GPUGate.shared.commit(cb)
                     try waitForCompletion(cb)
 
                     let routeCount = t * cfg.topKExperts
@@ -1180,7 +1180,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                            t: UInt32(t),
                                            d: UInt32(D),
                                            eps: eps)
-                    sharedCB.commit()
+                    GPUGate.shared.commit(sharedCB)
                     try waitForCompletion(sharedCB)
 
                     let metadata = try prefillGroupedMoE.makeStreamedMetadataBuffers(
@@ -1310,7 +1310,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                             binding: fetch.binding,
                             params: streamedParams,
                             pairMicrobatchRows: scratch.layout.routedPairMicrobatchRows)
-                        tileCB.commit()
+                        GPUGate.shared.commit(tileCB)
                         pendingTiles.append(PendingPrefillTile(tileIndex: tileIndex,
                                                                commandBuffer: tileCB,
                                                                fetch: fetch,
@@ -1350,7 +1350,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                             hiddenStrideElements: UInt32(D),
                                             eps: eps,
                                             layerScalar: Quantization.bf16ToFloat(scalarBits))
-                    tailCB.commit()
+                    GPUGate.shared.commit(tailCB)
                     try withExtendedLifetime(metadata) {
                         try waitForCompletion(tailCB)
                     }
@@ -1407,7 +1407,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                                  vocab: UInt32(cfg.vocabSize),
                                                  rmsEps: eps)
             }
-            finalCB.commit()
+            GPUGate.shared.commit(finalCB)
             try waitForCompletion(finalCB)
             if outputMode == .greedyIfAvailable, useFusedGreedyHead {
                 lastGreedyToken = greedyTokenBuf.contents().load(as: UInt32.self)
@@ -1665,7 +1665,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                     outLogits: nextLayerScores,
                     numExperts: UInt32(cfg.numExperts), d: D)
             }
-            cb.commit()
+            GPUGate.shared.commit(cb)
             let tWait = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
             waitUntilCompleted(cb)
             let waitNanos = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tWait
@@ -1804,9 +1804,9 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             let sharedCB = ctx.queue.makeCommandBuffer()!
             gSharedFFN(sharedCB)
             gSharedNorm(sharedCB)
-            sharedCB.commit()
+            GPUGate.shared.commit(sharedCB)
             if let cb = phase1HitCB {
-                cb.commit()
+                GPUGate.shared.commit(cb)
             }
             if rdadviseEnabled && rdadvisePolicyMode != .off {
                 let requestedMisses = plannedFetch?.misses.count ?? experts.count
@@ -1907,7 +1907,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                                    f: FmoE,
                                                    topK: topK)
             gTail(routedCB)
-            routedCB.commit()
+            GPUGate.shared.commit(routedCB)
             precondition(pendingRoutedCommand == nil,
                          "routed command-buffer pipeline drained before queuing the next layer")
             pendingRoutedCommand = PendingRoutedCommand(
@@ -1972,7 +1972,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     private func runSync(_ body: (MTLCommandBuffer) -> Void) throws {
         let cb = ctx.queue.makeCommandBuffer()!
         body(cb)
-        cb.commit()
+        GPUGate.shared.commit(cb)
         try waitForCompletion(cb)
     }
 
