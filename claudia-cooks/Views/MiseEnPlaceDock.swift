@@ -281,7 +281,7 @@ struct MiseEnPlaceDock: View {
                 .controlSize(.small)
                 .tint(.appSecondaryText)
                 .frame(width: 32, height: 32)
-                .background(Color.appFaint, in: .leafAction)
+                .background(Color.appFaint, in: .circle)
                 .accessibilityLabel("Waiting for the model")
                 .help("Waiting for the model (⌘. to stop)")
         case .stop:
@@ -290,8 +290,8 @@ struct MiseEnPlaceDock: View {
                     .fill(.white)
                     .frame(width: 8, height: 8)
                     .frame(width: 32, height: 32)
-                    .background(Color(red: 0.824, green: 0.29, blue: 0.294), in: .leafAction)
-                    .contentShape(.leafAction)
+                    .background(Color(red: 0.824, green: 0.29, blue: 0.294), in: .circle)
+                    .contentShape(.circle)
             }
             .buttonStyle(.press)
             .clickablePointer()
@@ -303,7 +303,7 @@ struct MiseEnPlaceDock: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Color.appInk)
                     .frame(width: 32, height: 32)
-                    .background(framework.accentColor, in: .leafAction)
+                    .background(framework.accentColor, in: .circle)
                     .opacity(viewModel.canReviewPendingRecipeEdit ? 1 : 0.45)
             }
             .buttonStyle(.press)
@@ -318,7 +318,7 @@ struct MiseEnPlaceDock: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Color.appInk)
                     .frame(width: 32, height: 32)
-                    .background(framework.accentColor, in: .leafAction)
+                    .background(framework.accentColor, in: .circle)
                     .opacity(canSubmitPrompt ? 1 : 0.45)
             }
             .buttonStyle(.press)
