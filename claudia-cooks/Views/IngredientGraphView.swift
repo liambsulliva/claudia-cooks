@@ -265,6 +265,8 @@ private struct InteractiveIngredientGraphCanvas: View {
     @State private var viewportOffset = CGSize.zero
     @State private var panStartOffset: CGSize?
     @State private var pendingFocusCenter = false
+    @State private var isFollowingFocusedNode = false
+    @State private var followResumeDate: Date?
     @State private var isZooming = false
     @State private var zoomSettleTask: Task<Void, Never>?
     @State private var accessibilityPositions: [String: CGPoint] = [:]
@@ -296,7 +298,12 @@ private struct InteractiveIngredientGraphCanvas: View {
                     viewportScale: viewport.scale,
                     viewportOffset: viewport.offset,
                     hasClickHandler: onNodeClick != nil,
-                    onNodeClick: onNodeClick
+                    onNodeClick: onNodeClick.map { handler in
+                        { node in
+                            stopFollowingFocusedNode()
+                            handler(node)
+                        }
+                    }
                 )
                 .equatable()
             }
@@ -329,14 +336,15 @@ private struct InteractiveIngredientGraphCanvas: View {
                 syncAccessibilitySnapshot()
                 syncVisualMotion(visible: visible)
                 lastFrameDate = .now
-                syncFrameDriver(visible: visible)
                 if focusedNodeID != nil {
                     pendingFocusCenter = true
                     centerOnFocusedNode(in: visible, animated: false)
                 }
+                syncFrameDriver(visible: visible)
             }
             .onDisappear {
                 frameDriver.stop()
+                stopFollowingFocusedNode()
                 zoomSettleTask?.cancel()
                 zoomSettleTask = nil
             }
@@ -352,7 +360,10 @@ private struct InteractiveIngredientGraphCanvas: View {
             .onChange(of: draggingNodeID) { _, _ in
                 syncVisualMotion(visible: visible)
             }
-            .onChange(of: focusedNodeID) { _, _ in
+            .onChange(of: focusedNodeID) { _, newValue in
+                if newValue == nil {
+                    stopFollowingFocusedNode()
+                }
                 syncVisualMotion(visible: visible)
             }
             .onChange(of: highlightedNodeIDs) { _, _ in
@@ -365,21 +376,21 @@ private struct InteractiveIngredientGraphCanvas: View {
                 physics.shift(by: currentViewport(in: visible).positionShift(from: previous))
                 placeNodes(in: visible.size, preservingExisting: true)
                 syncAccessibilitySnapshot()
-                syncFrameDriver(visible: visible)
-                if pendingFocusCenter {
+                if pendingFocusCenter || isFollowingFocusedNode {
                     centerOnFocusedNode(in: visible, animated: false)
                 }
+                syncFrameDriver(visible: visible)
             }
             .onChange(of: graph.layoutKey) { _, _ in
                 renderIndex = IngredientGraphRenderIndex(graph: graph)
                 placeNodes(in: visible.size, preservingExisting: true)
                 syncAccessibilitySnapshot()
                 syncVisualMotion(visible: visible)
-                syncFrameDriver(visible: visible)
                 hoveredNodeID = nil
-                if pendingFocusCenter {
+                if pendingFocusCenter || isFollowingFocusedNode {
                     centerOnFocusedNode(in: visible, animated: false)
                 }
+                syncFrameDriver(visible: visible)
             }
             .onChange(of: focusRequestID) { _, _ in
                 guard focusedNodeID != nil else {
@@ -387,6 +398,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                 }
                 pendingFocusCenter = true
                 centerOnFocusedNode(in: visible, animated: !reduceMotion)
+                syncFrameDriver(visible: visible)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -587,6 +599,7 @@ private struct InteractiveIngredientGraphCanvas: View {
     private func canvasGesture(visible: CGRect) -> some Gesture {
         DragGesture(minimumDistance: 0, coordinateSpace: .named("ingredientGraphViewport"))
             .onChanged { value in
+                stopFollowingFocusedNode()
                 var activePress = press
                 if activePress == nil, panStartOffset == nil {
                     if let hit = hitNode(atViewportPoint: value.startLocation, visible: visible, includeLabels: true) {
@@ -644,6 +657,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                 }
             }
             .onEnded { value in
+                stopFollowingFocusedNode()
                 if var released = press {
                     released.move(to: value.location)
                     let clickedNode = activeRenderIndex.indexByID[released.nodeID].map { activeRenderIndex.nodes[$0] }
@@ -681,6 +695,14 @@ private struct InteractiveIngredientGraphCanvas: View {
         IngredientGraphViewport(visible: visible, scale: viewportScale, offset: viewportOffset)
     }
 
+    private func stopFollowingFocusedNode() {
+        guard isFollowingFocusedNode || followResumeDate != nil else {
+            return
+        }
+        isFollowingFocusedNode = false
+        followResumeDate = nil
+    }
+
     private func centerOnFocusedNode(in visible: CGRect, animated: Bool) {
         guard visible.width > 1,
               visible.height > 1,
@@ -693,6 +715,8 @@ private struct InteractiveIngredientGraphCanvas: View {
         // a library that had to shrink to fit needs more zoom for the same size
         viewport.focus(on: point, minimumScale: 1.25 / physics.scale)
         pendingFocusCenter = false
+        isFollowingFocusedNode = !physics.isSettled
+        followResumeDate = (!physics.isSettled && animated) ? Date().addingTimeInterval(0.28) : nil
 
         if animated {
             withAnimation(.easeInOut(duration: 0.28)) {
@@ -709,7 +733,32 @@ private struct InteractiveIngredientGraphCanvas: View {
         }
     }
 
+    private func followFocusedNode(in visible: CGRect, at date: Date) {
+        guard isFollowingFocusedNode,
+              visible.width > 1,
+              visible.height > 1,
+              let focusedNodeID,
+              let point = physics.position(of: focusedNodeID) else {
+            stopFollowingFocusedNode()
+            return
+        }
+
+        if let resumeDate = followResumeDate, date < resumeDate {
+            return
+        }
+
+        followResumeDate = nil
+        var viewport = currentViewport(in: visible)
+        viewport.focus(on: point, minimumScale: 1.25 / physics.scale)
+        viewportScale = viewport.scale
+        viewportOffset = viewport.offset
+        if physics.isSettled {
+            isFollowingFocusedNode = false
+        }
+    }
+
     private func zoomViewport(by factor: CGFloat, at anchor: CGPoint, visible: CGRect) {
+        stopFollowingFocusedNode()
         let current = currentViewport(in: visible)
         var zoomed = current
         zoomed.zoom(by: factor, at: anchor)
@@ -774,6 +823,9 @@ private struct InteractiveIngredientGraphCanvas: View {
             if physicsActive {
                 physics.step(deltaTime: dt)
             }
+            if isFollowingFocusedNode {
+                followFocusedNode(in: visible, at: date)
+            }
             if visualMotion.isAnimating {
                 visualMotion.step(deltaTime: dt)
                 if !physicsActive {
@@ -784,13 +836,13 @@ private struct InteractiveIngredientGraphCanvas: View {
         if !physics.isSettled {
             refreshHoveredNode(visible: visible)
         }
-        if physics.isSettled && !visualMotion.isAnimating {
+        if physics.isSettled && !visualMotion.isAnimating && !isFollowingFocusedNode {
             frameDriver.stop()
         }
     }
 
     private func syncFrameDriver(visible: CGRect) {
-        if physics.isSettled && !visualMotion.isAnimating {
+        if physics.isSettled && !visualMotion.isAnimating && !isFollowingFocusedNode {
             frameDriver.stop()
         } else {
             if !frameDriver.isRunning {

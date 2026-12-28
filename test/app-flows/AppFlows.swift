@@ -472,8 +472,8 @@ struct Node {
             await click(tag.center); await wait(400); await tap("Show in graph"); await wait(900); await settle()
             if let rice = nodes().first(where: { $0.name.localizedCaseInsensitiveContains("rice") }) {
                 let middle = CGPoint(x: canvas.midX, y: (window.frame.height - 52) / 2)
-                // the graph stops at its edges, and its nodes still spread after it moves to one
-                check("Show in graph brings the node near the middle", abs(rice.frame.midX - middle.x) < 120 && abs(rice.frame.midY - middle.y) < 200, "\(rice.frame.center) for \(middle)")
+                // the graph stops at its edges, so a node near one stays off the middle
+                check("Show in graph brings the node to the middle", abs(rice.frame.midX - middle.x) < 95 && abs(rice.frame.midY - middle.y) < 165, "\(rice.frame.center) for \(middle)")
                 await click(rice.center); await wait(300); check("where a click opens it", isOpen(rice.name), seen(rice.name, rice.frame))
             } else { check("find the rice node", false, "\(nodes().map(\.name))") }
         } else { check("find the Rice tag", false) }

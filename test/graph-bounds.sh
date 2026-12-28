@@ -205,8 +205,38 @@ for sidebar in sidebars {
         }
     }
 }
+// following a focused node while spreading keeps it on the focus target at every frame and matches settled focus
+var followCases = 0
+let followVisible = visibleArea(sidebar: 248)
+for s in 1...UInt64(10) {
+    let seedValue = s &* 2654435761
+    var spreading = IngredientGraphPhysics(graph: graph, size: followVisible.size, seed: seedValue)
+    var settled = IngredientGraphPhysics(graph: graph, size: followVisible.size, seed: seedValue)
+    settled.settle()
+    let targetID = graph.nodes[Int(s) % graph.nodes.count].id
+    var followed = IngredientGraphViewport(visible: followVisible)
+    followed.focus(on: spreading.position(of: targetID)!, minimumScale: 1.25 / spreading.scale)
+    while !spreading.isSettled {
+        spreading.step(deltaTime: 1 / 60)
+        let point = spreading.position(of: targetID)!
+        followed.focus(on: point, minimumScale: 1.25 / spreading.scale)
+        precondition(holds(followed), "following broke the viewport bounds")
+        var fresh = IngredientGraphViewport(visible: followVisible)
+        fresh.focus(on: point, minimumScale: 1.25 / spreading.scale)
+        let actual = followed.canvasPoint(for: point)
+        let expected = fresh.canvasPoint(for: point)
+        precondition(hypot(actual.x - expected.x, actual.y - expected.y) < slack, "following drifted off the focused node")
+    }
+    var settledViewport = IngredientGraphViewport(visible: followVisible)
+    let settledPoint = settled.position(of: targetID)!
+    settledViewport.focus(on: settledPoint, minimumScale: 1.25 / settled.scale)
+    let finalActual = followed.canvasPoint(for: spreading.position(of: targetID)!)
+    let finalExpected = settledViewport.canvasPoint(for: settledPoint)
+    precondition(hypot(finalActual.x - finalExpected.x, finalActual.y - finalExpected.y) < 0.5, "followed node did not match settled focus")
+    followCases += 1
+}
 precondition(uncovered >= sidebars.count - 1, "no node started under the sidebar, so the check proves nothing")
-print("graph bounds", "pans and zooms", panCases, "drags", dragCases, "focus", focusCases, "physics steps", settleSteps, "nodes moved out", uncovered)
+print("graph bounds", "pans and zooms", panCases, "drags", dragCases, "focus", focusCases, "follow", followCases, "physics steps", settleSteps, "nodes moved out", uncovered)
 SWIFT
 swiftc -O -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
