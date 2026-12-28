@@ -295,6 +295,7 @@ private struct IngredientChip: View {
                 knowsMenus = true
                 onToggleVariant(variant)
             }))
+            .disabled(!canSelectMore && !state.isBaseSelected && !state.isVariantSelected(variant))
         }
         if let onRemove {
             Button("Remove \(name) for good", systemImage: "trash", role: .destructive, action: onRemove)
