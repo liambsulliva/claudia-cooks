@@ -31,11 +31,11 @@ export const dishList: Dish[] = [
     icon: "food-sliced-bread",
     color: "#ecca78",
     hill: "#e0b658",
-    title: "Cilantro Lime Beef Tacos",
+    title: "Zesty Beef Radish Tacos",
     summary:
-      "Warm tortillas filled with seared beef, onion and plenty of cilantro.",
+      "Juicy seared beef meets crunchy radish and bright citrus in soft charred tortillas.",
     photoAlt:
-      "Beef tacos topped with cilantro, with lime and radish slices beside them",
+      "Tacos topped with cilantro, with lime and radish slices beside them",
     ingredients: [
       pick("Beef", "protein", "food-steak"),
       pick("Cilantro", "spices", "food-herbs-bundle"),
@@ -50,17 +50,16 @@ export const dishList: Dish[] = [
     icon: "food-bowl-of-rice",
     color: "#afc587",
     hill: "#9ab56e",
-    title: "Salmon and Edamame Bowls",
+    title: "Crunchy Corn and Tofu Bowls",
     summary:
-      "Seared salmon over crisp vegetables, sweet corn and a boiled egg.",
+      "A bright, textured bowl featuring crispy tofu and sweet corn over a crunchy cabbage base.",
     photoAlt:
-      "A bowl of seared salmon, edamame, corn, cucumber, red cabbage, tomatoes and boiled eggs",
+      "A bowl of seared tofu, edamame, corn, cucumber, lettuce, red cabbage, tomatoes and boiled eggs",
     ingredients: [
-      pick("Salmon", "protein", "food-salmon"),
+      pick("Tofu", "protein", "food-cube"),
       pick("Edamame", "protein", "food-jelly-beans"),
       pick("Cabbage", "produce", "food-cabbage"),
       pick("Corn", "carbs", "food-corn"),
-      pick("Eggs", "protein", "food-big-egg"),
     ],
   },
   {
@@ -69,9 +68,9 @@ export const dishList: Dish[] = [
     icon: "food-cooking-pot",
     color: "#f1b272",
     hill: "#e59d57",
-    title: "Creamy Pumpkin Soup with Feta",
+    title: "Spicy Pumpkin Feta Chowder",
     summary:
-      "A smooth pumpkin soup topped with feta, pumpkin seeds and a little heat.",
+      "A creamy, savory pumpkin soup with a spicy kick and salty cheese finish.",
     photoAlt:
       "A bowl of orange pumpkin soup topped with feta and pumpkin seeds",
     ingredients: [
@@ -88,9 +87,9 @@ export const dishList: Dish[] = [
     icon: "solar-fire",
     color: "#ee9a7b",
     hill: "#e98e6e",
-    title: "Lemon Shrimp Fried Rice",
+    title: "Lemon Cilantro Shrimp Rice",
     summary:
-      "Shrimp and rice fried in one pan, with carrots, cilantro and lemon.",
+      "A bright, savory shrimp dish served over seasoned rice with fresh herbs.",
     photoAlt:
       "A pan of fried rice with shrimp, carrots, cilantro and lemon wedges",
     ingredients: [
@@ -107,13 +106,14 @@ export const dishList: Dish[] = [
     icon: "food-steak",
     color: "#d99cb3",
     hill: "#d391a9",
-    title: "Paprika Braised Beef",
-    summary: "Beef cooked slowly in tomato and paprika until it's tender.",
-    photoAlt: "A clay pot of beef in a red tomato and paprika sauce",
+    title: "Braised Beef with Tomato and Scallion",
+    summary: "Tender beef chunks braised in a rich tomato and garlic broth.",
+    photoAlt:
+      "A brown pot of braised beef topped with tomato slices and scallions",
     ingredients: [
       pick("Beef", "protein", "food-steak"),
       pick("Tomatoes", "produce", "food-tomato"),
-      pick("Paprika", "spices", "food-powder"),
+      pick("Scallions", "aromatics", "food-leek"),
       pick("Garlic", "aromatics", "food-garlic"),
       pick("Beef Broth", "liquids", "food-cooking-pot"),
     ],
@@ -124,14 +124,13 @@ export const dishList: Dish[] = [
     icon: "food-croissant",
     color: "#c6add6",
     hill: "#bb9ecd",
-    title: "Mixed Berry Lattice Pies",
+    title: "Berry Butter Tart",
     summary:
-      "Two small pies with blackberries and strawberries under a butter crust.",
+      "A crisp, buttery pastry shell filled with fresh berries and baked until golden.",
     photoAlt: "Two small lattice pies filled with berries, on a white table",
     ingredients: [
       pick("Blackberries", "produce", "food-raspberry"),
       pick("Strawberries", "produce", "food-strawberry"),
-      pick("Lemon", "acids", "food-lemon"),
       pick("Flour", "carbs", "food-flour"),
       pick("Butter", "fats", "food-butter"),
     ],
