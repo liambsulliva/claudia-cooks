@@ -112,8 +112,22 @@ struct FrameworkBuildScreenLayout {
     }
 }
 
+//* a layout nothing around it aligns to by a guide of its content
+//! the default places every view inside once more for each alignment a parent asks about
+protocol UnalignedLayout: Layout {}
+
+extension UnalignedLayout {
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? { nil }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? { nil }
+}
+
 /// Places the paper preview and dock, in that order.
-struct EditorPanelsLayout: Layout {
+struct EditorPanelsLayout: UnalignedLayout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }

@@ -19,13 +19,18 @@ enum HeadingFont {
 
     //* false for a text with a letter Fraunces lacks, which then uses the system font for all of it
     static func canWrite(_ text: String) -> Bool {
-        otherScripts.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) == nil
+        text.utf8.allSatisfy { $0 < 0x80 } || otherScripts.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) == nil
     }
+
+    private static var fonts: [String: Font] = [:]
 
     static func font(for text: String, size: CGFloat, weight: CGFloat = 650) -> Font {
         guard isRegistered, canWrite(text) else {
             return .system(size: size, weight: weight >= 700 ? .bold : .semibold)
         }
+
+        let key = "\(size) \(weight)"
+        if let font = fonts[key] { return font }
 
         let axes: [(tag: String, value: CGFloat)] = [
             ("wght", weight), ("opsz", min(max(size, 9), 144)), ("SOFT", 50), ("WONK", 1),
@@ -37,7 +42,9 @@ enum HeadingFont {
             kCTFontFamilyNameAttribute: "Fraunces",
             kCTFontVariationAttribute: variation,
         ] as CFDictionary)
-        return Font(CTFontCreateWithFontDescriptor(descriptor, size, nil))
+        let font = Font(CTFontCreateWithFontDescriptor(descriptor, size, nil))
+        fonts[key] = font
+        return font
     }
 }
 

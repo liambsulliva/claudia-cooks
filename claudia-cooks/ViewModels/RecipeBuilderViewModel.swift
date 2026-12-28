@@ -21,6 +21,18 @@ protocol RecipeIngredientPrewarmProviding: AnyObject {
     func prewarmIfNeeded(for framework: RecipeFramework, selections: RecipeSelections)
 }
 
+//* keeps the answer for the last input, for work a view asks for on every redraw
+private final class LastResult<Input: Equatable, Output> {
+    private var last: (input: Input, output: Output)?
+
+    func value(for input: Input, make: (Input) -> Output) -> Output {
+        if let last, last.input == input { return last.output }
+        let output = make(input)
+        last = (input, output)
+        return output
+    }
+}
+
 @MainActor
 @Observable
 final class RecipeBuilderViewModel {
@@ -34,6 +46,9 @@ final class RecipeBuilderViewModel {
     }
     var recipeMarkdown: String
     var currentRecipe: GeneratedRecipe?
+    @ObservationIgnored private let unitSystem = LastResult<GeneratedRecipe, CookingMeasurementSystem?>()
+    @ObservationIgnored private let mixedUnits = LastResult<GeneratedRecipe, Bool>()
+    @ObservationIgnored private let pageLanguage = LastResult<GeneratedRecipe, RecipeGenerationLanguage?>()
     var pendingRecipeEdit: RecipeEditPendingDiff? {
         didSet { saveImportReview() }
     }
@@ -115,12 +130,12 @@ final class RecipeBuilderViewModel {
     //* the units the paper's amounts are in, or nil when it has none to tell by or mixes both
     var recipeMeasurementSystem: CookingMeasurementSystem? {
         if let system = adjustmentOnPaper?.system { return system }
-        return isRecipeInMixedUnits ? nil : currentRecipe.flatMap { RecipeUnitConverter.system(of: $0) }
+        return isRecipeInMixedUnits ? nil : currentRecipe.flatMap { unitSystem.value(for: $0, make: RecipeUnitConverter.system) }
     }
 
     //* true while the paper has amounts or temperatures in both systems, so neither side of the toggle is on
     var isRecipeInMixedUnits: Bool {
-        !isGenerating && adjustmentOnPaper?.system == nil && currentRecipe.map { RecipeUnitConverter.isMixed($0) } == true
+        !isGenerating && adjustmentOnPaper?.system == nil && currentRecipe.map { mixedUnits.value(for: $0, make: RecipeUnitConverter.isMixed) } == true
     }
 
     var recipeServings: Int? {
@@ -1298,7 +1313,8 @@ final class RecipeBuilderViewModel {
 
     //* the language the page is written in, or nil when its text doesn't tell
     var recipeLanguage: RecipeGenerationLanguage? {
-        recipeImport == nil ? (pendingRecipeEdit?.acceptedRecipe ?? currentRecipe)?.writtenLanguage() : nil
+        guard recipeImport == nil, let recipe = pendingRecipeEdit?.acceptedRecipe ?? currentRecipe else { return nil }
+        return pageLanguage.value(for: recipe) { $0.writtenLanguage() }
     }
 
     //* rewrites the whole page at once, and leaves changes that were waiting for a review waiting

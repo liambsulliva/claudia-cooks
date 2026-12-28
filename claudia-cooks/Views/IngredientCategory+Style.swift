@@ -7,10 +7,14 @@ import SwiftUI
 
 extension IngredientCategory {
     //* for fills, with ink text on them
-    var accentColor: Color { Color(nsColor: accent.nsColor) }
+    var accentColor: Color { Self.accentColors[self] ?? .appOn }
 
     //* for text, icons and outlines on a card or the window
-    var signColor: Color { Color(light: deep, dark: accent) }
+    var signColor: Color { Self.signColors[self] ?? .appText }
+
+    //! two colors that follow the appearance never compare as equal, so making one on each read would redraw every view that uses it
+    private static let accentColors = Dictionary(uniqueKeysWithValues: allCases.map { ($0, Color(nsColor: $0.accent.nsColor)) })
+    private static let signColors = Dictionary(uniqueKeysWithValues: allCases.map { ($0, Color(light: $0.deep, dark: $0.accent)) })
 
     var accent: ThemeColor {
         switch self {

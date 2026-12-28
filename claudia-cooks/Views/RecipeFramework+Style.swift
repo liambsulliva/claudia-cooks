@@ -7,13 +7,16 @@ import SwiftUI
 
 extension RecipeFramework {
     //* for fills, with ink text on them
-    var accentColor: Color { Color(nsColor: accent.nsColor) }
+    var accentColor: Color { Self.accentColors[self] ?? .appOn }
 
     //* for text and icons on white paper
     var deepColor: Color { Color(nsColor: deep.nsColor) }
 
     //* for icons and outlines on a card or the window
-    var signColor: Color { Color(light: deep, dark: accent) }
+    var signColor: Color { Self.signColors[self] ?? .appText }
+
+    private static let accentColors = Dictionary(uniqueKeysWithValues: allCases.map { ($0, Color(nsColor: $0.accent.nsColor)) })
+    private static let signColors = Dictionary(uniqueKeysWithValues: allCases.map { ($0, Color(light: $0.deep, dark: $0.accent)) })
 
     //* the hills behind a framework card
     var curveColor: Color { Color(nsColor: curve.nsColor) }

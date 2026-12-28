@@ -38,8 +38,20 @@ enum RecipeMarkdownDocument {
         scene: RecipeSceneMode = .off,
         drawChart: Bool = false
     ) -> String {
-        let body = bodyHTML(markdown: markdown, framework: framework, scene: scene)
-        return documentHTML(
+        html(
+            body: bodyHTML(markdown: markdown, framework: framework, scene: scene), framework: framework,
+            isInteractive: isInteractive, scroll: scroll, drawChart: drawChart
+        )
+    }
+
+    static func html(
+        body: String,
+        framework: RecipeFramework,
+        isInteractive: Bool,
+        scroll: RecipePageScroll,
+        drawChart: Bool
+    ) -> String {
+        documentHTML(
             body: body,
             framework: framework,
             isInteractive: isInteractive,
