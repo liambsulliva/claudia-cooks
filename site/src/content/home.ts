@@ -16,10 +16,10 @@ export const cooking = {
     "Cover with foil and bake for 40 minutes until potatoes are tender when pierced with a knife.",
 };
 
-export const bringIn = {
-  title: "Bring in a recipe you have",
-  text: "Drop in a PDF, a Markdown file or a photo. The original stays beside the recipe, and any line Claudia isn't sure about waits for you to accept it.",
-  languages: "Then translate it into any of 25 languages.",
+export const translate = {
+  title: "Cook in your own language",
+  text: "Claudia Cooks can translate a whole recipe into any of 25 languages, including one you bring in as a PDF, a Markdown file or a photo.",
+  languages: "Choose a language",
 };
 
 export const keep = {

@@ -1,17 +1,14 @@
 export interface Translation {
   code: string;
   language: string;
+  englishName: string;
   kind: string;
   title: string;
   ingredientsLabel: string;
   ingredients: string[];
-  saltAsPrinted: string;
   stepsLabel: string;
   steps: string[];
 }
-
-export const cardAlt =
-  "A printed recipe card for Pedernales River Chili, with a drawing of the LBJ Ranch above ten ingredients and the instructions";
 
 export const ingredientIcons = [
   "food-steak",
@@ -25,14 +22,12 @@ export const ingredientIcons = [
   "food-water-drop",
 ];
 
-// the card says "salt to taste", so this line waits for an answer
-export const saltLine = 7;
-
-// TODO: replace these with the 1.1.0 app's import and translations of the card
+// TODO: replace these with the 1.1.0 app's own translations
 export const translations: Translation[] = [
   {
     code: "en",
     language: "English",
+    englishName: "English",
     kind: "Soups",
     title: "Pedernales River Chili",
     ingredientsLabel: "Ingredients",
@@ -44,10 +39,9 @@ export const translations: Translation[] = [
       "1 tsp cumin seed",
       "6 tsp chili powder, more if needed",
       "2 cans Ro-tel tomatoes",
-      "2 tsp salt",
+      "Salt to taste",
       "2 cups hot water",
     ],
-    saltAsPrinted: "Salt to taste",
     stepsLabel: "Steps",
     steps: [
       "Sear the meat, onion and garlic in a large, heavy skillet until light colored.",
@@ -58,6 +52,7 @@ export const translations: Translation[] = [
   {
     code: "es",
     language: "Español",
+    englishName: "Spanish",
     kind: "Sopas",
     title: "Chili del río Pedernales",
     ingredientsLabel: "Ingredientes",
@@ -69,10 +64,9 @@ export const translations: Translation[] = [
       "1 cucharadita de semillas de comino",
       "6 cucharaditas de chile en polvo",
       "2 latas de tomates Ro-tel",
-      "2 cucharaditas de sal",
+      "Sal al gusto",
       "475 ml de agua caliente",
     ],
-    saltAsPrinted: "Sal al gusto",
     stepsLabel: "Pasos",
     steps: [
       "Dora la carne, la cebolla y el ajo en una sartén grande y pesada.",
@@ -83,6 +77,7 @@ export const translations: Translation[] = [
   {
     code: "fr",
     language: "Français",
+    englishName: "French",
     kind: "Soupes",
     title: "Chili de la Pedernales",
     ingredientsLabel: "Ingrédients",
@@ -94,10 +89,9 @@ export const translations: Translation[] = [
       "1 c. à café de graines de cumin",
       "6 c. à café de piment en poudre",
       "2 boîtes de tomates Ro-tel",
-      "2 c. à café de sel",
+      "Sel, selon le goût",
       "475 ml d'eau chaude",
     ],
-    saltAsPrinted: "Sel, selon le goût",
     stepsLabel: "Étapes",
     steps: [
       "Saisissez la viande, l'oignon et l'ail dans une grande poêle épaisse.",
@@ -108,6 +102,7 @@ export const translations: Translation[] = [
   {
     code: "ja",
     language: "日本語",
+    englishName: "Japanese",
     kind: "スープ",
     title: "ペダネールズ川のチリ",
     ingredientsLabel: "材料",
@@ -119,10 +114,9 @@ export const translations: Translation[] = [
       "クミンシード 小さじ1",
       "チリパウダー 小さじ6",
       "Ro-telトマト 2缶",
-      "塩 小さじ2",
+      "塩 適量",
       "お湯 475ml",
     ],
-    saltAsPrinted: "塩 適量",
     stepsLabel: "作り方",
     steps: [
       "大きく厚手のフライパンで肉、玉ねぎ、にんにくを焼く。",

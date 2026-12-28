@@ -4,7 +4,13 @@
 	import { nextIndex } from '../../lib/arrowKeys';
 	import SpriteIcon from '../ui/SpriteIcon.svelte';
 
+	interface Props {
+		photos: { src: string; srcset: string }[];
+	}
+
+	let { photos }: Props = $props();
 	let selected = $state(0);
+	let hasTouchedTabs = $state(false);
 	let tabs: HTMLButtonElement[] = [];
 	const dish = $derived(dishList[selected]);
 
@@ -23,6 +29,8 @@
 	aria-label="Kind of dish"
 	tabindex="-1"
 	onkeydown={handleKeyDown}
+	onpointerenter={() => (hasTouchedTabs = true)}
+	onfocusin={() => (hasTouchedTabs = true)}
 >
 	{#each dishList as { id, label, icon, color, hill }, index (id)}
 		<button
@@ -54,28 +62,47 @@
 	{/each}
 </div>
 <div
-	class="mt-[1.6rem] grid min-h-[9.5rem] items-center gap-[1.1rem] sm:mt-[2.4rem] sm:grid-cols-2 sm:gap-x-16 sm:gap-y-8 lg:grid-cols-[minmax(0,1fr)_37rem]"
+	class="mt-[1.6rem] grid items-center gap-[1.4rem] sm:mt-[2.4rem] sm:grid-cols-2 sm:gap-x-10 lg:grid-cols-[minmax(0,1fr)_37rem] lg:gap-x-14"
 	id="dish-panel"
 	role="tabpanel"
 	aria-labelledby={`dish-${dish.id}`}
 >
-	{#key dish.id}
-		<ul class="flex flex-wrap gap-2">
-			{#each dish.ingredients as { name, group, icon }, index (name)}
-				<li
-					class="inline-flex min-h-[2.4rem] items-center gap-[0.45rem] leaf-sm px-[0.9rem] py-[0.3rem] text-[0.98rem] font-medium text-ink"
-					style:background={foodColors[group]}
-				>
-					<span class="animate-hop" style:animation-delay={`${index * 50}ms`}>
-						<SpriteIcon name={icon} />
-					</span>
-					{name}
-				</li>
-			{/each}
-		</ul>
-	{/key}
-	<div>
-		<h3 class="serif text-[1.75rem] text-balance">{dish.title}</h3>
-		<p class="mt-[0.4rem] text-muted">{dish.summary}</p>
+	<div class="relative aspect-3/2 overflow-hidden leaf-lg bg-surface sm:order-last">
+		{#each photos as { src, srcset }, index (src)}
+			{#if hasTouchedTabs || index === selected}
+				<img
+					class={[
+						'absolute inset-0 size-full object-cover transition-opacity duration-300',
+						index !== selected && 'opacity-0'
+					]}
+					{src}
+					{srcset}
+					sizes="(min-width: 1001px) 518px, (min-width: 641px) 46vw, 92vw"
+					alt={dishList[index].photoAlt}
+					aria-hidden={index !== selected}
+					loading="lazy"
+					decoding="async"
+				/>
+			{/if}
+		{/each}
+	</div>
+	<div class="min-h-[13.5rem] sm:min-h-0">
+		<h3 class="serif text-[1.75rem] text-balance lg:text-[2.1rem]">{dish.title}</h3>
+		<p class="mt-[0.5rem] text-pretty text-muted">{dish.summary}</p>
+		{#key dish.id}
+			<ul class="mt-[1.2rem] flex flex-wrap gap-2">
+				{#each dish.ingredients as { name, group, icon }, index (name)}
+					<li
+						class="inline-flex min-h-[2.4rem] items-center gap-[0.45rem] leaf-sm px-[0.9rem] py-[0.3rem] text-[0.98rem] font-medium text-ink"
+						style:background={foodColors[group]}
+					>
+						<span class="animate-hop" style:animation-delay={`${index * 50}ms`}>
+							<SpriteIcon name={icon} />
+						</span>
+						{name}
+					</li>
+				{/each}
+			</ul>
+		{/key}
 	</div>
 </div>

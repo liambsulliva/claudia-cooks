@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
 import { nextIndex } from "../src/lib/arrowKeys";
+import { translations } from "../src/data/translations";
+import { textTokens } from "../src/lib/textTokens";
 import { iconSprite } from "../src/lib/iconSprite";
 
 it("wraps around with the arrow keys", () => {
@@ -15,4 +17,16 @@ it("turns svg files into symbols that take the text color", () => {
   expect(iconSprite({ "../icons/food-egg.svg": svg })).toContain(
     '<symbol id="food-egg" viewBox="0 0 24 24"><path fill="currentColor" d="M0 0"/></symbol>',
   );
+});
+
+it("splits text into tokens that join back into the same text", () => {
+  expect(textTokens("2 dientes de ajo")).toEqual([
+    "2",
+    " dientes",
+    " de",
+    " ajo",
+  ]);
+  translations
+    .flatMap(({ ingredients, steps }) => [...ingredients, ...steps])
+    .forEach((line) => expect(textTokens(line).join("")).toBe(line));
 });

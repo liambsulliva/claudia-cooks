@@ -14,6 +14,7 @@ export interface Dish {
   hill: string;
   title: string;
   summary: string;
+  photoAlt: string;
   ingredients: Ingredient[];
 }
 
@@ -30,13 +31,15 @@ export const dishList: Dish[] = [
     icon: "food-sliced-bread",
     color: "#ecca78",
     hill: "#e0b658",
-    title: "Zesty Shrimp Street Tacos",
+    title: "Cilantro Lime Beef Tacos",
     summary:
-      "Warm, charred tortillas hold spicy seared shrimp and a crunchy, bright cabbage slaw.",
+      "Warm tortillas filled with seared beef, onion and plenty of cilantro.",
+    photoAlt:
+      "Beef tacos topped with cilantro, with lime and radish slices beside them",
     ingredients: [
-      pick("Shrimp", "protein", "food-shrimp"),
-      pick("Cabbage", "produce", "food-cabbage"),
-      pick("Jalapeño", "aromatics", "food-chili-pepper"),
+      pick("Beef", "protein", "food-steak"),
+      pick("Cilantro", "spices", "food-herbs-bundle"),
+      pick("Radish", "produce", "food-raddish"),
       pick("Lime", "acids", "food-cut-lemon"),
       pick("Tortilla", "carbs", "food-tacos"),
     ],
@@ -47,15 +50,17 @@ export const dishList: Dish[] = [
     icon: "food-bowl-of-rice",
     color: "#afc587",
     hill: "#9ab56e",
-    title: "Sesame Soy Salmon Bowls",
+    title: "Salmon and Edamame Bowls",
     summary:
-      "A fresh salmon bowl with crisp vegetables and seasoned white rice.",
+      "Seared salmon over crisp vegetables, sweet corn and a boiled egg.",
+    photoAlt:
+      "A bowl of seared salmon, edamame, corn, cucumber, red cabbage, tomatoes and boiled eggs",
     ingredients: [
       pick("Salmon", "protein", "food-salmon"),
-      pick("Rice", "carbs", "food-bowl-of-rice"),
-      pick("Radish", "produce", "food-raddish"),
-      pick("Sesame Oil", "fats", "food-sesame"),
-      pick("Soy Sauce", "enhancers", "food-square-bottle"),
+      pick("Edamame", "protein", "food-jelly-beans"),
+      pick("Cabbage", "produce", "food-cabbage"),
+      pick("Corn", "carbs", "food-corn"),
+      pick("Eggs", "protein", "food-big-egg"),
     ],
   },
   {
@@ -64,15 +69,17 @@ export const dishList: Dish[] = [
     icon: "food-cooking-pot",
     color: "#f1b272",
     hill: "#e59d57",
-    title: "Golden Chicken and Egg Noodle Soup",
+    title: "Creamy Pumpkin Soup with Feta",
     summary:
-      "A comforting, clear-broth soup with tender chicken and bright aromatics.",
+      "A smooth pumpkin soup topped with feta, pumpkin seeds and a little heat.",
+    photoAlt:
+      "A bowl of orange pumpkin soup topped with feta and pumpkin seeds",
     ingredients: [
-      pick("Chicken", "protein", "food-chicken-leg"),
-      pick("Noodles", "carbs", "food-noodles"),
-      pick("Carrots", "produce", "food-carrot"),
+      pick("Pumpkin", "produce", "food-pumpkin"),
+      pick("Feta", "dairy", "food-cheese-wedge"),
       pick("Garlic", "aromatics", "food-garlic"),
-      pick("Thyme", "spices", "food-herbs-bundle"),
+      pick("Red Pepper Flakes", "spices", "food-hot-spices"),
+      pick("Vegetable Broth", "liquids", "food-cooking-pot"),
     ],
   },
   {
@@ -81,15 +88,17 @@ export const dishList: Dish[] = [
     icon: "solar-fire",
     color: "#ee9a7b",
     hill: "#e98e6e",
-    title: "Ginger Soy Tofu Stir-fry",
+    title: "Lemon Shrimp Fried Rice",
     summary:
-      "A vibrant vegetable and tofu stir-fry with a savory soy-ginger glaze.",
+      "Shrimp and rice fried in one pan, with carrots, cilantro and lemon.",
+    photoAlt:
+      "A pan of fried rice with shrimp, carrots, cilantro and lemon wedges",
     ingredients: [
-      pick("Tofu", "protein", "food-cube"),
-      pick("Bell Pepper", "produce", "food-bell-pepper"),
-      pick("Broccoli", "produce", "food-broccoli"),
-      pick("Ginger", "aromatics", "food-ginger"),
-      pick("Soy Sauce", "enhancers", "food-square-bottle"),
+      pick("Shrimp", "protein", "food-shrimp"),
+      pick("Rice", "carbs", "food-bowl-of-rice"),
+      pick("Carrots", "produce", "food-carrot"),
+      pick("Cilantro", "spices", "food-herbs-bundle"),
+      pick("Lemon", "acids", "food-lemon"),
     ],
   },
   {
@@ -98,14 +107,15 @@ export const dishList: Dish[] = [
     icon: "food-steak",
     color: "#d99cb3",
     hill: "#d391a9",
-    title: "Cinnamon Lamb Tagine",
-    summary: "Tender lamb shoulder braised with warm spices and savory broth.",
+    title: "Paprika Braised Beef",
+    summary: "Beef cooked slowly in tomato and paprika until it's tender.",
+    photoAlt: "A clay pot of beef in a red tomato and paprika sauce",
     ingredients: [
-      pick("Lamb", "protein", "food-sheep"),
-      pick("Cinnamon", "spices", "food-hot-spices"),
-      pick("Coriander", "spices", "food-herbs-bundle"),
-      pick("Olive Oil", "fats", "food-olive"),
-      pick("Beef Broth", "liquids", "food-jug"),
+      pick("Beef", "protein", "food-steak"),
+      pick("Tomatoes", "produce", "food-tomato"),
+      pick("Paprika", "spices", "food-powder"),
+      pick("Garlic", "aromatics", "food-garlic"),
+      pick("Beef Broth", "liquids", "food-cooking-pot"),
     ],
   },
   {
@@ -114,15 +124,16 @@ export const dishList: Dish[] = [
     icon: "food-croissant",
     color: "#c6add6",
     hill: "#bb9ecd",
-    title: "Garlic Nutmeg Potato Gratin",
+    title: "Mixed Berry Lattice Pies",
     summary:
-      "A rich, creamy potato bake with a hint of spice and melted cheese.",
+      "Two small pies with blackberries and strawberries under a butter crust.",
+    photoAlt: "Two small lattice pies filled with berries, on a white table",
     ingredients: [
-      pick("Potatoes", "carbs", "food-potato"),
-      pick("Garlic", "aromatics", "food-garlic"),
-      pick("Nutmeg", "spices", "food-hot-spices"),
-      pick("Parmesan", "dairy", "food-cheese-wedge"),
-      pick("Olive Oil", "fats", "food-olive"),
+      pick("Blackberries", "produce", "food-raspberry"),
+      pick("Strawberries", "produce", "food-strawberry"),
+      pick("Lemon", "acids", "food-lemon"),
+      pick("Flour", "carbs", "food-flour"),
+      pick("Butter", "fats", "food-butter"),
     ],
   },
 ];
