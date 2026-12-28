@@ -16,12 +16,14 @@ enum IngredientVariantCatalog {
         "Turkey": ["Breast", "Thigh", "Ground", "Whole"],
         "Salmon": ["Fillet", "Side", "Smoked", "Canned"],
         "Shrimp": ["Peeled", "Shell-on", "Large", "Frozen"],
+        "White Fish": ["Cod", "Tilapia", "Halibut"],
         "Eggs": ["Large", "Medium", "Whites Only", "Yolks Only"],
         // Protein — vegan
         "Tofu": ["Firm", "Soft", "Silken", "Smoked"],
         "Beans": ["Black", "Kidney", "Cannellini", "Pinto"],
         "Lentils": ["Brown", "Green", "Red", "Black"],
         "Chickpeas": ["Canned", "Dried"],
+        "Nuts": ["Almonds", "Walnuts", "Pecans", "Peanuts", "Cashews"],
         // Carbs
         "Rice": ["White", "Brown", "Wild", "Jasmine", "Basmati"],
         "Pasta": ["Spaghetti", "Penne", "Fusilli", "Fresh"],

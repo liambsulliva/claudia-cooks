@@ -179,7 +179,7 @@ enum IngredientIcon {
         "sausage": ["Sausage", "Chorizo", "Bratwurst", "Kielbasa", "Andouille", "Hot Dog", "Frankfurter"],
         "sliced-sausage": ["Salami", "Pepperoni", "Mortadella", "Bologna"],
         "hamburger": ["Hamburger", "Burger"],
-        "flatfish": ["Cod", "Halibut", "Tilapia", "Sole", "Flounder", "Haddock", "Sea Bass", "Snapper", "Catfish"],
+        "flatfish": ["White Fish", "Cod", "Halibut", "Tilapia", "Sole", "Flounder", "Haddock", "Sea Bass", "Snapper", "Catfish"],
         "canned-fish": ["Canned Tuna", "Canned Salmon", "Canned Sardines"],
         "fish-eggs": ["Caviar", "Roe"],
         "crab": ["Crab", "Crabmeat", "Lobster", "Crawfish", "Surimi"],

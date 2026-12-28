@@ -4,7 +4,7 @@ cd "$(dirname "$0")/../claudia-cooks"
 {
     cat Views/FrameworkBuildScreenLayout.swift Views/IngredientTagRows.swift
     cat Models/IngredientCategory.swift
-    sed -n "/^enum IngredientSelectionLabel /, /^}/p" Models/IngredientVariantCatalog.swift
+    cat Models/IngredientCatalog.swift Models/IngredientCatalogStore.swift Models/IngredientVariantCatalog.swift
     cat Models/RecipeSelections.swift Models/StoredRecipeSelections.swift
     cat <<'SWIFT'
 

@@ -104,11 +104,13 @@ enum IngredientSense {
         "noodle": wordSet("zucchini courgette kelp shirataki konjac egg glass"),
         "potato": wordSet("sweet"),
         "tomato": wordSet("sun"),
-        "milk": wordSet("coconut almond oat rice soy cashew condensed evaporated"),
+        "milk": wordSet("coconut almond oat rice soy cashew nut hemp condensed evaporated"),
         "cream": wordSet("sour ice coconut clotted"),
         "cheese": wordSet("cream cottage"),
         "flour": wordSet("almond coconut rice corn chickpea tapioca potato gram"),
         "onion": wordSet("green spring salad"),
+        "pea": wordSet("chick eye eyed split snow snap pigeon"),
+        "parsley": wordSet("dried"), "cilantro": wordSet("dried"), "basil": wordSet("dried"), "mint": wordSet("dried"), "dill": wordSet("dried"),
         "pepper": wordSet("bell red green yellow orange sweet chile jalapeno white cayenne lemon"),
         "clove": wordSet("garlic"),
         "egg": wordSet("chocolate flax vegan"),
@@ -140,7 +142,7 @@ enum IngredientSense {
             return false
         }
         return long[(start + short.count)...].allSatisfy { word in
-            cuts.contains(word) && !(word == "leaf" && citrus.contains(short[0])) || includingParts && ["yolk", "white"].contains(word) && short.last == "egg"
+            cuts.contains(word) && !(word == "leaf" && citrus.contains(short[0])) && !(word == "root" && short == ["celery"]) || includingParts && ["yolk", "white"].contains(word) && short.last == "egg"
                 || ["juice", "zest", "peel"].contains(word) && short.count == 1 && citrus.contains(short[0])
         }
     }

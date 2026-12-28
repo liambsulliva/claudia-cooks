@@ -300,6 +300,11 @@ struct IngredientCatalogIndex {
         return names
     }
 
+    //* the catalogue item a food is a type of when its name doesn't say so, such as Nuts for walnuts
+    func itemName(ofType name: String) -> String? {
+        Self.itemKeysByType[key(for: name)].flatMap { itemsByKey[$0]?.name }
+    }
+
     func category(for name: String) -> IngredientCategory? {
         if let known = memo.categories[name] {
             return known
@@ -312,7 +317,8 @@ struct IngredientCatalogIndex {
     }
 
     private func category(of words: [String]) -> IngredientCategory? {
-        if let category = Self.categoriesByKey[words.joined(separator: " ")] {
+        let key = words.joined(separator: " ")
+        if let category = Self.categoriesByKey[key] ?? Self.itemKeysByType[key].flatMap({ itemsByKey[$0]?.category }) {
             return category
         }
 
@@ -383,7 +389,8 @@ struct IngredientCatalogIndex {
             return head
         }
         // a ground or dried spice is the spice, but ground beef isn't beef
-        if first == "ground" || first == "dried", itemsByKey[tail.joined(separator: " ")]?.category == .spices {
+        if first == "ground" || first == "dried", itemsByKey[tail.joined(separator: " ")]?.category == .spices,
+           !IngredientSense.isDerived(tail, with: [first]) {
             return tail
         }
         return words
@@ -584,7 +591,7 @@ struct IngredientCatalogIndex {
             "rib": ["celery"],
             "stick": ["celery", "cinnamon", "butter"],
             "floret": ["broccoli", "cauliflower"],
-            "fillet": ["salmon", "cod", "tilapia", "halibut", "trout", "fish"],
+            "fillet": ["salmon", "cod", "tilapia", "halibut", "trout", "fish", "white fish", "haddock", "flounder", "sole", "snapper", "catfish"],
             "kernel": ["corn"],
             "ear": ["corn"],
             "sprig": herbs,
@@ -604,6 +611,9 @@ struct IngredientCatalogIndex {
         "arugula": "baby",
         "kale": "baby curly lacinato tuscan",
         "parsley": "flat leaf curly italian",
+        "pea": "green english garden",
+        "corn": "sweet yellow white",
+        "avocado": "hass",
         "cheddar": "sharp mild aged white",
         "mozzarella": "low moisture",
         "tofu": "firm super",
@@ -627,6 +637,8 @@ struct IngredientCatalogIndex {
             "Shrimp": ["prawn", "king prawn", "tiger prawn"],
             "Bell Pepper": ["capsicum", "sweet pepper", "red pepper", "green pepper", "yellow pepper", "orange pepper"],
             "Celery Root": ["celeriac"],
+            "Green Bean": ["string bean", "french bean", "haricot vert"],
+            "White Fish": ["whitefish"],
             "Lemongrass": ["lemon grass"],
             "Ginger": ["ginger root", "root ginger"],
             "Mushroom": ["cremini", "portobello"],
@@ -658,6 +670,16 @@ struct IngredientCatalogIndex {
         }
     }()
 
+    private static let itemKeysByType: [String: String] = {
+        let types = [
+            "white fish": ["cod", "tilapia", "halibut", "haddock", "flounder", "sole", "snapper", "catfish"],
+            "nut": ["almond", "walnut", "pecan", "peanut", "cashew", "hazelnut", "pistachio"],
+        ]
+        return types.reduce(into: [:]) { result, entry in
+            for type in entry.value { result[type] = entry.key }
+        }
+    }()
+
     // names whose catalogue words point at the wrong shelf
     private static let categoriesByKey: [String: IngredientCategory] = [
         "green bean": .produce,
@@ -669,6 +691,11 @@ struct IngredientCatalogIndex {
         "aleppo pepper": .spices, "sichuan pepper": .spices, "sichuan peppercorn": .spices, "szechuan peppercorn": .spices,
         "white peppercorn": .spices, "pink peppercorn": .spices, "clove": .spices, "ground clove": .spices, "vanilla bean": .spices,
         "poblano": .aromatics, "poblano pepper": .aromatics, "serrano": .aromatics, "serrano pepper": .aromatics,
+        "black eyed pea": .protein, "split pea": .protein, "celery salt": .spices, "celery seed": .spices,
+        "corn flour": .carbs, "corn meal": .carbs, "corn chip": .carbs, "corn syrup": .enhancers,
+        "almond milk": .liquids, "oat milk": .liquids, "soy milk": .liquids, "rice milk": .liquids, "cashew milk": .liquids,
+        "cassava": .carbs, "duck fat": .fats, "galangal": .aromatics, "turmeric root": .aromatics, "fresno": .aromatics,
+        "yuzu": .acids, "mushroom powder": .enhancers,
         "almond butter": .enhancers, "cashew butter": .enhancers,
     ]
 

@@ -321,6 +321,27 @@ struct RecipeSelections: Equatable {
         }
     }
 
+    //* makes picks the catalogue doesn't list custom chips, and typed items it does list picks, so each has one chip
+    mutating func matchCatalogue() {
+        for category in IngredientCategory.allCases {
+            let listed = IngredientCatalog.defaultOptionGroups(for: category).flatMap(\.options)
+            let listedKeys = Set(listed.map(Self.customItemKey))
+            let options = selectedOptions[category, default: []]
+            let unlisted = options.filter { !listedKeys.contains(Self.customItemKey(IngredientSelectionLabel.baseOption(from: $0))) }
+            let typed = customItems(for: category)
+            let typedOptions = listed.filter { option in typed.contains { Self.customItemKey($0) == Self.customItemKey(option) } }
+            guard !unlisted.isEmpty || !typedOptions.isEmpty else { continue }
+
+            let bases = Set(options.map { Self.customItemKey(IngredientSelectionLabel.baseOption(from: $0)) })
+            storeOptions(options.subtracting(unlisted).union(typedOptions.filter { !bases.contains(Self.customItemKey($0)) }), for: category)
+            let typedKeys = Set(typedOptions.map(Self.customItemKey))
+            let names = unlisted.sorted().map {
+                Self.customItemName($0.replacingOccurrences(of: IngredientSelectionLabel.variantSeparator, with: " "))
+            }
+            storeCustomItems(typed.filter { !typedKeys.contains(Self.customItemKey($0)) } + names, for: category)
+        }
+    }
+
     private mutating func storeCustomItems(_ items: [String], for category: IngredientCategory) {
         if items.isEmpty {
             otherText.removeValue(forKey: category)

@@ -88,6 +88,11 @@ struct IngredientContextSubject: Equatable, Sendable {
         guard key != otherKey, words != otherWords else {
             return true
         }
+        let item = index.itemName(ofType: baseName(name)).map(index.key(for:))
+        let otherItem = index.itemName(ofType: baseName(other)).map(index.key(for:))
+        if item == otherKey.joined(separator: " ") || otherItem == key.joined(separator: " ") {
+            return true
+        }
         return [(words, otherWords), (key, otherKey)].contains { first, second in
             IngredientSense.isKind(first, of: second) || IngredientSense.isKind(second, of: first)
         }
