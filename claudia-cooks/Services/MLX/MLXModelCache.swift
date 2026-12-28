@@ -32,6 +32,14 @@ actor MLXModelCache {
         //! stop TurboFieldfare before loading MLX so both never coexist in 8 GB RAM
         await TurboFieldfareServerController.shared.stop()
 
+        // a file missing from an unfinished download makes the load fail, and the hub then fills it in
+        if progressHandler == nil,
+           let modelDirectory = try? await localModelDirectory(modelName: modelName, configuration: configuration),
+           let container = try? await load(modelName, from: modelDirectory) {
+            return container
+        }
+        try Task.checkCancellation()
+
         progressHandler?(.starting)
 
         let repoID = try configuration.repoID(for: modelName)
@@ -44,7 +52,10 @@ actor MLXModelCache {
             }
         )
         progressHandler?(.loading)
+        return try await load(modelName, from: modelDirectory)
+    }
 
+    private func load(_ modelName: String, from modelDirectory: URL) async throws -> ModelContainer {
         //! a retry after a stop joins the load still running, so two copies never share 8 GB RAM
         if let loadingModel, loadingModel.name == modelName {
             return try await loadingModel.task.value

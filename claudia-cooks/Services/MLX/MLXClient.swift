@@ -112,7 +112,10 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             container: container,
             instructions: titleSummarySystemPrompt(for: framework, language: language),
             userMessage: titleSummaryUserPrompt(framework: framework, selections: selections),
-            maxTokens: 180
+            maxTokens: 180,
+            isWorthShowing: { text in
+                RecipeResponseParser.recipe(from: text, expecting: .title, isComplete: false)?.hasMinimumTitleSummaryContent == true
+            }
         ) { partialText in
             guard let partial = RecipeResponseParser.recipe(from: partialText, expecting: .title, isComplete: false) else {
                 return
@@ -372,6 +375,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         instructions: String,
         userMessage: String,
         maxTokens: Int,
+        isWorthShowing: @Sendable (String) -> Bool = { _ in true },
         onPartialText: (@Sendable (String) -> Void)? = nil
     ) async throws -> String {
         let session = ChatSession(
@@ -393,7 +397,9 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             response += chunk
             if let onPartialText {
                 let now = ContinuousClock.now
-                if lastPartialInstant == nil || now - lastPartialInstant! >= .milliseconds(120) {
+                // the wait between updates starts with the first text the page can show
+                let isDue = lastPartialInstant.map { now - $0 >= .milliseconds(120) } ?? isWorthShowing(response)
+                if isDue {
                     lastPartialInstant = now
                     onPartialText(response)
                 }
