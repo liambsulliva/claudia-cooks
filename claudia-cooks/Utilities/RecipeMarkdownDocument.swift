@@ -415,6 +415,13 @@ enum RecipeMarkdownDocument {
     #if os(iOS)
     private static let focusStylesheet = """
         .diff-action { display: none; }
+        /* a finger needs more room than the icon takes */
+        .ingredient-bullet-icon {
+            box-sizing: content-box;
+            margin: calc(-.2rem - 5px) calc(.38em - 6px) calc(-.2rem - 5px) -14px;
+            padding: 5px 6px 5px 14px;
+            background-origin: content-box;
+        }
         [data-change-id].is-later { opacity: .55; }
         """
 

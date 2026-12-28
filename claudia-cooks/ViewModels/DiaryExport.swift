@@ -70,14 +70,37 @@ final class DiaryExport {
         copied = (field, text)
     }
 
+    //* turns a copy button's check back into its icon
+    func forgetCopy() {
+        copied = nil
+    }
+
     //* the dialog stays open, so the name and servings can follow the ingredients
     func copyAndOpenSite() {
         copy(.ingredients)
         #if os(iOS)
-        UIApplication.shared.open(Self.recipesURL)
+        Task {
+            for url in Self.appURLs where await UIApplication.shared.open(url) { return }
+            await UIApplication.shared.open(Self.recipesURL)
+        }
         #else
         NSWorkspace.shared.open(Self.recipesURL)
         #endif
+    }
+
+    #if os(iOS)
+    //? MyFitnessPal doesn't publish its app's link, so these are guesses, and the website opens when neither works
+    private static let appURLs = ["myfitnesspal://", "mfp://"].compactMap(URL.init(string:))
+    #endif
+}
+
+extension DiaryLine.Doubt {
+    var label: String {
+        switch self {
+        case .tooSmall: "This looks too small"
+        case .tooLarge: "This looks too large"
+        case .fryingOil: "Only the oil the food absorbs"
+        }
     }
 }
 

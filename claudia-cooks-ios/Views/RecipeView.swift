@@ -24,7 +24,7 @@ struct RecipeView: View {
         .fixedBand(height: 150)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showsDrawer) {
-            RecipeDrawer(session: session)
+            RecipeDrawer(session: session, onClose: { showsDrawer = false })
         }
         #if DEBUG
         .onAppear { if StartScreen.opensDrawer { showsDrawer = true } }
@@ -49,6 +49,7 @@ struct RecipeView: View {
 
 private struct RecipeDrawer: View {
     let session: RecipeSessionController
+    let onClose: () -> Void
     @Environment(RecipeLibraryStore.self) private var libraryStore
 
     var body: some View {
@@ -56,6 +57,7 @@ private struct RecipeDrawer: View {
 
         if originals.isEmpty {
             IngredientSheet(viewModel: session.activeBuilder)
+                .ingredientDetails(session: session, onOpenRecipe: onClose)
         } else {
             OriginalSheet(files: originals)
         }
@@ -84,6 +86,7 @@ struct PaperColumn: View {
         .sheet(item: $tapped) { tapped in
             ChipSheet(chip: tapped.chip)
         }
+        .ingredientDetails(session: session)
         #if DEBUG
         .onAppear { if let chip = StartScreen.chip(in: session) { open(chip) } }
         #endif

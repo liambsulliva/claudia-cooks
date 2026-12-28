@@ -10,6 +10,8 @@ struct RecipePaper: View {
     let session: RecipeSessionController
     var onInspectChip: ((InspectedChip) -> Void)?
 
+    @Environment(IngredientInspector.self) private var inspector: IngredientInspector?
+
     private static let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
     private var viewModel: RecipeBuilderViewModel { session.activeBuilder }
@@ -27,6 +29,9 @@ struct RecipePaper: View {
                 .clipShape(Self.shape)
                 .padding(EdgeInsets(top: 0, leading: 18, bottom: 18, trailing: 12))
         }
+        #if DEBUG
+        .onAppear { if StartScreen.chosen == .details { inspector?.inspect("Lean ground turkey", category: .protein) } }
+        #endif
     }
 
     //* the edit under review, unless an error takes the page
@@ -76,6 +81,7 @@ struct RecipePaper: View {
             recipeEditReviewUndoRevision: session.reviewUndoRevision,
             introRevision: viewModel.recipeIntroRevision,
             consumeIntro: { viewModel.consumeRecipeIntro() },
+            onInspectIngredient: inspector?.inspect,
             onInspectChip: onInspectChip,
             onPickFramework: isWriting ? nil : { session.changeFramework(to: $0) },
             focusedChangeID: review?.changes.first?.id

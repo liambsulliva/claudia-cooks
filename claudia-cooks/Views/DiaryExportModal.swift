@@ -213,16 +213,6 @@ private struct DiaryFieldStyle: ViewModifier {
     }
 }
 
-private extension DiaryLine.Doubt {
-    var label: String {
-        switch self {
-        case .tooSmall: "This looks too small"
-        case .tooLarge: "This looks too large"
-        case .fryingOil: "Only the oil the food absorbs"
-        }
-    }
-}
-
 #Preview {
     let export = DiaryExport()
     export.open(GeneratedRecipe(

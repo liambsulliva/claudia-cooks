@@ -400,7 +400,7 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/IngredientGraphBuilder.swift \
     Services/IngredientContextArchive.swift Services/IngredientContextStore.swift Services/TypedIngredientFactsStore.swift \
     Services/RecipeGenerationLanguagePreferenceStore.swift Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift \
-    Views/IngredientModal.swift Views/IngredientIconView.swift Views/IngredientContextSection.swift \
+    ViewModels/IngredientUsage.swift Views/IngredientModal.swift Views/IngredientIconView.swift Views/IngredientContextSection.swift \
     Views/IngredientCategory+Style.swift Views/RecipeFramework+Style.swift \
     Views/GhostButtonStyle.swift Views/SolarIcon.swift Views/ClickablePointer.swift Views/PopupMenu*.swift \
     "$out/modal/main.swift" -o "$out/modal/test"

@@ -79,7 +79,7 @@ struct RecipeAmountMenus: View {
     }
 }
 
-//* sharing, renaming and deleting the open recipe
+//* sharing, sending, renaming and deleting the open recipe
 struct RecipeMoreMenu: View {
     let session: RecipeSessionController
     var onDelete: () -> Void = {}
@@ -88,6 +88,7 @@ struct RecipeMoreMenu: View {
     @State private var isRenaming = false
     @State private var newTitle = ""
     @State private var deleted: SavedRecipe?
+    @State private var diaryExport = DiaryExport()
 
     var body: some View {
         Menu {
@@ -95,6 +96,8 @@ struct RecipeMoreMenu: View {
                 if !recipe.isBlank, let file = libraryStore.fileURL(for: recipe) {
                     ShareLink(item: file)
                 }
+                Button("MyFitnessPal", image: .brandMyfitnesspal, action: sendToDiary)
+                    .disabled(!session.activeBuilder.canSendToDiary)
                 Button("Rename", systemImage: "pencil") {
                     newTitle = recipe.title
                     isRenaming = true
@@ -106,6 +109,12 @@ struct RecipeMoreMenu: View {
             TopButtonLabel(systemImage: "ellipsis")
         }
         .accessibilityLabel("More")
+        .sheet(isPresented: Binding(get: { diaryExport.isOpen }, set: { if !$0 { diaryExport.close() } })) {
+            DiaryExportSheet(export: diaryExport)
+        }
+        #if DEBUG
+        .onAppear { if StartScreen.chosen == .diary { sendToDiary() } }
+        #endif
         .alert("Rename", isPresented: $isRenaming) {
             TextField("Title", text: $newTitle)
             Button("Save") { session.rename(session.activeRecipeID, to: newTitle) }
@@ -115,6 +124,12 @@ struct RecipeMoreMenu: View {
             onDelete()
             session.delete(recipe)
         }
+    }
+
+    private func sendToDiary() {
+        // typed text still waiting on its save goes first, so the list has it
+        libraryStore.flushPendingMarkdownSave()
+        if let recipe = session.activeBuilder.currentRecipe { diaryExport.open(recipe) }
     }
 }
 

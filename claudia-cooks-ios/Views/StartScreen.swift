@@ -8,7 +8,7 @@ import Foundation
 
 //* launched with "-startScreen recipe", opens that screen with the first recipe, for pictures from the simulator
 enum StartScreen: String {
-    case list, new, recipe, ingredients, review
+    case list, new, recipe, ingredients, review, details, diary
     case settings, model, theme, language, units, preferences, credits
     case download, downloading, progress, timer, timers, amount, reading, original
 

@@ -132,6 +132,7 @@ struct PadView: View {
         } else {
             IngredientPicker(viewModel: session.activeBuilder)
                 .contentMargins(.bottom, 24, for: .scrollContent)
+                .ingredientDetails(session: session)
         }
     }
 
