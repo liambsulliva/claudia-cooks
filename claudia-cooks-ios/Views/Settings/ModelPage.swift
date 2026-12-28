@@ -128,7 +128,8 @@ struct ModelPage: View {
         } else {
             if !sizes.isTooLarge(item.modelName) {
                 Button(item.hasResumableDownload ? "Resume" : "Download") {
-                    if item.isCustom { download.start(item.modelName) } else { setup.presentModelSetup() }
+                    // under the download page there is no page left to open
+                    if item.isCustom || setup.showModelSetupSheet { download.start(item.modelName) } else { setup.presentModelSetup() }
                 }
                 .buttonStyle(.slim())
                 .disabled(models.isBusy)

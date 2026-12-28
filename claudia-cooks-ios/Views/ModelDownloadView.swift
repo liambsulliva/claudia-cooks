@@ -7,17 +7,19 @@ import SwiftUI
 
 //* the page that offers the model on the first launch, and shows its download
 struct ModelDownloadView: View {
-    let setup: MLXSetupViewModel
+    let session: RecipeSessionController
 
     @AppStorage(TurboFieldfareModelStore.cellularDownloadsKey) private var usesCellular = false
     @State private var obstacle: ModelDownload.Obstacle?
     @State private var bandHeight: CGFloat = 0
+    @State private var settings: [AppScreen]?
     @Environment(\.openURL) private var openURL
     private let download = ModelDownload.shared
     private let coordinator = ModelInstallCoordinator.shared
     private let device = UIDevice.current.model
 
     private var isDownloading: Bool { coordinator.isDownloading }
+    private var setup: MLXSetupViewModel { session.mlxSetup }
 
     var body: some View {
         GeometryReader { page in
@@ -40,7 +42,8 @@ struct ModelDownloadView: View {
         .scrollingBand(height: bandHeight)
         .foregroundStyle(Color.appText)
         .tint(.appText)
-        .interactiveDismissDisabled(!isDownloading)
+        .interactiveDismissDisabled(!isDownloading || download.holdsRecipes)
+        .settingsSheet(path: $settings, session: session)
         .onAppear(perform: download.pageDidOpen)
         .task {
             // room can be made in Settings while the page stays open
@@ -109,9 +112,15 @@ struct ModelDownloadView: View {
         Spacer(minLength: 24)
         Button("Pause", action: download.pause)
             .buttonStyle(.wide(.plain))
-        Button("Look at recipes", action: setup.leaveModelSetup)
-            .buttonStyle(.wide(.bare))
-            .padding(.top, 8)
+        Group {
+            if download.holdsRecipes {
+                Button("Settings") { settings = [] }
+            } else {
+                Button("Look at recipes", action: setup.leaveModelSetup)
+            }
+        }
+        .buttonStyle(.wide(.bare))
+        .padding(.top, 8)
     }
 
     private var status: String {
@@ -119,9 +128,10 @@ struct ModelDownloadView: View {
         case .offline: "Waiting for the internet."
         case .cellular: "Waiting for Wi-Fi."
         default:
-            download.fraction > 0.99 && coordinator.downloadProgress?.fraction != 1
-                ? "Keep Claudia open while it checks the download."
-                : "Keep Claudia open while it downloads."
+            download.background.isAllowed ? "You can use other apps while it downloads."
+                : download.fraction > 0.99 && coordinator.downloadProgress?.fraction != 1
+                    ? "Keep Claudia open while it checks the download."
+                    : "Keep Claudia open while it downloads."
         }
     }
 
@@ -172,44 +182,6 @@ extension ModelInstallCoordinator {
             return Int(TurboFieldfareModelStore.downloadBytes)
         }
         return ModelSizes.shared.bytes[name]
-    }
-}
-
-//* ten ingredient tiles that fill from the bottom, each for a tenth of the download
-private struct Larder: View {
-    let fraction: Double
-
-    private static let tiles: [(category: IngredientCategory, icon: String)] = [
-        (.protein, "food-chicken-leg"), (.carbs, "food-grain"), (.produce, "food-carrot"), (.dairy, "food-milk-carton"),
-        (.fats, "food-olive"), (.aromatics, "food-garlic"), (.spices, "food-herbs-bundle"), (.acids, "food-cut-lemon"),
-        (.liquids, "food-jug"), (.enhancers, "food-pestle-mortar"),
-    ]
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(spacing: 10), count: 5), spacing: 10) {
-            ForEach(Array(Self.tiles.enumerated()), id: \.element.icon) { index, tile in
-                let share = min(max(fraction * 10 - Double(index), 0), 1)
-
-                ZStack(alignment: .bottom) {
-                    Color.appCard(for: tile.category)
-                    GeometryReader { box in
-                        tile.category.accentColor
-                            .frame(height: box.size.height * share)
-                            .frame(maxHeight: .infinity, alignment: .bottom)
-                    }
-                    SolarIcon(tile.icon, size: 32)
-                        .foregroundStyle(share >= 1 ? Color.appInk : .appText.opacity(0.55))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-                .aspectRatio(1, contentMode: .fit)
-                .clipShape(.leaf(5, 18))
-            }
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.3), value: fraction)
-        .accessibilityElement()
-        .accessibilityLabel("Download")
-        .accessibilityValue(Text(fraction, format: .percent.precision(.fractionLength(0))))
     }
 }
 

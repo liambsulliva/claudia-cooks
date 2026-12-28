@@ -16,6 +16,7 @@ struct RootView: View {
     //* lives as long as the window, so a recipe goes on writing while others are opened
     @State private var session: RecipeSessionController
     @State private var path: [AppScreen] = []
+    @State private var hasSheet = false
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.scenePhase) private var scenePhase
@@ -36,7 +37,7 @@ struct RootView: View {
         screens
             .foregroundStyle(Color.appText)
             .tint(.appText)
-            .modifier(ModelDownloadPage(setup: session.mlxSetup, isSheet: widthClass == .regular))
+            .modifier(ModelDownloadPage(session: session, setup: session.mlxSetup, isSheet: widthClass == .regular, waits: hasSheet))
             .task {
                 ModelDownload.shared.attach(to: session.mlxSetup)
                 #if DEBUG
@@ -73,7 +74,7 @@ struct RootView: View {
     @ViewBuilder
     private var screens: some View {
         if widthClass == .regular {
-            PadView(session: session)
+            PadView(session: session, hasSheet: $hasSheet)
         } else {
             NavigationStack(path: $path) {
                 RecipeListView(session: session, path: $path)
@@ -91,14 +92,20 @@ struct RootView: View {
 
 //* covers the phone's screen, and sits in a sheet on the iPad
 private struct ModelDownloadPage: ViewModifier {
-    @Bindable var setup: MLXSetupViewModel
+    let session: RecipeSessionController
+    let setup: MLXSetupViewModel
     let isSheet: Bool
+    let waits: Bool
+
+    private var isShown: Binding<Bool> {
+        Binding { setup.showsDownloadPage && !waits } set: { setup.showModelSetupSheet = $0 }
+    }
 
     func body(content: Content) -> some View {
         if isSheet {
-            content.sheet(isPresented: $setup.showModelSetupSheet) { ModelDownloadView(setup: setup) }
+            content.sheet(isPresented: isShown) { ModelDownloadView(session: session) }
         } else {
-            content.fullScreenCover(isPresented: $setup.showModelSetupSheet) { ModelDownloadView(setup: setup) }
+            content.fullScreenCover(isPresented: isShown) { ModelDownloadView(session: session) }
         }
     }
 }

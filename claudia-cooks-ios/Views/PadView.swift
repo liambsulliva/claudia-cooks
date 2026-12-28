@@ -8,6 +8,8 @@ import SwiftUI
 //* recipes, ingredients and paper side by side, where the recipes slide over the rest on a narrow window
 struct PadView: View {
     let session: RecipeSessionController
+    //* true until a sheet is fully gone, since the download page can't open over one
+    @Binding var hasSheet: Bool
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -49,19 +51,18 @@ struct PadView: View {
             .onChange(of: isWide) { showsRecipes = nil }
         }
         .background(Color.appBackground.ignoresSafeArea())
-        .sheet(isPresented: $isStarting) {
+        .sheet(isPresented: $isStarting, onDismiss: { hasSheet = false }) {
             NewRecipeView(session: session) { isStarting = false }
                 .environment(\.closesSheet, true)
                 .sheetColors()
                 .presentationSizing(.page)
         }
-        .sheet(isPresented: Binding(get: { settings != nil }, set: { if !$0 { settings = nil } })) {
-            NavigationStack(path: Binding(get: { settings ?? [] }, set: { if settings != nil { settings = $0 } })) {
-                SettingsView()
-                    .environment(\.closesSheet, true)
-                    .navigationDestination(for: AppScreen.self) { SettingsDestination(screen: $0, session: session) }
-            }
-            .sheetColors()
+        .settingsSheet(path: $settings, session: session) { hasSheet = false }
+        .onChange(of: isStarting || settings != nil) { _, opens in if opens { hasSheet = true } }
+        .onChange(of: session.mlxSetup.showsDownloadPage) { _, shows in
+            guard shows else { return }
+            settings = nil
+            isStarting = false
         }
         .onChange(of: session.activeRecipeID) { showsOriginal = false }
         #if DEBUG
@@ -184,6 +185,18 @@ private struct PadRecipeList: View {
 }
 
 extension View {
+    //* the settings with their own pages, open while the path isn't nil
+    func settingsSheet(path: Binding<[AppScreen]?>, session: RecipeSessionController, onDismiss: @escaping () -> Void = {}) -> some View {
+        sheet(isPresented: Binding(get: { path.wrappedValue != nil }, set: { if !$0 { path.wrappedValue = nil } }), onDismiss: onDismiss) {
+            NavigationStack(path: Binding(get: { path.wrappedValue ?? [] }, set: { if path.wrappedValue != nil { path.wrappedValue = $0 } })) {
+                SettingsView()
+                    .environment(\.closesSheet, true)
+                    .navigationDestination(for: AppScreen.self) { SettingsDestination(screen: $0, session: session) }
+            }
+            .sheetColors()
+        }
+    }
+
     //* a sheet doesn't take these from the view that opens it
     func sheetColors() -> some View {
         foregroundStyle(Color.appText)
