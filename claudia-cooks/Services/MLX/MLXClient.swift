@@ -511,11 +511,11 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         When mentioning amounts in steps, use the same measurement units as the ingredient list.\(measurementSystemPromptSuffix)
         Reply with a single JSON object only. No markdown, no code fences, no commentary, no thinking tags.
         \(language.jsonReminder)
-        Include steps. Omit tips when unnecessary. extras is an array of strings, one per line below.
+        Include 3 to 6 steps. Group the actions that belong together into one step, as a short paragraph of 2 to 4 sentences. Omit tips when unnecessary. extras is an array of strings, one per line below.
         \(RecipeFigure.guidance(for: framework, example: language.sectionExample))
         steps and tips must be JSON arrays of strings.
         Example shape:
-        {"steps":["Season the chicken.","Sear until golden, then finish in the oven."],"tips":["Rest before slicing."],"extras":["\(language.sectionExample)"]}
+        {"steps":["Pat the chicken dry and season it on both sides. Heat the oil in a skillet until it shimmers.","Sear the chicken until golden on both sides. Move the skillet to the oven and roast until the chicken is cooked through.","Rest the chicken on a board. Slice it and spoon the pan juices over the top."],"tips":["Rest before slicing."],"extras":["\(language.sectionExample)"]}
         """
     }
 
@@ -874,7 +874,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             Ingredients:
             \(ingredientList)
 
-            Write numbered-style steps and tips for this recipe.\(customInstruction)
+            Write 3 to 6 paragraph steps and any tips for this recipe.\(customInstruction)
             Return one JSON object with steps and optional tips and extras.
             Start with { and end with }. Do not wrap the JSON in markdown.
             """
