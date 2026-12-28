@@ -22,6 +22,14 @@ extension Shape where Self == UnevenRoundedRectangle {
     static var leafMenu: UnevenRoundedRectangle { .leaf(5, 14) }
     static var leafMenuRow: UnevenRoundedRectangle { .leaf(3, 10) }
     static var leafDialog: UnevenRoundedRectangle { .leaf(10, 28) }
+
+    //* a recipe row in the sidebar, tight down the whole left side
+    static var leafRow: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(
+            topLeadingRadius: 5, bottomLeadingRadius: 5, bottomTrailingRadius: 16, topTrailingRadius: 16,
+            style: .continuous
+        )
+    }
 }
 
 //* shrinks a button or chip while it is pressed, and springs it back

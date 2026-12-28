@@ -299,7 +299,7 @@ struct FileSystemSection: View {
         let isRenaming = renamingRecipeID == recipe.id
         let isDraggedInList = draggedRecipeID == recipe.id && dropPlacement != nil
         let rowDropEdge = dropPlacement?.recipeID == recipe.id ? dropPlacement?.edge : nil
-        let rowShape = UnevenRoundedRectangle.leafAction
+        let rowShape = UnevenRoundedRectangle.leafRow
         let secondary = isSelected ? Color.appInk : Color.appSecondaryText
         let thumbShape = RoundedRectangle(cornerRadius: 4, style: .continuous)
 
