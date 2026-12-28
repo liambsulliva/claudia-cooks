@@ -200,6 +200,7 @@ nonisolated enum TurboFieldfareError: LocalizedError, Sendable {
     case helperBinaryMissing
     case modelNotInstalled
     case serverStartFailed(String)
+    case engineFailed(String)
     case httpError(statusCode: Int, message: String)
     case invalidRecipePayload
     case invalidRecipeEditPayload
@@ -230,6 +231,8 @@ nonisolated enum TurboFieldfareError: LocalizedError, Sendable {
             #else
             return "TurboFieldfareServer could not start: \(detail)"
             #endif
+        case .engineFailed(let detail):
+            return "Gemma 4 26B stopped before it was done. \(detail)"
         case .httpError(let statusCode, let message):
             return "TurboFieldfareServer returned HTTP \(statusCode): \(message)"
         case .invalidRecipePayload:

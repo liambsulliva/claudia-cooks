@@ -673,7 +673,13 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 accumulated += text
                 onAccumulatedText?(accumulated)
             }
-            let completion = try await reply.value
+            let completion: ServerCompletion
+            do {
+                completion = try await reply.value
+            } catch {
+                try Task.checkCancellation()
+                throw TurboFieldfareError.engineFailed(String(describing: error))
+            }
             try Task.checkCancellation()
             EngineLog.shared.record(completion, ttftMilliseconds: ttftMilliseconds)
             return StreamedCompletion(

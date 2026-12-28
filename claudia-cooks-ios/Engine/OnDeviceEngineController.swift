@@ -11,7 +11,7 @@ import TurboFieldfareServerCore
 //* keeps Gemma loaded inside the app, with the same calls as the Mac's helper controller
 actor TurboFieldfareServerController {
     static let shared = TurboFieldfareServerController()
-    static let expertCacheSlots = 16
+    static let expertCacheSlots = RuntimeConfiguration.phone.expertCacheSlots
 
     private let logger = Logger(subsystem: "com.liambsullivan.claudia-cooks", category: "Engine")
     private var session: ServerModelSession?
@@ -32,11 +32,7 @@ actor TurboFieldfareServerController {
                 modelDirectory: TurboFieldfareModelStore.modelDirectoryURL,
                 maxContext: TurboFieldfareModelStore.recommendedMaxContext,
                 promptCacheMode: .singlePrefix,
-                runtimeConfiguration: RuntimeConfiguration(
-                    expertCacheSlots: Self.expertCacheSlots,
-                    rdadvisePolicy: .bounded,
-                    prefillChunkTokens: 256
-                )
+                runtimeConfiguration: .phone
             )
         }
         loading = task
@@ -55,7 +51,7 @@ actor TurboFieldfareServerController {
             throw error
         } catch {
             logger.error("model failed to load: \(String(describing: error))")
-            throw TurboFieldfareError.serverStartFailed(error.localizedDescription)
+            throw TurboFieldfareError.serverStartFailed(String(describing: error))
         }
     }
 
