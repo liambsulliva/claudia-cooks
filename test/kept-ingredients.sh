@@ -136,6 +136,32 @@ precondition(saves == 3 && model.selections.customItems(for: .produce) == ["Nopa
 precondition(model.recipeMarkdown == paper && model.currentRecipe?.ingredientEntries.first?.name == "ramps")
 precondition(model.addCustomIngredient("Okra", in: .produce, keeping: kept) && model.rejectedTag == nil)
 
+// a card is told the height its grid of chips takes, at any width and with types picked
+//! a lazy grid only guesses its height from its first chips, so chips of two heights are measured one by one
+func fittedHeight(_ view: some View, width: Double) -> Double {
+    NSHostingController(rootView: view.fixedSize(horizontal: false, vertical: true).environment(catalog)).sizeThatFits(in: CGSize(width: width, height: 10_000)).height
+}
+func gridChip(_ option: String, types: [String]) -> some View {
+    IngredientOptionChip(
+        option: option, category: .protein, selectionState: IngredientOptionSelectionState(isBaseSelected: false, variants: types),
+        isMenuPresented: .constant(false), onToggle: {}, onToggleVariant: { _ in }
+    )
+}
+let gridOptions = IngredientCatalog.options(for: .protein)
+for types in [[], ["Thigh", "Breast"]] {
+    let height = IngredientOptionChip.height(for: IngredientOptionSelectionState(isBaseSelected: false, variants: types))
+    precondition(fittedHeight(gridChip("Chicken", types: types), width: 110) == height, "a chip isn't \(height) tall")
+}
+let gridChips = ForEach(gridOptions, id: \.self) { gridChip($0, types: []) }
+for width in stride(from: 90.0, through: 720, by: 15) {
+    let known = fittedHeight(ChipGrid(chipHeights: gridOptions.map { _ in IngredientOptionChip.singleLineHeight }) { gridChips }, width: width)
+    let columns = [GridItem(.adaptive(minimum: 96), spacing: 7)]
+    let measured = fittedHeight(LazyVGrid(columns: columns, alignment: .leading, spacing: 7) { gridChips }, width: width)
+    precondition(abs(known - measured) < 1, "at \(width) the grid is \(measured) tall and its card was told \(known)")
+}
+let mixed = ChipGrid(chipHeights: [30, 40, 30, 30, 40]) { gridChips }
+precondition(fittedHeight(mixed, width: 210) == 40 + 7 + 30 + 7 + 40, "a row isn't as tall as its tallest chip")
+
 // the chips themselves
 struct Section: View {
     let model: RecipeBuilderViewModel
@@ -263,6 +289,18 @@ precondition(chips.addCustomIngredient("tofu", in: .protein))
 await until("the typed tofu shows") { button("Remove tofu") != nil }
 precondition(button("Keep tofu") == nil)
 
+// a chip that looks the same in the next recipe picks into that recipe, and not into the one it was drawn for
+chips.loadRecipeState(selections: RecipeSelections(), hadPersistedGeneratedRecipe: false)
+let next = RecipeBuilderViewModel(framework: .bowls, generationService: RecipeGenerationService())
+await until("the first recipe has nothing picked") { button("Chicken") != nil && button("Remove tofu") == nil }
+hosting.rootView = Section(model: next)
+try? await Task.sleep(for: .milliseconds(100))
+button("Chicken")!.press()
+await until("the pick lands in the open recipe") { next.selections.selectionState(for: "Chicken", in: .protein).isBaseSelected }
+precondition(chips.selections.isEmpty, "the pick landed in the recipe that was open before")
+button("Chicken")!.press()
+await until("a second click takes it out") { next.selections.isEmpty }
+
 defaults.removePersistentDomain(forName: suite)
 print("Kept ingredients survive a relaunch, follow the limits, match loosely and pick, unpick and remove from their chips")
 SWIFT
@@ -273,7 +311,7 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/IngredientGraphBuilder.swift \
     Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
     Utilities/RecipeLibraryFileNaming.swift Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift \
-    Views/IngredientBentoGrid.swift Views/IngredientCategorySection.swift Views/IngredientOptionChip.swift \
+    Views/IngredientBentoGrid.swift Views/FrameworkBuildScreenLayout.swift Views/IngredientCategorySection.swift Views/IngredientOptionChip.swift \
     Views/IngredientVariantMenu*.swift Views/IngredientIconView.swift Views/IngredientCategory+Style.swift \
     Views/SolarIcon.swift Views/ClickablePointer.swift "$out/main.swift" -o "$out/test"
 "$out/test"

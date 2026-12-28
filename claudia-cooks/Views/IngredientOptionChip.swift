@@ -17,10 +17,37 @@ struct IngredientOptionChip: View {
     var capHelpText: String? = nil
     var isSuggested: Bool = false
     @Binding var isMenuPresented: Bool
+    //* the menu state this chip was made with, since a binding always reads the latest one
+    private let wasMenuPresented: Bool
     let onToggle: () -> Void
     let onToggleVariant: (String) -> Void
     //* set for an ingredient the user kept, which shows an X and has no types
     var onRemove: (() -> Void)? = nil
+
+    init(
+        option: String, category: IngredientCategory, selectionState: IngredientOptionSelectionState,
+        isDimmedAtCap: Bool = false, capHelpText: String? = nil, isSuggested: Bool = false,
+        isMenuPresented: Binding<Bool>, onToggle: @escaping () -> Void, onToggleVariant: @escaping (String) -> Void,
+        onRemove: (() -> Void)? = nil
+    ) {
+        self.option = option
+        self.category = category
+        self.selectionState = selectionState
+        self.isDimmedAtCap = isDimmedAtCap
+        self.capHelpText = capHelpText
+        self.isSuggested = isSuggested
+        _isMenuPresented = isMenuPresented
+        wasMenuPresented = isMenuPresented.wrappedValue
+        self.onToggle = onToggle
+        self.onToggleVariant = onToggleVariant
+        self.onRemove = onRemove
+    }
+
+    static let singleLineHeight = ChipLabelMetrics.singleLineHeight
+
+    static func height(for state: IngredientOptionSelectionState) -> CGFloat {
+        state.variants.isEmpty ? ChipLabelMetrics.singleLineHeight : ChipLabelMetrics.variantHeight
+    }
 
     @State private var suppressNextTap = false
     @State private var isHoldSelecting = false
@@ -106,9 +133,7 @@ struct IngredientOptionChip: View {
                 .padding(.vertical, selectionState.variants.isEmpty ? 5 : 6)
                 .frame(
                     maxWidth: .infinity,
-                    minHeight: selectionState.variants.isEmpty
-                        ? ChipLabelMetrics.singleLineHeight
-                        : ChipLabelMetrics.variantHeight,
+                    minHeight: Self.height(for: selectionState),
                     maxHeight: .infinity,
                     alignment: .leading
                 )
@@ -395,4 +420,14 @@ private enum ChipLabelMetrics {
     static let variantFontSize: CGFloat = 10
     static let singleLineHeight: CGFloat = 30
     static let variantHeight: CGFloat = 40
+}
+
+//* the actions are left out, since they only name the chip's own ingredient
+extension IngredientOptionChip: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.option == rhs.option && lhs.category == rhs.category && lhs.selectionState == rhs.selectionState
+            && lhs.isDimmedAtCap == rhs.isDimmedAtCap && lhs.capHelpText == rhs.capHelpText
+            && lhs.isSuggested == rhs.isSuggested && lhs.wasMenuPresented == rhs.wasMenuPresented
+            && (lhs.onRemove == nil) == (rhs.onRemove == nil)
+    }
 }

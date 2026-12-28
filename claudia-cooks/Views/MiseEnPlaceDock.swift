@@ -509,7 +509,7 @@ struct MiseEnPlaceDock: View {
     }
 }
 
-private struct PromptDockLayout: Layout {
+private struct PromptDockLayout: UnalignedLayout {
     let hasTags: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -537,7 +537,7 @@ private struct PromptDockLayout: Layout {
     }
 }
 
-private struct IngredientTagLayout: Layout {
+private struct IngredientTagLayout: UnalignedLayout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         arrange(subviews, width: proposal.width)
     }

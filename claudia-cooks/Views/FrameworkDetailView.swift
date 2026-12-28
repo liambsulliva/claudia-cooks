@@ -45,19 +45,21 @@ struct FrameworkDetailView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             fileSystemSection
                 .background { Color.appSidebarTint.ignoresSafeArea() }
-                .navigationSplitViewColumnWidth(
-                    min: FrameworkBuildScreenLayout.sidebarMinWidth,
-                    ideal: FrameworkBuildScreenLayout.sidebarIdealWidth,
-                    max: FrameworkBuildScreenLayout.sidebarMaxWidth
-                )
                 .toolbar(removing: .sidebarToggle)
                 .toolbar {
                     if columnVisibility != .detailOnly {
+                        ToolbarSpacer(.flexible, placement: .primaryAction)
                         ToolbarItem(placement: .primaryAction) { sidebarToggle }
                             .sharedBackgroundVisibility(.hidden)
                     }
                 }
                 .disabled(showFrameworkPicker)
+                //! stays last, since the split view ignores the width once a toolbar modifier follows it
+                .navigationSplitViewColumnWidth(
+                    min: FrameworkBuildScreenLayout.sidebarMinWidth,
+                    ideal: FrameworkBuildScreenLayout.sidebarIdealWidth,
+                    max: FrameworkBuildScreenLayout.sidebarMaxWidth
+                )
         } detail: {
             detailContent
                 .recipeDropZone(isEnabled: !showFrameworkPicker, onDrop: importFiles)
@@ -80,6 +82,9 @@ struct FrameworkDetailView: View {
                         ToolbarItem(placement: .navigation) {
                             Heading(activeFramework.title, size: 16)
                                 .fixedSize()
+                                //* lines up with the heading below it, or stands clear of the sidebar button
+                                .padding(.leading, columnVisibility == .detailOnly ? 10 : 24)
+                                .padding(.trailing, 12)
                                 .accessibilityAddTraits(.isHeader)
                         }
                         .sharedBackgroundVisibility(.hidden)

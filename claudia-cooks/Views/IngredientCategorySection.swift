@@ -6,6 +6,52 @@
 
 import SwiftUI
 
+/// A lazy grid of chips that tells its card how tall it is from the chips' known heights.
+//! asked for its size, a lazy grid builds and measures its chips again for every width its card is offered
+struct ChipGrid<Chips: View>: View {
+    static var minimumChipWidth: CGFloat { 96 }
+    static var spacing: CGFloat { 7 }
+
+    let chipHeights: [CGFloat]
+    @ViewBuilder let chips: Chips
+
+    var body: some View {
+        ChipGridFrame(chipHeights: chipHeights, minimumChipWidth: Self.minimumChipWidth, spacing: Self.spacing) {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: Self.minimumChipWidth), spacing: Self.spacing)],
+                alignment: .leading,
+                spacing: Self.spacing
+            ) {
+                chips
+            }
+        }
+    }
+}
+
+private struct ChipGridFrame: UnalignedLayout {
+    let chipHeights: [CGFloat]
+    let minimumChipWidth: CGFloat
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let width = proposal.width, width.isFinite else {
+            return subviews.first?.sizeThatFits(proposal) ?? .zero
+        }
+        let columnCount = max(1, Int((width + spacing) / (minimumChipWidth + spacing)))
+        let rowHeights = stride(from: 0, to: chipHeights.count, by: columnCount).map { start in
+            chipHeights[start..<min(start + columnCount, chipHeights.count)].max() ?? 0
+        }
+        return CGSize(
+            width: width,
+            height: rowHeights.reduce(0, +) + spacing * CGFloat(max(0, rowHeights.count - 1))
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 struct IngredientCategorySection: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,10 +83,6 @@ struct IngredientCategorySection: View {
     @State private var customDraft = ""
     @FocusState private var isCustomFieldFocused: Bool
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 96), spacing: 7)
-    ]
-
     private var isDimmedAtCap: Bool {
         isAtCategoryCap || isAtTotalCap
     }
@@ -66,7 +108,7 @@ struct IngredientCategorySection: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Color.appSecondaryText)
 
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                        ChipGrid(chipHeights: group.options.map { IngredientOptionChip.height(for: selectionState($0)) }) {
                             ForEach(group.options, id: \.self) { option in
                                 IngredientOptionChip(
                                     option: option,
@@ -94,6 +136,7 @@ struct IngredientCategorySection: View {
                                         onToggleVariant(option, variant)
                                     }
                                 )
+                                .equatable()
                             }
                         }
                     }
@@ -153,7 +196,9 @@ struct IngredientCategorySection: View {
             + customItems.map { CustomChip(name: $0, isKept: false) }
 
         if !chips.isEmpty || isAddingCustom || canAddCustomItem {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+            let chipCount = chips.count + (isAddingCustom || canAddCustomItem ? 1 : 0)
+
+            ChipGrid(chipHeights: Array(repeating: IngredientOptionChip.singleLineHeight, count: chipCount)) {
                 ForEach(chips, id: \.self) { chip in
                     if chip.isKept {
                         keptItemChip(chip.name)

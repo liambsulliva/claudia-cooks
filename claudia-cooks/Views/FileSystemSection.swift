@@ -584,7 +584,8 @@ struct FileSystemSection: View {
 
     private var pasteButton: some View {
         Button("Paste Recipe", systemImage: "doc.on.clipboard") { _ = pasteRecipe() }
-            .disabled(Self.clipboard.contents?.change != NSPasteboard.general.changeCount)
+            // the clipboard is only asked once a recipe was copied, since each menu here asks on every redraw
+            .disabled(Self.clipboard.contents.map { $0.change != NSPasteboard.general.changeCount } ?? true)
     }
 
     private func handleRecipeCommand(_ key: String) -> Bool {
