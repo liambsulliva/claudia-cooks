@@ -22,38 +22,40 @@ const screens = [
   class="bg-coral text-on-color ink-focus py-[clamp(2.8rem,4.6vw,4rem)]"
   id="iphone"
 >
-  <div class="wrap grid gap-x-14 gap-y-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-    <div>
-      <h2 class="section-title lg:text-[3.1rem]">{ios.title}</h2>
-      <p class="mt-[0.7rem] max-w-[34rem] text-pretty lg:text-[1.2rem]">
-        {ios.text}
-      </p>
+  <div class="layout">
+    <div class="wrap flex flex-col justify-between gap-6 lg:w-auto lg:py-3">
+      <div>
+        <h2 class="section-title lg:text-[3.1rem]">{ios.title}</h2>
+        <p class="mt-[0.7rem] max-w-[34rem] text-pretty lg:text-[1.15rem]">
+          {ios.text}
+        </p>
+      </div>
+      <div>
+        {iosDownload ? (
+          <a
+            class="solid-button bg-ink text-cream w-full sm:w-auto"
+            href={iosDownload}
+          >
+            Download for iPhone
+          </a>
+        ) : (
+          <p class="font-semibold">iPhone app coming soon</p>
+        )}
+        <p class="mt-2 text-[0.95rem]">{site.iosRequirements}</p>
+      </div>
     </div>
-    <div>
-      {iosDownload ? (
-        <a
-          class="solid-button bg-ink text-cream w-full sm:w-auto"
-          href={iosDownload}
-        >
-          Download for iPhone
-        </a>
-      ) : (
-        <p class="font-semibold">iPhone app coming soon</p>
-      )}
-      <p class="mt-2 text-[0.95rem]">{site.iosRequirements}</p>
-    </div>
+    <ul class="phones mt-9 flex snap-x snap-mandatory gap-3 overflow-x-auto sm:grid sm:grid-cols-3 sm:overflow-visible lg:mt-0 lg:grid-cols-[repeat(3,240px)]">
+      {screens.map(({ name, alt }) => (
+        <li class="w-[16.8rem] flex-none snap-center sm:w-auto">
+          <PhoneFrame
+            light={shot("light", name)}
+            dark={shot("dark", name)}
+            alt={alt}
+          />
+        </li>
+      ))}
+    </ul>
   </div>
-  <ul class="phones mt-9 flex snap-x snap-mandatory gap-5 overflow-x-auto sm:grid sm:grid-cols-3 sm:justify-between sm:gap-6 sm:overflow-visible lg:mt-12 lg:grid-cols-[repeat(3,20rem)]">
-    {screens.map(({ name, alt }) => (
-      <li class="w-[16.8rem] flex-none snap-center sm:w-auto">
-        <PhoneFrame
-          light={shot("light", name)}
-          dark={shot("dark", name)}
-          alt={alt}
-        />
-      </li>
-    ))}
-  </ul>
 </section>
 
 <style>
@@ -67,6 +69,20 @@ const screens = [
       width: min(100% - 2.5rem, 1080px);
       margin-inline: auto;
       padding-inline: 0;
+    }
+  }
+
+  @media (width >= 1001px) {
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 3rem;
+      width: min(100% - 2.5rem, 1080px);
+      margin-inline: auto;
+    }
+
+    .phones {
+      width: auto;
     }
   }
 </style>
