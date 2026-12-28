@@ -38,8 +38,20 @@ enum RecipeMarkdownDocument {
         scene: RecipeSceneMode = .off,
         drawChart: Bool = false
     ) -> String {
-        let body = bodyHTML(markdown: markdown, framework: framework, scene: scene)
-        return documentHTML(
+        html(
+            body: bodyHTML(markdown: markdown, framework: framework, scene: scene), framework: framework,
+            isInteractive: isInteractive, scroll: scroll, drawChart: drawChart
+        )
+    }
+
+    static func html(
+        body: String,
+        framework: RecipeFramework,
+        isInteractive: Bool,
+        scroll: RecipePageScroll,
+        drawChart: Bool
+    ) -> String {
+        documentHTML(
             body: body,
             framework: framework,
             isInteractive: isInteractive,
@@ -1964,9 +1976,7 @@ enum RecipeMarkdownDocument {
         li {
             margin-bottom: 4px;
         }
-        /* the list is positioned and not its items, since WebKit drops a positioned item when its text is deleted */
         ol {
-            position: relative;
             padding-left: 26px;
             list-style: none;
         }
@@ -1974,13 +1984,10 @@ enum RecipeMarkdownDocument {
             margin-bottom: 6px;
         }
         ol > li::before, ol > li > .diff-marker:not(:empty) {
-            position: absolute;
-            left: 0;
             box-sizing: border-box;
             min-width: 18px;
             height: 18px;
             margin-top: 1px;
-            padding: 0 3px;
             border-radius: 3px 8px 3px 8px;
             background: var(--fill);
             color: #263e32;
@@ -1991,6 +1998,10 @@ enum RecipeMarkdownDocument {
         }
         ol > li::before {
             content: counter(list-item);
+            /* a positioned tile gets a layer of its own, which WebKit can paint later than the step while a recipe streams in */
+            float: left;
+            width: 18px;
+            margin: 1px 8px 0 -26px;
         }
         li:last-child {
             margin-bottom: 0;
@@ -2027,6 +2038,7 @@ enum RecipeMarkdownDocument {
         ol > li > .diff-marker:not(:empty) {
             left: 0;
             width: auto;
+            padding: 0 3px;
         }
         [data-change-id] {
             position: relative;
