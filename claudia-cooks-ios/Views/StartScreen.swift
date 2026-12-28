@@ -18,6 +18,7 @@ enum StartScreen: String {
     func open(in session: RecipeSessionController, library: RecipeLibraryStore) -> [AppScreen] {
         guard self != .new else { return [.newRecipe] }
         guard let recipe = library.recipes.first else { return [] }
+        session.open(recipe.id)
         if self == .review, let markdown = library.recipeMarkdown(for: recipe),
            let page = RecipeMarkdownRecipeParser.parse(markdown, framework: recipe.framework) {
             var edit = RecipeEditPendingDiff(recipe: page)
@@ -25,9 +26,8 @@ enum StartScreen: String {
                 RecipeEditAppliedChange(section: .ingredients, index: 1, before: page.ingredients[1], after: "1 lb extra-firm tofu, crumbled"),
                 RecipeEditAppliedChange(section: .ingredients, index: 4, before: page.ingredients[4], after: "1/2 cup vegetable broth"),
             ])
-            library.updateReview(edit, for: recipe.id)
+            session.activeBuilder.pendingRecipeEdit = edit
         }
-        session.open(recipe.id)
         return [.recipe]
     }
 }

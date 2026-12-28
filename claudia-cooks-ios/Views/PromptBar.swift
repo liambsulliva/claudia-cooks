@@ -14,8 +14,10 @@ struct PromptBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var isFocused: Bool
 
+    //* only under the paper, since the sheet's bar lies over the ingredients
     private var message: String? {
-        viewModel.errorMessage ?? viewModel.mlxSetup.modelAvailability
+        guard onShowIngredients != nil else { return nil }
+        return viewModel.errorMessage ?? viewModel.mlxSetup.modelAvailability
     }
 
     var body: some View {
