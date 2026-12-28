@@ -26,11 +26,10 @@ export const ios = {
   title: "Cook from your iPhone",
   text: "Gemma 4 runs on the phone itself, so once it's downloaded, recipes need no internet.",
   screens: {
+    list: "The Recipes screen, with four saved recipes",
     new: "The New recipe screen, with six kinds of dish and a button to import a photo or file",
     ingredients:
       "The ingredient picker open over a recipe, with turkey selected",
-    recipe:
-      "A pasta recipe on the phone, with its ingredients, nutrition and steps",
   },
 };
 
