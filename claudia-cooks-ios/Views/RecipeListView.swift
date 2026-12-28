@@ -35,10 +35,16 @@ struct RecipeRows: View {
     @State private var renamed: SavedRecipe?
     @State private var newTitle = ""
     @State private var deleted: SavedRecipe?
+    @State private var editMode = EditMode.inactive
+    @State private var picked: Set<UUID> = []
+    @State private var deletesPicked = false
     @State private var bandHeight: CGFloat = 0
 
     private var isDownloading: Bool { ModelInstallCoordinator.shared.isDownloading }
     private var margin: CGFloat { isSidebar ? 12 : 16 }
+
+    private var isPicking: Bool { editMode.isEditing }
+    private var pickedRecipes: [SavedRecipe] { libraryStore.recipes.filter { picked.contains($0.id) } }
 
     private var recipes: [SavedRecipe] {
         let words = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -50,9 +56,11 @@ struct RecipeRows: View {
 
     var body: some View {
         list
-            .overlay(alignment: .bottomTrailing) { addButton }
+            .overlay(alignment: .bottomTrailing) { if !isPicking { addButton } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if isDownloading {
+                if isPicking {
+                    pickedBar
+                } else if isDownloading {
                     DownloadBar(onOpen: session.mlxSetup.presentModelSetup)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
@@ -65,10 +73,26 @@ struct RecipeRows: View {
                 Button("Cancel", role: .cancel) {}
             }
             .recipeDeletion(of: $deleted) { session.delete($0) }
+            .alert(
+                pickedRecipes.count == 1 ? "Delete Recipe?" : "Delete \(pickedRecipes.count) Recipes?",
+                isPresented: $deletesPicked, presenting: pickedRecipes
+            ) { recipes in
+                Button("Delete", role: .destructive) {
+                    session.delete(recipes)
+                    stopPicking()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { recipes in
+                let subject = recipes.count == 1 ? "\"\(recipes[0].title)\"" : "\(recipes.count) recipes"
+                Text("Are you sure you want to delete \(subject)? This cannot be undone.")
+            }
+            .onChange(of: isPicking) { if !isPicking { picked = [] } }
+            // a recipe that a search hides isn't deleted by surprise
+            .onChange(of: recipes.map(\.id)) { _, shown in picked.formIntersection(shown) }
     }
 
     private var list: some View {
-        List {
+        List(selection: $picked) {
             VStack(alignment: .leading, spacing: 6) {
                 if let onSettings {
                     Button(action: onSettings) { SettingsLabel() }
@@ -88,7 +112,7 @@ struct RecipeRows: View {
 
             ForEach(recipes) { recipe in
                 row(recipe)
-                    .moveDisabled(!search.isEmpty)
+                    .moveDisabled(!search.isEmpty || isPicking)
                     .plainRow(EdgeInsets(top: 1, leading: margin, bottom: 1, trailing: margin))
             }
             .onMove { move(from: $0, to: $1) }
@@ -96,51 +120,96 @@ struct RecipeRows: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.immediately)
+        .refreshable {
+            libraryStore.syncFromDisk()
+            // the rows are already up to date, this keeps the spinner from flickering
+            try? await Task.sleep(for: .milliseconds(400))
+        }
         .environment(\.defaultMinListRowHeight, 1)
+        // two fingers dragged over the rows turn this on and pick them
+        .environment(\.editMode, $editMode)
+        // the tick in a picked row's circle is always white
+        .tint(.appControl)
         .contentMargins(.bottom, 80, for: .scrollContent)
         .modifier(ListBand(height: isSidebar ? nil : bandHeight))
     }
 
+    @ViewBuilder
     private func row(_ recipe: SavedRecipe) -> some View {
-        let isOpen = isSidebar && recipe.id == session.activeRecipeID
+        if isPicking {
+            // the list takes the tap, which a button would keep for itself
+            label(recipe)
+        } else {
+            let isOpen = isSidebar && recipe.id == session.activeRecipeID
 
-        return Button { open(recipe) } label: {
-            HStack(spacing: isSidebar ? 11 : 14) {
-                RecipeThumbnail(framework: recipe.framework)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(recipe.title)
-                        .font((isSidebar ? Font.subheadline : .body).weight(.semibold))
-                        .multilineTextAlignment(.leading)
-                    Text(recipe.updatedAt, format: .relative(presentation: .named))
-                        .font(isSidebar ? .footnote : .subheadline)
-                        .foregroundStyle(isOpen ? Color.appInk : .appSecondaryText)
+            Button { open(recipe) } label: { label(recipe, isOpen: isOpen) }
+                .buttonStyle(.press)
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
+                .contextMenu {
+                    Button("Select", systemImage: "checkmark.circle") {
+                        picked = [recipe.id]
+                        withAnimation { editMode = .active }
+                    }
+                    Button("Rename", systemImage: "pencil") {
+                        newTitle = recipe.title
+                        renamed = recipe
+                    }
+                    .disabled(session.isBusy(recipe.id))
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleted = recipe }
                 }
-                Spacer(minLength: 0)
-                if session.generatingRecipeIDs.contains(recipe.id) {
-                    ProgressView()
-                        .tint(isOpen ? .appInk : .appText)
-                        .accessibilityLabel("Writing")
+                .swipeActions {
+                    Button("Delete", systemImage: "trash") { deleted = recipe }
+                        .tint(.red)
                 }
+        }
+    }
+
+    private func label(_ recipe: SavedRecipe, isOpen: Bool = false) -> some View {
+        HStack(spacing: isSidebar ? 11 : 14) {
+            RecipeThumbnail(framework: recipe.framework)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(recipe.title)
+                    .font((isSidebar ? Font.subheadline : .body).weight(.semibold))
+                    .multilineTextAlignment(.leading)
+                Text(recipe.updatedAt, format: .relative(presentation: .named))
+                    .font(isSidebar ? .footnote : .subheadline)
+                    .foregroundStyle(isOpen ? Color.appInk : .appSecondaryText)
             }
-            .foregroundStyle(isOpen ? Color.appInk : .appText)
-            .padding(isSidebar ? 9 : 10)
-            .background(isOpen ? Color.appSelectedRow : .clear, in: .leaf(7, 20))
-            .contentShape(.leaf(7, 20))
-        }
-        .buttonStyle(.press)
-        .accessibilityAddTraits(isOpen ? .isSelected : [])
-        .contextMenu {
-            Button("Rename", systemImage: "pencil") {
-                newTitle = recipe.title
-                renamed = recipe
+            Spacer(minLength: 0)
+            if session.generatingRecipeIDs.contains(recipe.id) {
+                ProgressView()
+                    .tint(isOpen ? .appInk : .appText)
+                    .accessibilityLabel("Writing")
             }
-            .disabled(session.isBusy(recipe.id))
-            Button("Delete", systemImage: "trash", role: .destructive) { deleted = recipe }
         }
-        .swipeActions {
-            Button("Delete", systemImage: "trash") { deleted = recipe }
-                .tint(.red)
+        .foregroundStyle(isOpen ? Color.appInk : .appText)
+        .padding(isSidebar ? 9 : 10)
+        .background(isOpen ? Color.appSelectedRow : .clear, in: .leaf(7, 20))
+        .contentShape(.leaf(7, 20))
+    }
+
+    private var pickedBar: some View {
+        let files = pickedRecipes.filter { !$0.isBlank }.compactMap(libraryStore.fileURL)
+
+        return HStack(spacing: 8) {
+            Button("Done", action: stopPicking)
+                .buttonStyle(.slim())
+            Spacer(minLength: 0)
+            ShareLink(items: files) {
+                Image(systemName: "square.and.arrow.up")
+                    .accessibilityLabel("Share")
+            }
+            .buttonStyle(.slim())
+            .disabled(files.isEmpty)
+            Button(picked.isEmpty ? "Delete" : "Delete \(picked.count)") { deletesPicked = true }
+                .buttonStyle(.slim(.destructive))
+                .monospacedDigit()
+                .disabled(picked.isEmpty)
         }
+        .padding(.horizontal, margin)
+        .padding(.vertical, 12)
+        .background((isSidebar ? Color.appBand : .appBackground).ignoresSafeArea())
+        .overlay(alignment: .top) { Color.appText.opacity(0.09).frame(height: 1) }
     }
 
     private var addButton: some View {
@@ -156,6 +225,10 @@ struct RecipeRows: View {
         .accessibilityLabel("New recipe")
         .padding(.trailing, 14)
         .padding(.bottom, 4)
+    }
+
+    private func stopPicking() {
+        withAnimation { editMode = .inactive }
     }
 
     private func open(_ recipe: SavedRecipe) {
