@@ -576,7 +576,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             unitLine,
             prefBlock,
             """
-            Write 3 to 6 steps. Group the actions that belong together into one step, as a short paragraph of 2 to 4 sentences on one line. Omit S or K if unnecessary. Use these markers:
+            \(RecipeFramework.stepRule) Omit S or K if unnecessary. Use these markers:
             T: Dish Title
             S: One-sentence summary.
             I:
