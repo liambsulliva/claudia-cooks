@@ -52,7 +52,10 @@ struct RecipeAmountMenus: View {
             }
         } label: {
             Text(viewModel.isRecipeInMixedUnits ? "Mixed" : system == .metric ? "Metric" : "US")
-                .padding(.horizontal, 10)
+                .foregroundStyle(Color.appInk)
+                .padding(.horizontal, 12)
+                .frame(minHeight: 32)
+                .background(Color.appOn, in: .capsule)
                 .frame(minHeight: 44)
                 .contentShape(.rect)
         }

@@ -18,21 +18,21 @@ struct SettingsView: View {
     var body: some View {
         Page(title: "Settings", back: "Recipes") {
             Card {
-                CardLink(title: "Model", value: MLXModelCatalog.option(for: models.selectedModelName).shortName, screen: .model)
-                CardLink(title: "Theme", value: ThemeStore.shared.selection.active.name, screen: .theme)
+                CardLink(title: "Model", icon: RowIcon(name: "solar-cpu", color: .produce), value: MLXModelCatalog.option(for: models.selectedModelName).shortName, screen: .model)
+                CardLink(title: "Theme", icon: RowIcon(name: "solar-palette", color: .aromatics), value: ThemeStore.shared.selection.active.name, screen: .theme)
             }
             Card {
-                CardLink(title: "Recipe language", value: language.language.nativeName, screen: .language)
-                CardLink(title: "Measurement units", value: units?.settingsTitle ?? "No preference", screen: .units)
-                CardToggle(title: "Macro calculations", isOn: $countsMacros)
-                CardLink(title: "Saved preferences", value: "\(preferenceCount)", screen: .preferences)
+                CardLink(title: "Recipe language", icon: RowIcon(name: "solar-global", color: .dairy), value: language.language.nativeName, screen: .language)
+                CardLink(title: "Measurement units", icon: RowIcon(name: "solar-ruler", color: .carbs), value: units?.settingsTitle ?? "No preference", screen: .units)
+                CardToggle(title: "Macro calculations", icon: RowIcon(name: "solar-pie-chart", color: .fats), isOn: $countsMacros)
+                CardLink(title: "Saved preferences", icon: RowIcon(name: "solar-heart", color: .protein), value: "\(preferenceCount)", screen: .preferences)
             }
             Card {
                 Button { openURL(URL(string: "https://buymeacoffee.com/liambsulliva")!) } label: {
-                    CardRow(title: "Buy me a coffee", icon: "solar-cup-hot") {}
+                    CardRow(title: "Buy me a coffee", icon: RowIcon(name: "solar-cup-hot", color: .acids)) {}
                 }
                 .buttonStyle(.cardRow)
-                CardLink(title: "Credits", screen: .credits)
+                CardLink(title: "Credits", icon: RowIcon(name: "solar-document-text", color: .liquids), screen: .credits)
             }
         }
         .onAppear { preferenceCount = RecipePreferenceCache.cachedPreferenceBullets().count }
@@ -41,10 +41,16 @@ struct SettingsView: View {
 
 struct CardToggle: View {
     let title: String
+    var icon: RowIcon?
     @Binding var isOn: Bool
 
     var body: some View {
-        Toggle(title, isOn: $isOn)
+        Toggle(isOn: $isOn) {
+            HStack(spacing: 12) {
+                if let icon { RowIconView(icon: icon) }
+                Text(title)
+            }
+        }
             .tint(.appControl)
             .padding(.horizontal, 16)
             .frame(minHeight: 54)

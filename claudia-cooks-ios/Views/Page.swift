@@ -11,19 +11,22 @@ struct Page<Content: View>: View {
     var back = "Back"
     @ViewBuilder let content: Content
     @Environment(\.closesSheet) private var closesSheet
+    @State private var bandHeight: CGFloat = 0
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 PageTitle(title: title, back: back)
+                    .padding(.top, closesSheet ? 16 : 8)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bandHeight = $0 }
+                    .padding(.bottom, 16)
                 content
             }
             .padding(.horizontal, 16)
-            .padding(.top, closesSheet ? 16 : 8)
             .padding(.bottom, 32)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(Color.appBackground.ignoresSafeArea())
+        .scrollingBand(height: bandHeight)
         .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -63,16 +66,33 @@ struct Card<Content: View>: View {
     }
 }
 
+//* a food color with an icon on it, at the start of a row
+struct RowIcon {
+    let name: String
+    let color: IngredientCategory
+}
+
+struct RowIconView: View {
+    let icon: RowIcon
+
+    var body: some View {
+        SolarIcon(icon.name, size: 20)
+            .foregroundStyle(Color.appInk)
+            .frame(width: 34, height: 34)
+            .background(icon.color.accentColor, in: .leaf(4, 12))
+            .accessibilityHidden(true)
+    }
+}
+
 struct CardRow<Trailing: View>: View {
     let title: String
-    var icon: String?
+    var icon: RowIcon?
     @ViewBuilder let trailing: Trailing
 
     var body: some View {
         HStack(spacing: 12) {
             if let icon {
-                SolarIcon(icon, size: 22)
-                    .accessibilityHidden(true)
+                RowIconView(icon: icon)
             }
             Text(title)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -89,7 +109,7 @@ struct CardRow<Trailing: View>: View {
 //* a row that opens another page
 struct CardLink: View {
     let title: String
-    var icon: String?
+    var icon: RowIcon?
     var value: String?
     let screen: AppScreen
 

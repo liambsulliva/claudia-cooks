@@ -20,7 +20,8 @@ struct RecipeView: View {
                 PromptBar.Drawer(isOriginal: !originals.isEmpty) { showsDrawer = true }
             })
         }
-        .background(Color.appBackground.ignoresSafeArea())
+        // the paper lies across the edge of the band
+        .fixedBand(height: 150)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showsDrawer) {
             RecipeDrawer(session: session)

@@ -16,7 +16,6 @@ struct RecipeListView: View {
             onOpen: { path.append(.recipe) },
             onStart: { path.append(.newRecipe) }
         )
-        .background(Color.appBackground.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
     }
 }
@@ -36,6 +35,7 @@ struct RecipeRows: View {
     @State private var renamed: SavedRecipe?
     @State private var newTitle = ""
     @State private var deleted: SavedRecipe?
+    @State private var bandHeight: CGFloat = 0
 
     private var isDownloading: Bool { ModelInstallCoordinator.shared.isDownloading }
     private var margin: CGFloat { isSidebar ? 12 : 16 }
@@ -79,10 +79,12 @@ struct RecipeRows: View {
                 Heading("Recipes", size: isSidebar ? 28 : 36, weight: 720)
                     .accessibilityAddTraits(.isHeader)
             }
+            // the title with the search field and the space around both
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bandHeight = $0 + 8 + 14 + 40 + 16 }
             .plainRow(EdgeInsets(top: isSidebar ? 4 : 8, leading: isSidebar ? 20 : 16, bottom: 14, trailing: 16))
 
-            SearchField(text: $search, fill: isSidebar ? .appFaint : .appSidebarTint)
-                .plainRow(EdgeInsets(top: 0, leading: margin, bottom: 10, trailing: margin))
+            SearchField(text: $search, fill: .appBandControl)
+                .plainRow(EdgeInsets(top: 0, leading: margin, bottom: isSidebar ? 10 : 26, trailing: margin))
 
             ForEach(recipes) { recipe in
                 row(recipe)
@@ -96,6 +98,7 @@ struct RecipeRows: View {
         .scrollDismissesKeyboard(.immediately)
         .environment(\.defaultMinListRowHeight, 1)
         .contentMargins(.bottom, 80, for: .scrollContent)
+        .modifier(ListBand(height: isSidebar ? nil : bandHeight))
     }
 
     private func row(_ recipe: SavedRecipe) -> some View {
@@ -166,6 +169,15 @@ struct RecipeRows: View {
         let to = destination > from ? destination - 1 : destination
         guard recipes.indices.contains(from), recipes.indices.contains(to) else { return }
         libraryStore.moveRecipe(recipes[from].id, to: recipes[to].id)
+    }
+}
+
+//* the iPad's column is one green area already
+private struct ListBand: ViewModifier {
+    let height: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let height { content.scrollingBand(height: height) } else { content }
     }
 }
 

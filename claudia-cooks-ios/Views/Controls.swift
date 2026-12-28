@@ -26,7 +26,7 @@ extension View {
     func topButtonShape() -> some View {
         foregroundStyle(Color.appText)
             .frame(width: 44, height: 44)
-            .background(Color.appDock, in: .circle)
+            .background(Color.appBandControl, in: .circle)
             .contentShape(.circle)
     }
 }

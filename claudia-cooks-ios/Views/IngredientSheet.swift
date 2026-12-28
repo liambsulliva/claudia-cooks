@@ -37,12 +37,14 @@ struct IngredientPicker: View {
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     @State private var libraryPairings = IngredientPairings()
+    @AppStorage(TypesTip.seenKey) private var knowsTypes = false
 
     var body: some View {
         let suggestions = suggestions
 
         ScrollView {
             VStack(spacing: 10) {
+                if !knowsTypes { TypesTip { knowsTypes = true } }
                 ForEach(viewModel.framework.applicableCategories) { category in
                     IngredientCard(category: category, viewModel: viewModel, suggestions: suggestions[category, default: []])
                 }
@@ -77,6 +79,32 @@ struct IngredientPicker: View {
         return IngredientSuggestions.suggestions(for: shelves, library: libraryPairings).reduce(into: [:]) { result, suggestion in
             result[suggestion.category, default: []].insert(suggestion.option)
         }
+    }
+}
+
+//* says once that a chip can be held, until its menu is used or the tip is closed
+private struct TypesTip: View {
+    static let seenKey = "knowsIngredientTypes"
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Hold a chip that has an arrow, or tap the arrow, to pick its type.")
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .frame(width: 44, height: 44)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.press)
+            .accessibilityLabel("Close")
+        }
+        .foregroundStyle(Color.appInk)
+        .padding(.leading, 14)
+        .background(Color.appOn, in: .leaf(7, 24))
     }
 }
 
@@ -207,7 +235,7 @@ private struct IngredientCard: View {
     }
 }
 
-//* a tap picks the ingredient, and a long press lists its types
+//* a tap picks the ingredient, and a long press or its arrow lists its types
 private struct IngredientChip: View {
     let name: String
     let category: IngredientCategory
@@ -220,40 +248,64 @@ private struct IngredientChip: View {
     var onRemove: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(TypesTip.seenKey) private var knowsTypes = false
 
+    private var hasMenu: Bool { !variants.isEmpty || onRemove != nil }
     private var isPicked: Bool { state.isBaseSelected || !state.variants.isEmpty }
     private var isDimmed: Bool { !isPicked && !canSelectMore }
 
     var body: some View {
         chip
-            .opacity(isDimmed ? 0.42 : 1)
             .accessibilityLabel(name)
             .accessibilityValue(state.variants.joined(separator: ", "))
             .accessibilityHint(isSuggested && !isPicked ? "Suggested, it goes well with what you have picked." : "")
             .accessibilityAddTraits(isPicked ? .isSelected : [])
+            .overlay(alignment: .trailing) { if hasMenu { arrow } }
+            .opacity(isDimmed ? 0.42 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isPicked)
     }
 
     @ViewBuilder
     private var chip: some View {
-        if variants.isEmpty, onRemove == nil {
-            Button(action: onToggle) { label }
-                .buttonStyle(.press)
-        } else {
+        if hasMenu {
             Menu {
-                ForEach(variants, id: \.self) { variant in
-                    Toggle(variant, isOn: Binding(get: { state.isVariantSelected(variant) }, set: { _ in onToggleVariant(variant) }))
-                }
-                if let onRemove {
-                    Button("Remove \(name) for good", systemImage: "trash", role: .destructive, action: onRemove)
-                }
+                menu
             } label: {
                 label
             } primaryAction: {
                 onToggle()
             }
             .buttonStyle(.press)
+        } else {
+            Button(action: onToggle) { label }
+                .buttonStyle(.press)
         }
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        ForEach(variants, id: \.self) { variant in
+            Toggle(variant, isOn: Binding(get: { state.isVariantSelected(variant) }, set: { _ in
+                knowsTypes = true
+                onToggleVariant(variant)
+            }))
+        }
+        if let onRemove {
+            Button("Remove \(name) for good", systemImage: "trash", role: .destructive, action: onRemove)
+        }
+    }
+
+    private var arrow: some View {
+        Menu {
+            menu
+        } label: {
+            Image(systemName: "chevron.down")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(isPicked ? Color.appInk : Color.appSecondaryText)
+                .frame(width: 34, height: 44)
+                .contentShape(.rect)
+        }
+        .accessibilityLabel(variants.isEmpty ? "Options for \(name)" : "Types of \(name)")
     }
 
     private var label: some View {
@@ -270,7 +322,7 @@ private struct IngredientChip: View {
         }
         .foregroundStyle(isPicked ? Color.appInk : Color.appText)
         .padding(.leading, 10)
-        .padding(.trailing, 13)
+        .padding(.trailing, hasMenu ? 32 : 13)
         .frame(minHeight: 44)
         .background(isPicked ? category.accentColor : .appChip, in: .leaf(4, 16))
         .overlay {

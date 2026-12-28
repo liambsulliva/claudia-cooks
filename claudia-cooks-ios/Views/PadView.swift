@@ -30,6 +30,7 @@ struct PadView: View {
                         .transition(.move(edge: .leading))
                 }
                 detail(isWide: isWide, showsSidebarButton: !isOpen || !isWide)
+                    .fixedBand(height: 150)
             }
             .overlay(alignment: .leading) {
                 if isOpen, !isWide {
@@ -87,7 +88,7 @@ struct PadView: View {
             onOpen: { if !isWide { toggleRecipes(false) } }
         )
         .frame(width: Self.sidebarWidth)
-        .background(Color.appSidebarTint.ignoresSafeArea())
+        .background(Color.appBand.ignoresSafeArea())
         .background(Color.appBackground.ignoresSafeArea())
     }
 

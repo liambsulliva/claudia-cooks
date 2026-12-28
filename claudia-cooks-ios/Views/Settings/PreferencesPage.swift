@@ -14,11 +14,16 @@ struct PreferencesPage: View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 PageTitle(title: "Saved preferences", back: "Settings")
+                    .padding(.top, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Text("Claudia learns up to \(RecipePreferenceCache.maxPromptBullets) notes from your edits and uses them in new recipes.")
                     .font(.subheadline)
                     .foregroundStyle(Color.appSecondaryText)
+                    .padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.horizontal, 16)
+            .background(Color.appBand)
             List {
                 // the button is in the footer, since a row is clipped to the rounded corners of its section
                 Section {
@@ -54,11 +59,10 @@ struct PreferencesPage: View {
             }
             .listStyle(.insetGrouped)
             .contentMargins(.horizontal, 16)
-            .contentMargins(.top, 14, for: .scrollContent)
+            .contentMargins(.top, 16, for: .scrollContent)
             .scrollContentBackground(.hidden)
         }
-        .padding(.top, 8)
-        .background(Color.appBackground.ignoresSafeArea())
+        .fixedBand(height: 1)
         .toolbar(.hidden, for: .navigationBar)
     }
 

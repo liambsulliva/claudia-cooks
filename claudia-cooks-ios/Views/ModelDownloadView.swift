@@ -11,6 +11,7 @@ struct ModelDownloadView: View {
 
     @AppStorage(TurboFieldfareModelStore.cellularDownloadsKey) private var usesCellular = false
     @State private var obstacle: ModelDownload.Obstacle?
+    @State private var bandHeight: CGFloat = 0
     @Environment(\.openURL) private var openURL
     private let download = ModelDownload.shared
     private let coordinator = ModelInstallCoordinator.shared
@@ -23,18 +24,20 @@ struct ModelDownloadView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Larder(fraction: isDownloading ? download.fraction : 0)
-                        .padding(.bottom, 26)
+                        .padding(.top, 32)
+                        .padding(.bottom, 24)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bandHeight = $0 }
+                        .padding(.bottom, 24)
                     if isDownloading { progress } else { offer }
                 }
                 .padding(.horizontal, 24)
-                .padding(.top, 32)
                 .padding(.bottom, 12)
                 .frame(maxWidth: 560, minHeight: page.size.height, alignment: .top)
                 .frame(maxWidth: .infinity)
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background(Color.appBackground.ignoresSafeArea())
+        .scrollingBand(height: bandHeight)
         .foregroundStyle(Color.appText)
         .tint(.appText)
         .interactiveDismissDisabled(!isDownloading)
