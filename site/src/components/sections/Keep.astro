@@ -5,6 +5,7 @@ import graphLight from "../../assets/images/graph-light.png";
 import { keep } from "../../content/home";
 import { markdownRecipe } from "../../data/markdownRecipe";
 import CopyButton from "../ui/CopyButton.svelte";
+import TerminalPreview from "./TerminalPreview.astro";
 import ThemePicker from "./ThemePicker.svelte";
 
 const cell = "leaf-lg min-w-0 overflow-hidden p-6";
@@ -37,12 +38,9 @@ const diaryFields = [
         ))}
       </div>
     </div>
-    <div class={`${cell} bg-butter text-on-color lg:col-span-5`}>
+    <div class={`${cell} bg-butter text-on-color flex flex-col lg:col-span-5`}>
       <h3 class={title}>{keep.markdown}</h3>
-      <pre
-        class="mt-4 overflow-auto font-mono text-[0.88rem] leading-[1.75] font-medium"
-        tabindex="0"
-      >{markdownRecipe.file}</pre>
+      <TerminalPreview />
     </div>
     <div
       class={`${cell} bg-coral text-on-color flex flex-col items-start gap-4 lg:col-span-5`}

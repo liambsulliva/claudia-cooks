@@ -1,0 +1,52 @@
+---
+import { terminal } from "../../data/markdownRecipe";
+
+const dots = ["#ee9a7b", "#ecca78", "#afc587"];
+---
+
+<div class="text-cream mt-[1.2rem] flex-1 overflow-hidden rounded-[10px] bg-[#1c1a17] font-mono text-[0.82rem] leading-[1.6]">
+  <div class="flex items-center gap-1.5 bg-[#2f2b26] px-3 py-2">
+    {dots.map((color) => (
+      <span
+        class="size-2.5 rounded-full"
+        style={`background:${color}`}
+        aria-hidden="true"
+      />
+    ))}
+    <span class="ml-2 text-[#cfd2bf]">Terminal</span>
+  </div>
+  <div class="px-3.5 py-3 wrap-anywhere">
+    {terminal.map(({ text, output }) => (
+      <>
+        <p class="text-white">
+          <span class="text-[#afc587]">% </span>
+          {text}
+        </p>
+        {output.map((line) => (
+          <p class="text-[#e0d8c4]">{line}</p>
+        ))}
+      </>
+    ))}
+    <p aria-hidden="true">
+      <span class="text-[#afc587]">% </span>
+      <span class="cursor"></span>
+    </p>
+  </div>
+</div>
+
+<style>
+  .cursor {
+    display: inline-block;
+    width: 0.6em;
+    height: 1.2em;
+    vertical-align: text-bottom;
+    background: currentColor;
+    animation: blink 1.1s steps(1) infinite;
+  }
+
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+</style>
