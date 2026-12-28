@@ -16,3 +16,18 @@ export const links = {
   gameIcons: "https://game-icons.net",
   solarIcons: "https://github.com/480-Design/Solar-Icon-Set",
 };
+
+const unsplash = "https://unsplash.com/photos";
+
+export const photoCredits = [
+  { dish: "tacos", name: "Tai's Captures", href: `${unsplash}/JiRSy0GfqPA` },
+  { dish: "salmon bowl", name: "Anh Nguyen", href: `${unsplash}/kcA-c3f_3FE` },
+  { dish: "soup", name: "Cala", href: `${unsplash}/w6ftFbPCs9I` },
+  { dish: "fried rice", name: "Annie Spratt", href: `${unsplash}/oT7_v-I0hHg` },
+  {
+    dish: "braised beef",
+    name: "Zulfahmi Al Ridhawi",
+    href: `${unsplash}/E7UyDYG2a_U`,
+  },
+  { dish: "pies", name: "Brooke Lark", href: `${unsplash}/of0pMsWApZE` },
+];
