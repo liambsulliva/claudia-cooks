@@ -71,7 +71,7 @@ struct ScreenModePicker: View {
             Color.clear
                 .glassEffect(
                     .regular,
-                    in: .leaf(7, Self.outerRadius)
+                    in: .capsule
                 )
         }
     }
@@ -150,7 +150,7 @@ struct ScreenModePicker: View {
             Color.clear
                 .glassEffect(
                     .regular.tint(.appOn).interactive(),
-                    in: .leaf(5, Self.innerRadius)
+                    in: .capsule
                 )
                 .frame(width: Self.segmentWidth, height: Self.innerRadius * 2)
                 .scaleEffect(fetchedLift)
@@ -159,7 +159,7 @@ struct ScreenModePicker: View {
                 .animation(settle, value: fetchedLift)
                 .frame(width: Self.segmentWidth + Self.thumbTravel, alignment: .leading)
                 .padding(Self.inset)
-                .contentShape(.leaf(7, Self.outerRadius))
+                .contentShape(.capsule)
         }
         .buttonStyle(ThumbSurfaceStyle())
         .focusable(false)
