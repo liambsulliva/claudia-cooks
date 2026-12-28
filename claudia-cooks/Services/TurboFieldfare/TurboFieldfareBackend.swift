@@ -87,6 +87,14 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         continuationState = nil
     }
 
+    //* the helper restarts with the new setting, so nothing it has read is left
+    func fastReadingDidChange() {
+        cancelPendingPrewarm()
+        continuationState = nil
+        warmedPrefixKey = nil
+        restoreWarmPrefix()
+    }
+
     //* boots the helper and caches the framework system prompt and selected ingredients in KV memory
     func prewarmGenerationPrefix(
         for framework: RecipeFramework,

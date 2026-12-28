@@ -83,6 +83,40 @@ public final class PreadExpertStreamer: @unchecked Sendable {
     private var slotPointers: [UnsafeMutableRawPointer]
     private var slotBuffers: [MTLBuffer]
 
+    //* experts bound where they lie in the mapped file, read into the file cache first when missing
+    private lazy var mappedExperts = MappedExperts(fd: fd, layout: layout, device: slotBuffers[0].device, pageSize: Int(getpagesize()))
+
+    var canMapExperts: Bool {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return mappedExperts != nil
+    }
+
+    func mappedBuffers(experts: [Int]) throws -> [(buffer: MTLBuffer, offset: UInt64, size: UInt64)] {
+        cacheLock.lock()
+        let found = mappedExperts
+        cacheLock.unlock()
+        guard let mapped = found else { throw StreamerError.bufferWrapFailed }
+        let missing = experts.filter { !mapped.isResident($0) }
+        let stride = Int(layout.expertStride), page = Int(getpagesize())
+        let part = (stride / MappedExperts.readSplit + page - 1) / page * page
+        let parts = (stride + part - 1) / part
+        nonisolated(unsafe) var failure: Error?
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: missing.count * parts) { index in
+            do {
+                let start = (index % parts) * part
+                try mapped.withScratch(bytes: part) { scratch in
+                    try readFull(into: scratch,
+                                 fileOffset: layout.streamOffset + layout.expertOffset(layer: 0, expert: missing[index / parts]) + UInt64(start),
+                                 count: min(part, stride - start))
+                }
+            } catch { lock.lock(); failure = error; lock.unlock() }
+        }
+        if let failure { throw failure }
+        return experts.map { (mapped.buffers[$0], UInt64(0), layout.expertStride) }
+    }
+
     private var nextSlot = 0
     private let cursorLock = NSLock()
 
@@ -519,5 +553,108 @@ public final class PreadExpertStreamer: @unchecked Sendable {
     /// ownership or lifetime API.
     public var diagnosticSlotScratchBytes: UInt64 {
         UInt64(slotCount) * UInt64(slotAllocationSize)
+    }
+}
+
+/// A routed-expert layer file mapped read-only, with one no-copy Metal buffer
+/// per expert. Adapted from zw5/ane-fieldfare's MappedExpertLayer (Apache 2.0).
+final class MappedExperts: @unchecked Sendable {
+    // SAFETY: every stored property is a `let`. The buffers alias a
+    // `PROT_READ` mapping, so neither the CPU nor the GPU can write through
+    // them, and each buffer's deallocator keeps the mapping alive.
+
+    /// Owns the mapping. Unmapped when the last expert buffer is released,
+    /// so a command buffer still in flight never reads unmapped memory.
+    private final class Mapping: @unchecked Sendable {
+        let base: UnsafeMutableRawPointer
+        let bytes: Int
+        init(base: UnsafeMutableRawPointer, bytes: Int) {
+            self.base = base
+            self.bytes = bytes
+        }
+        deinit { munmap(base, bytes) }
+    }
+
+    /// Each expert read is split into this many concurrent `pread`s; one
+    /// read at queue depth 1 leaves most SSD bandwidth idle.
+    static let readSplit = 4
+    /// Pages probed per residency check. An expert's pages are read and used
+    /// together, so they age out together; a spread sample decides as well
+    /// as every page, at a fraction of the `mincore` cost.
+    static let residencyProbes = 8
+
+    let buffers: [MTLBuffer]
+    private let mapping: Mapping
+    private let expertStarts: [UnsafeMutableRawPointer]
+    private let pageSize: Int
+    private let expertPages: Int
+    private let scratchLock = NSLock()
+    private var scratch: [UnsafeMutableRawPointer] = []
+
+    /// Nil when the layout cannot be mapped expert by expert: an expert that
+    /// does not start on a page boundary, or a mapping or buffer refused.
+    init?(fd: Int32, layout: StreamLayout, device: MTLDevice, pageSize: Int) {
+        let stride = Int(layout.expertStride)
+        let length = (stride + pageSize - 1) / pageSize * pageSize
+        guard stride > 0, layout.expertsPerLayer > 0,
+              layout.streamOffset % UInt64(pageSize) == 0 else { return nil }
+        let offsets = (0..<layout.expertsPerLayer).map { layout.expertOffset(layer: 0, expert: $0) }
+        guard offsets.allSatisfy({ $0 % UInt64(pageSize) == 0 }),
+              let last = offsets.max(), last + UInt64(length) <= layout.streamSize + UInt64(pageSize) else {
+            return nil
+        }
+        let mappedBytes = Int(last) + length
+        guard let raw = mmap(nil, mappedBytes, PROT_READ, MAP_SHARED, fd, off_t(layout.streamOffset)),
+              raw != MAP_FAILED else { return nil }
+        let mapping = Mapping(base: raw, bytes: mappedBytes)
+        var buffers: [MTLBuffer] = []
+        buffers.reserveCapacity(offsets.count)
+        for (expert, offset) in offsets.enumerated() {
+            guard let buffer = device.makeBuffer(
+                bytesNoCopy: raw + Int(offset), length: length, options: .storageModeShared,
+                deallocator: { _, _ in withExtendedLifetime(mapping) {} }) else { return nil }
+            buffer.label = "\((layout.path as NSString).lastPathComponent).e\(expert)"
+            buffers.append(buffer)
+        }
+        self.mapping = mapping
+        self.buffers = buffers
+        self.expertStarts = offsets.map { raw + Int($0) }
+        self.pageSize = pageSize
+        self.expertPages = length / pageSize
+    }
+
+    deinit {
+        for pointer in scratch { free(pointer) }
+    }
+
+    func isResident(_ expert: Int, probes requested: Int = MappedExperts.residencyProbes) -> Bool {
+        guard expert >= 0, expert < expertStarts.count else { return false }
+        let probes = max(1, min(requested, expertPages))
+        var state: CChar = 0
+        for probe in 0..<probes {
+            let page = probe * (expertPages - 1) / max(1, probes - 1)
+            guard mincore(expertStarts[expert] + page * pageSize, pageSize, &state) == 0,
+                  state & CChar(MINCORE_INCORE) != 0 else { return false }
+        }
+        return true
+    }
+
+    /// A reusable destination for page-cache fills.
+    func withScratch<T>(bytes: Int, _ body: (UnsafeMutableRawPointer) throws -> T) throws -> T {
+        scratchLock.lock()
+        var buffer = scratch.popLast()
+        scratchLock.unlock()
+        if buffer == nil {
+            var raw: UnsafeMutableRawPointer?
+            let result = posix_memalign(&raw, pageSize, bytes)
+            guard result == 0, let raw else { throw StreamerError.allocFailed(errno: result) }
+            buffer = raw
+        }
+        defer {
+            scratchLock.lock()
+            scratch.append(buffer!)
+            scratchLock.unlock()
+        }
+        return try body(buffer!)
     }
 }

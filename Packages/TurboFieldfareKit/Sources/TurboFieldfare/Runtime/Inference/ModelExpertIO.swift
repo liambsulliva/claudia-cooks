@@ -174,6 +174,14 @@ extension Model {
         }
     }
 
+    func canMapRoutedExperts(layer: Int) -> Bool {
+        (try? routedExpertStreamer(layer: layer).canMapExperts) == true
+    }
+
+    func mappedRoutedExperts(layer: Int, experts: [Int]) throws -> [TensorView] {
+        Self.makeExpertViews(try routedExpertStreamer(layer: layer).mappedBuffers(experts: experts), layer: layer, experts: experts)
+    }
+
     private static func makeExpertViews(
         _ buffers: [(buffer: MTLBuffer, offset: UInt64, size: UInt64)],
         layer: Int,

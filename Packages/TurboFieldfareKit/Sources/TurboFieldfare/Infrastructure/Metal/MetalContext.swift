@@ -155,6 +155,7 @@ public final class MetalContext: @unchecked Sendable {
         "rmsnorm": "Metal/Primitives",
         "rope": "Metal/Primitives",
         "tensorops": "Metal/TensorCore",
+        "tuffops": "Metal/TensorCore",
         "utility": "Metal/Primitives",
         "vision": "Metal/Vision",
         "vision_register_gemm": "Metal/Vision",

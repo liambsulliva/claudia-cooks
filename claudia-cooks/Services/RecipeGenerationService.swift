@@ -281,6 +281,11 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
         backgroundWritingDidDrain()
     }
 
+    static func fastReadingDidChange() {
+        guard TurboFieldfareModelStore.isTurboFieldfareModel(MLXClient().activeModel) else { return }
+        TurboFieldfareBackend.shared.fastReadingDidChange()
+    }
+
     private var activeBackend: any RecipeInferenceBackend {
         switch activeBackendKind {
         case .turboFieldfare:
