@@ -70,6 +70,15 @@ final class FlowWindow: NSWindow {
     override func sendEvent(_ event: NSEvent) { delivered = true; super.sendEvent(event) }
 }
 
+// without a desktop session SwiftUI only hands clicks to a gesture that sits on a button
+extension View {
+    func flowGesture(_ gesture: some Gesture) -> some View {
+        overlay { Button {} label: { Color.clear.contentShape(Rectangle()) }.buttonStyle(.plain).simultaneousGesture(gesture).accessibilityHidden(true) }
+    }
+}
+
+extension CGRect { var center: CGPoint { CGPoint(x: midX, y: midY) } }
+
 struct Node {
     let object: NSObject
     let window: NSWindow
@@ -162,12 +171,18 @@ struct Node {
         mouse(.leftMouseDown, p, flags, count: count, in: window); await wait(30)
         mouse(.leftMouseUp, p, flags, count: count, in: window); await wait(250)
     }
+    static func scroll(_ p: CGPoint, _ delta: Int32) async {
+        let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: delta, wheel2: 0, wheel3: 0)!
+        // the event has no window here, so its place on the screen stands for its place in the window
+        cg.location = CGPoint(x: p.x, y: (NSScreen.screens.first?.frame.height ?? 0) - p.y)
+        let event = NSEvent(cgEvent: cg)!
+        NSApp.sendEvent(event); await wait(30)
+    }
     static func rightClick(_ p: CGPoint) async {
         for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
             let plain = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
             let cg = plain.cgEvent!; cg.setIntegerValueField(.mouseEventButtonNumber, value: 1)
             let event = NSEvent(cgEvent: cg)!
-            if type == .rightMouseDown, event.locationInWindow != p || event.windowNumber != window.windowNumber { }
             send(event); await wait(40)
         }
         await wait(300)
@@ -260,6 +275,8 @@ struct Node {
         case "first": await first()
         case "pick": await pick()
         case "chips": await chips()
+        case "graph": await graph(reduce: false)
+        case "graph-still": await graph(reduce: true)
         case "write": await write()
         case "page": await pageFlows()
         case "window", "reduce": await windowFlows()
@@ -360,6 +377,103 @@ struct Node {
         let kept = builder.selections.activeIngredients(for: IngredientCategory.allCases).map(\.label)
         if let rice = chip("Rice") { await click(rice.center) }; check("a new pick offers Regenerate and a reset", has("Regenerate") && has("Reset selections"))
         await tap("Reset selections"); await wait(300); check("reset goes back to the recipe's picks", builder.selections.activeIngredients(for: IngredientCategory.allCases).map(\.label) == kept)
+    }
+
+    // the graph draws on one canvas, so its nodes are found by the frames it gives to VoiceOver
+    static func graph(reduce: Bool) async {
+        fill(); await open(reduce: reduce)
+        await tap("Graph", "Button")
+        func nodes() -> [Node] { all().filter { $0.role == "Button" && $0.value.hasPrefix("In ") && $0.value.contains("recipe") } }
+        func frame(_ name: String) -> CGRect { nodes().first { $0.name == name }?.frame ?? .zero }
+        func settle() async {
+            // nodes report where they are once they stop, about 1.4 s after a press
+            var last: [CGRect] = []; if !reduce { await wait(1700) }
+            for _ in 0..<40 { let now = nodes().map(\.frame); if now == last, !now.isEmpty { return }; last = now; await wait(250) }
+            check("the graph settles", false)
+        }
+        func overlaps() -> [String] {
+            let all = nodes()
+            return all.indices.flatMap { i in all.indices.filter { j in
+                let a = all[i].frame, b = all[j].frame
+                return j > i && hypot(a.midX - b.midX, a.midY - b.midY) < (a.width + b.width) / 2 - 1
+            }.map { "\(all[i].name) on \(all[$0].name)" } }
+        }
+        func empty() -> CGPoint {
+            let taken = nodes().map { $0.frame.insetBy(dx: -70, dy: -40) }
+            for x in stride(from: 330.0, to: 1400, by: 30) { for y in stride(from: 120.0, to: 620, by: 30) where !taken.contains(where: { $0.contains(CGPoint(x: x, y: y)) }) { return CGPoint(x: x, y: y) } }
+            return CGPoint(x: 1440, y: 20)
+        }
+        func isOpen(_ name: String) -> Bool { has("Close") && all().contains { $0.role == "Group" && $0.name.localizedCaseInsensitiveContains(name) } }
+        func shut() async { if has("Close") { await escape(); await wait(300) }; await settle() }
+
+        await until("nodes can be found by their frames") { nodes().count > 8 }; await settle()
+        let names = nodes().map(\.name)
+        check("each ingredient is there once", Set(names).count == names.count && names.contains { $0.localizedCaseInsensitiveContains("tofu") }, "\(names)")
+        let canvas = CGRect(x: 248, y: 0, width: window.frame.width - 248, height: window.frame.height)
+        check("every node is on the page", nodes().allSatisfy { canvas.contains($0.center) }, "\(nodes().filter { !canvas.contains($0.center) }.map { "\($0.name) \($0.frame)" })")
+        check("no node covers another", overlaps().isEmpty, "\(overlaps())")
+        for name in names.prefix(3) {
+            await click(frame(name).center); await wait(300); check("a click opens \(name)", isOpen(name)); await shut()
+        }
+        for name in names.suffix(3) {
+            let f = frame(name); await click(CGPoint(x: f.midX, y: f.minY - 11)); await wait(300); check("a click on its label opens \(name)", isOpen(name)); await shut()
+        }
+        if let node = nodes().first { _ = node.object.perform(NSSelectorFromString("accessibilityPerformPress")); await wait(500); check("VoiceOver opens a node", isOpen(node.name)); await shut() }
+        await click(empty()); await wait(300); check("a click on the background opens nothing", !has("Close")); await settle()
+
+        // drags
+        let pulled = names[0], from = frame(pulled).center, to = CGPoint(x: from.x + (from.x > 850 ? -160 : 160), y: from.y + (from.y > 400 ? -90 : 90))
+        mouse(.leftMouseDown, from); await wait(60)
+        for i in 1...12 { mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * CGFloat(i) / 12, y: from.y + (to.y - from.y) * CGFloat(i) / 12)); await wait(30) }
+        await wait(700); if reduce { check("a held node stays at the pointer", hypot(frame(pulled).midX - to.x, frame(pulled).midY - to.y) < 6, "\(frame(pulled).center) for \(to)") }
+        mouse(.leftMouseUp, to); await wait(400); check("a drag opens nothing", !has("Close")); await shut(); await settle()
+        check("a drag moves the node", hypot(frame(pulled).midX - from.x, frame(pulled).midY - from.y) > 20, "\(from) \(frame(pulled).center)")
+        check("and leaves no node covering another", overlaps().isEmpty, "\(overlaps())")
+        await click(frame(pulled).center); await wait(300); check("the moved node still opens", isOpen(pulled)); await shut(); await settle()
+        func pan(_ dx: CGFloat, _ dy: CGFloat) async -> [CGSize] {
+            let before = Dictionary(uniqueKeysWithValues: nodes().map { ($0.name, $0.frame) }), start = empty()
+            await drag(start, CGPoint(x: start.x + dx, y: start.y + dy)); await settle()
+            return nodes().compactMap { n in before[n.name].map { CGSize(width: n.frame.midX - $0.midX, height: n.frame.midY - $0.midY) } }
+        }
+        let still = await pan(60, 40)
+        check("the background stays put when the whole graph shows", still.allSatisfy { abs($0.width) < 1 && abs($0.height) < 1 }, "\(still.prefix(3))")
+
+        // zoom around a node, which stays under the pointer
+        let anchor = names[1], at = frame(anchor).center, size = frame(anchor).width
+        for _ in 0..<6 { await scroll(at, 60) }; await settle()
+        check("scrolling zooms in", frame(anchor).width > size * 1.2, "\(size) \(frame(anchor).width)")
+        check("around the pointer", hypot(frame(anchor).midX - at.x, frame(anchor).midY - at.y) < 4, "\(at) \(frame(anchor).center)")
+        await click(at); await wait(300); check("a zoomed node opens", isOpen(anchor)); await shut()
+        let zoomed = frame(anchor); await click(CGPoint(x: zoomed.midX, y: zoomed.minY - 14)); await wait(300); check("and so does its label", isOpen(anchor)); await shut()
+        let dx: CGFloat = at.x > canvas.midX ? 60 : -60, dy: CGFloat = at.y > canvas.midY ? 40 : -40, shifts = await pan(dx, dy)
+        check("dragging the background moves every node with it", shifts.allSatisfy { abs($0.width - dx) < 2 && abs($0.height - dy) < 2 }, "\(dx) \(dy) \(shifts.prefix(3))")
+        for _ in 0..<12 { await scroll(at, -60) }; await settle(); check("and back out", frame(anchor).width < zoomed.width, "\(frame(anchor).width)")
+
+        // categories
+        await tap("Protein"); await wait(400); check("a category stays picked", node("Protein", "Button")?.isSelected == true)
+        await tap("Produce"); await wait(400); check("one at a time", node("Protein", "Button")?.isSelected == false && node("Produce", "Button")?.isSelected == true)
+        if let tofu = names.first(where: { $0.localizedCaseInsensitiveContains("tofu") }) { await click(frame(tofu).center); await wait(300); check("a dimmed node still opens", isOpen(tofu)); await shut() }
+        await tap("Produce"); await wait(400); check("a second click lets it go", node("Produce", "Button")?.isSelected == false)
+
+        // the sidebar and new recipes
+        await tap("Hide Sidebar"); await wait(900); await settle()
+        await click(frame(names[2]).center); await wait(300); check("nodes open with the sidebar hidden", isOpen(names[2]), "\(frame(names[2]))"); await shut()
+        await tap("Show Sidebar"); await wait(900)
+        add(UUID(), .bowls, GeneratedRecipe(title: "Halloumi Bowl", summary: "", ingredients: ["8 oz halloumi", "1 cup rice"], steps: ["Fry the halloumi."], tips: []), [])
+        await until("a new recipe's ingredient joins the graph") { nodes().contains { $0.name.localizedCaseInsensitiveContains("halloumi") } }; await settle()
+        check("with no node covering another", overlaps().isEmpty, "\(overlaps())")
+
+        // from an ingredient to its node
+        session.open(main); await wait(300); await tap("Editor", "Button"); await wait(600)
+        if let tag = all().first(where: { $0.name == "Rice" && $0.frame.height < 28 }) {
+            await click(tag.center); await wait(400); await tap("Show in graph"); await wait(900); await settle()
+            if let rice = nodes().first(where: { $0.name.localizedCaseInsensitiveContains("rice") }) {
+                let middle = CGPoint(x: canvas.midX, y: (window.frame.height - 52) / 2)
+                // the graph stops at its edges, so a node near one stays off the middle
+                check("Show in graph brings the node to the middle", abs(rice.frame.midX - middle.x) < 40 && abs(rice.frame.midY - middle.y) < 120, "\(rice.frame.center) for \(middle)")
+                await click(rice.center); await wait(300); check("where a click opens it", isOpen(rice.name))
+            } else { check("find the rice node", false, "\(nodes().map(\.name))") }
+        } else { check("find the Rice tag", false) }
     }
 
     // chips skip redraws, so each click has to land on the recipe that is open, and show what it holds

@@ -1,10 +1,10 @@
 #!/bin/sh
 # clicks and types through the whole app in a real window, with a stand-in for the model
-# usage: test/app-flows.sh [set...], where the sets are first, pick, chips, write, page, window and reduce
+# usage: test/app-flows.sh [set...], where the sets are first, pick, chips, graph, graph-still, write, page, window and reduce
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 work="$root/build/app-flows"
-[ $# -gt 0 ] || set -- first pick chips write page window reduce
+[ $# -gt 0 ] || set -- first pick chips graph graph-still write page window reduce
 rm -rf "$work/src" "$work/out"
 mkdir -p "$work/src" "$work/out"
 cd "$root"
@@ -12,13 +12,16 @@ cp -R claudia-cooks claudia-cooks.xcodeproj Packages TurboFieldfareHelper "$work
 cd "$work/src"
 
 # the copy starts from the flows, never touches the clipboard or a browser, and asks the stand-in for its text
-cp "$root/test/lib/AppFlows.swift" claudia-cooks/AppFlows.swift
+cp "$root/test/app-flows/AppFlows.swift" claudia-cooks/AppFlows.swift
 echo 'await Flows.run()' > claudia-cooks/main.swift
 sed -i '' '/^@main$/d' claudia-cooks/claudia-cooksApp.swift
 find claudia-cooks -name '*.swift' ! -name AppFlows.swift -exec \
     sed -i '' -e 's/NSPasteboard\.general/NSPasteboard.flows/g' -e 's/NSWorkspace\.shared\.open(/Flows.opened(/g' {} +
 sed -i '' 's/TurboFieldfareBackend\.shared/ScriptedModel.shared/g' claudia-cooks/Services/RecipeGenerationService.swift
 sed -i '' 's/^\( *\)_session = State(.*$/&; Flows.session = _session.wrappedValue/' claudia-cooks/Views/ContentView.swift
+
+sed -i '' -e 's/\.gesture(canvasGesture(visible: visible))/.flowGesture(canvasGesture(visible: visible))/' \
+    -e 's/event\.window === view\.window,/(event.window ?? view.window) === view.window,/' claudia-cooks/Views/IngredientGraphView.swift
 
 if ! xcodebuild -jobs 6 -project claudia-cooks.xcodeproj -scheme claudia-cooks -configuration Debug \
     -derivedDataPath "$work/derived" CODE_SIGNING_ALLOWED=NO build > "$work/out/build.log" 2>&1; then
