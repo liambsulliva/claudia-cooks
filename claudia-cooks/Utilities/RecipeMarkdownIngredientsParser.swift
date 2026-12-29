@@ -423,7 +423,7 @@ struct IngredientCatalogIndex {
     }
 
     //* one letter added, dropped, changed or swapped with its neighbour
-    private static func isOneEditApart(_ lhs: String, _ rhs: String) -> Bool {
+    static func isOneEditApart(_ lhs: String, _ rhs: String) -> Bool {
         let first = Array(lhs), second = Array(rhs)
         guard abs(first.count - second.count) <= 1 else {
             return false

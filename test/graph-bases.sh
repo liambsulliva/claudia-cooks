@@ -25,7 +25,18 @@ for (name, wanted) in [
     ("finely chopped chives", "chives"), ("anchovy fillets", "anchovy"), ("Cheddar Powder", "cheddar"), ("leftover cheese", "cheese"),
     ("leftover cheese fondue", "cheese"), ("tarragon sprigs", "tarragon"), ("all-purpose flour", "flour"), ("ground sumac", "sumac"),
     ("pitted Kalamata olives", "olives"), ("whole-milk yogurt", "yogurt"), ("chicken bone broth", "chicken broth"),
-    ("oiled ovenproof pan", nil), ("aluminum foil", nil),
+    // leftovers, dishes, loose wording and slips are still their food
+    ("leftover fondue", "cheese"), ("fondue", "cheese"), ("how can I use my leftover fondue?", "cheese"), ("fondue leftovers", "cheese"),
+    ("the rest of my fondue", "cheese"), ("leftover fondue from last night", "cheese"), ("fondue that we didn't finish", "cheese"),
+    ("what can I make with leftover fondue", "cheese"), ("left-over fondu", "cheese"), ("leftover cheese fondue", "cheese"),
+    ("chocolate fondue", "chocolate"), ("leftover roast chicken", "chicken"), ("yesterday's rice", "rice"), ("chicken carcass", "chicken"),
+    ("Parmesan rind", "parmesan"), ("leftover mashed potatoes", "potatoes"), ("last night's lasagna", "pasta"), ("beef stew", "beef"),
+    ("leftover mac and cheese", "pasta"), ("bread heels", "bread"), ("stale baguette", "bread"), ("chicken skewers", "chicken"),
+    ("leftover pepperoni pizza", "pizza"), ("half a leftover pizza", "pizza"), ("leftover turkey chili", "chili"), ("leftover chili", "chili"),
+    ("chili powder", "chili powder"), ("turkey meatballs", "turkey"), ("meatballs", "beef"), ("leftover chicken soup", "chicken soup"),
+    ("my homemade enchiladas", "enchiladas"), ("leftover birria", "birria"), ("birria", "birria"), ("roasted seaweed", "seaweed"),
+    ("brocolli", "broccoli"), ("chese", "cheese"), ("cold brew", "cold brew"), ("Old Bay seasoning", "old bay seasoning"),
+    ("leftovers", nil), ("my leftovers", nil), ("bamboo skewers", nil), ("oiled ovenproof pan", nil), ("aluminum foil", nil),
     // these stay foods of their own
     ("half and half", "half and half"), ("rice milk", "rice milk"), ("Cottage Cheese", "cottage cheese"), ("Parmesan", "parmesan"),
     ("Red Wine Vinegar", "red wine vinegar"), ("Rice Vinegar", "rice vinegar"), ("Olive Oil", "olive oil"), ("Tomato Paste", "tomato paste"),
@@ -73,6 +84,12 @@ func build(_ recipes: [SavedRecipe], _ language: RecipeGenerationLanguage = .eng
     MainActor.assumeIsolated { IngredientGraphBuilder.build(recipes: recipes, language: language) }
 }
 let romanian = recipe(["brânză fondue", "ulei", "lapte", "oțet de mere", "cubuleți cartofi", "tocată fin ceapă"])
+let leftovers = build([recipe(["leftover fondue", "leftover birria"]), recipe(["cheese", "birria"]), recipe(["fondue"])])
+expect(Set(leftovers.nodes.map { $0.name.lowercased() }), ["cheese", "birria"], "leftovers join their food")
+expect(Set(leftovers.splitting(Set(leftovers.nodes.map(\.id))).nodes.map { $0.name.lowercased() }),
+       ["cheese", "fondue", "leftover fondue", "birria", "leftover birria"], "leftovers are kinds")
+expect(base("fondue rămasă", .romanian), "cheese", "a dish with the same name in Romanian")
+expect(base("restes de fondue", .french), "cheese", "a dish with the same name in French")
 let powder = recipe(["garlic powder", "onion", "milk", "leftover cheese"])
 let cloves = recipe(["garlic", "potatoes", "oiled ovenproof pan"])
 let library = [romanian, powder, cloves]
