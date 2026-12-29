@@ -150,6 +150,7 @@ private struct IngredientCard: View {
                         isSuggested: suggestions.contains(option),
                         canSelectMore: canSelectMore,
                         onToggle: { viewModel.toggle(option, in: category) },
+                        canToggleVariant: { selections.canToggle(base: option, variant: $0, in: category) },
                         onToggleVariant: { viewModel.toggleVariant($0, for: option, in: category) }
                     )
                 }
@@ -244,6 +245,7 @@ private struct IngredientChip: View {
     var isSuggested = false
     let canSelectMore: Bool
     let onToggle: () -> Void
+    var canToggleVariant: (String) -> Bool = { _ in true }
     var onToggleVariant: (String) -> Void = { _ in }
     var onRemove: (() -> Void)?
 
@@ -295,7 +297,7 @@ private struct IngredientChip: View {
                 knowsMenus = true
                 onToggleVariant(variant)
             }))
-            .disabled(!canSelectMore && !state.isBaseSelected && !state.isVariantSelected(variant))
+            .disabled(!canToggleVariant(variant))
         }
         if let onRemove {
             Button("Remove \(name) for good", systemImage: "trash", role: .destructive, action: onRemove)

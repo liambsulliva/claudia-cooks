@@ -96,6 +96,12 @@ struct RecipeSelections: Equatable {
         !isAtTotalCap && !isAtCategoryCap(category)
     }
 
+    //* a full category still lets a type go, or take the place of its plain ingredient
+    func canToggle(base: String, variant: String, in category: IngredientCategory) -> Bool {
+        let state = selectionState(for: base, in: category)
+        return state.isVariantSelected(variant) || state.isBaseSelected || canSelectMore(in: category)
+    }
+
     //* picked ingredients that are kept on this Mac don't use up a custom slot
     func canAddCustomItem(in category: IngredientCategory, keeping kept: [String] = []) -> Bool {
         canSelectMore(in: category)
@@ -219,9 +225,7 @@ struct RecipeSelections: Equatable {
             return
         }
 
-        // swapping a selected base option for its variant keeps total count unchanged
-        let replacesExistingBase = options.contains(base)
-        guard replacesExistingBase || canSelectMore(in: category) else {
+        guard canToggle(base: base, variant: variant, in: category) else {
             return
         }
 

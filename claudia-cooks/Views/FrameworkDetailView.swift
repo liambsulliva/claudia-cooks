@@ -306,6 +306,9 @@ struct FrameworkDetailView: View {
             selectionState: { option, category in
                 viewModel.selections.selectionState(for: option, in: category)
             },
+            canToggleVariant: { base, variant, category in
+                viewModel.selections.canToggle(base: base, variant: variant, in: category)
+            },
             onToggleVariant: { base, variant, category in
                 viewModel.toggleVariant(variant, for: base, in: category)
             },

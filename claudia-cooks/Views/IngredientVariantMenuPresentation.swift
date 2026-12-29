@@ -73,6 +73,7 @@ struct IngredientVariantMenuHost: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let selectionState: (String, IngredientCategory) -> IngredientOptionSelectionState
+    let canToggleVariant: (String, String, IngredientCategory) -> Bool
     let onToggleVariant: (String, String, IngredientCategory) -> Void
     let onDismiss: () -> Void
 
@@ -137,6 +138,7 @@ struct IngredientVariantMenuHost: ViewModifier {
 
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(variants, id: \.self) { variant in
+                    let canToggle = canToggleVariant(presentation.option, variant, presentation.category)
                     Button {
                         onToggleVariant(presentation.option, variant, presentation.category)
                         onDismiss()
@@ -144,7 +146,7 @@ struct IngredientVariantMenuHost: ViewModifier {
                         variantRow(
                             variant,
                             category: presentation.category,
-                            isPointerHighlighted: isPointerHighlighted(
+                            isPointerHighlighted: canToggle && isPointerHighlighted(
                                 variant,
                                 presentation: presentation
                             ),
@@ -161,6 +163,7 @@ struct IngredientVariantMenuHost: ViewModifier {
                     }
                     .buttonStyle(.plain)
                     .clickablePointer()
+                    .disabled(!canToggle)
                     .accessibilityAddTraits(selection.isVariantSelected(variant) ? [.isButton, .isSelected] : .isButton)
                 }
             }
@@ -269,12 +272,14 @@ struct IngredientVariantMenuHost: ViewModifier {
 extension View {
     func ingredientVariantMenuHost(
         selectionState: @escaping (String, IngredientCategory) -> IngredientOptionSelectionState,
+        canToggleVariant: @escaping (String, String, IngredientCategory) -> Bool,
         onToggleVariant: @escaping (String, String, IngredientCategory) -> Void,
         onDismiss: @escaping () -> Void
     ) -> some View {
         modifier(
             IngredientVariantMenuHost(
                 selectionState: selectionState,
+                canToggleVariant: canToggleVariant,
                 onToggleVariant: onToggleVariant,
                 onDismiss: onDismiss
             )

@@ -94,6 +94,19 @@ precondition(selections.customItems(for: .produce).last == "Okra")
 precondition(!selections.addCustomItem("ok ra", in: .produce, keeping: kept))
 precondition(!selections.addCustomItem("RAMPS", in: .produce, keeping: kept))
 
+// types at the limit: one can go or replace its plain ingredient, and another can't join
+var types = RecipeSelections()
+types.toggle("Chicken", in: .protein)
+types.toggle("Turkey", in: .protein)
+precondition(types.isAtCategoryCap(.protein) && types.canToggle(base: "Chicken", variant: "Thigh", in: .protein))
+types.toggle(base: "Chicken", variant: "Thigh", in: .protein)
+precondition(types.selectionState(for: "Chicken", in: .protein).variants == ["Thigh"])
+precondition(types.canToggle(base: "Chicken", variant: "Thigh", in: .protein))
+precondition(!types.canToggle(base: "Chicken", variant: "Breast", in: .protein) && !types.canToggle(base: "Beef", variant: "Ground", in: .protein))
+let fullTypes = types
+types.toggle(base: "Chicken", variant: "Breast", in: .protein)
+precondition(types == fullTypes, "a second type went past the category limit")
+
 var dish = RecipeSelections()
 for category in IngredientCategory.allCases {
     for option in IngredientCatalog.options(for: category).prefix(category.maxSelectionCount) { dish.toggle(option, in: category) }
@@ -145,12 +158,14 @@ precondition(model.recipeMarkdown == paper && model.currentRecipe?.ingredientEnt
 precondition(model.addCustomIngredient("Okra", in: .produce, keeping: kept) && model.rejectedTag == nil)
 
 // the chips themselves
+@Observable final class MenuState { var open: (category: IngredientCategory, option: String)? }
+let menu = MenuState()
 struct Section: View {
     let model: RecipeBuilderViewModel
-    @State private var openVariantMenu: (category: IngredientCategory, option: String)?
+    @Bindable var menu: MenuState
     var body: some View {
         IngredientBentoGrid(
-            categories: [.protein], selections: model.selections, openVariantMenu: $openVariantMenu,
+            categories: [.protein], selections: model.selections, openVariantMenu: $menu.open,
             onToggle: { model.toggle($0, in: $1) },
             onToggleVariant: { model.toggleVariant($1, for: $0, in: $2) },
             onAddCustomItem: { model.addCustomIngredient($0, in: $1, keeping: catalog.keptItems(for: $1)) },
@@ -158,13 +173,19 @@ struct Section: View {
             onRemoveCustomItem: { model.removeCustomIngredient($0, in: $1) }
         )
         .padding(12)
+        .ingredientVariantMenuHost(
+            selectionState: { model.selections.selectionState(for: $0, in: $1) },
+            canToggleVariant: { model.selections.canToggle(base: $0, variant: $1, in: $2) },
+            onToggleVariant: { model.toggleVariant($1, for: $0, in: $2) },
+            onDismiss: { menu.open = nil }
+        )
         .environment(catalog)
     }
 }
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let chips = RecipeBuilderViewModel(framework: .bowls, generationService: RecipeGenerationService())
-let hosting = NSHostingView(rootView: Section(model: chips))
+let hosting = NSHostingView(rootView: Section(model: chips, menu: menu))
 hosting.appearance = NSAppearance(named: .aqua)
 //* a borderless window takes no typing by itself
 final class TestWindow: NSWindow {
@@ -187,6 +208,11 @@ struct Element {
     }
     var label: String? { read("accessibilityLabel") as? String }
     var help: String? { read("accessibilityHelp") as? String }
+    var isEnabled: Bool {
+        typealias Enabled = @convention(c) (NSObject, Selector) -> Bool
+        let selector = NSSelectorFromString("isAccessibilityEnabled")
+        return unsafeBitCast(node.method(for: selector), to: Enabled.self)(node, selector)
+    }
     var isButton: Bool { read("accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
     var all: [Element] {
         [self] + (read("accessibilityChildren") as? [NSObject] ?? []).flatMap { Element(node: $0).all }
@@ -270,6 +296,17 @@ chips.loadRecipeState(selections: RecipeSelections(), hadPersistedGeneratedRecip
 precondition(chips.addCustomIngredient("tofu", in: .protein))
 await until("the typed tofu shows") { button("Remove tofu") != nil }
 precondition(button("Keep tofu") == nil)
+
+// the menu of a full category takes only the types that can still change
+chips.loadRecipeState(selections: fullTypes, hadPersistedGeneratedRecipe: false)
+menu.open = (.protein, "Chicken")
+await until("the menu opens") { button("Thigh") != nil && button("Breast") != nil }
+precondition(button("Thigh")!.isEnabled && !button("Breast")!.isEnabled, "a type that can't be picked is on")
+await snapshot("5-types-at-the-limit")
+chips.toggle("Turkey", in: .protein)
+await until("room for another type turns it on") { button("Breast")?.isEnabled == true }
+button("Breast")!.press()
+await until("the second type is picked") { chips.selections.selectionState(for: "Chicken", in: .protein).variants == ["Breast", "Thigh"] }
 
 defaults.removePersistentDomain(forName: suite)
 print("Kept ingredients survive a relaunch, follow the limits, match loosely and pick, unpick and remove from their chips")
