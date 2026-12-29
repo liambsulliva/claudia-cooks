@@ -292,7 +292,7 @@ func render(_ physics: IngredientGraphPhysics, _ graph: IngredientGraphData, _ s
 
 extension InteractiveIngredientGraphCanvas {
     static func snapshot(_ p: IngredientGraphPhysics, _ graph: IngredientGraphData, _ size: CGSize, _ held: String?) -> some View {
-        var canvas = Self(graph: graph, highlightedNodeIDs: nil, coveredEdges: EdgeInsets(), focusedNodeID: .constant(nil), focusRequestID: 0, onNodeClick: nil)
+        var canvas = Self(graph: graph, highlightedNodeIDs: nil, coveredEdges: EdgeInsets(), focusedNodeID: .constant(nil), focusRequestID: 0, onNodeClick: nil, onNodeShake: { _ in nil })
         canvas._physics = State(initialValue: p)
         canvas._draggingNodeID = State(initialValue: held)
         return canvas.graphContent(visible: CGRect(origin: .zero, size: size))
@@ -302,7 +302,7 @@ SWIFT
 swiftc -O -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
     Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/IngredientGraphPhysics.swift \
-    Utilities/IngredientGraphPress.swift Utilities/ThemeStore.swift Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Views/IngredientCategory+Style.swift Views/ClickablePointer.swift "$out/Icons.swift" \
+    Services/RecipeGenerationLanguagePreferenceStore.swift Utilities/IngredientGraphPress.swift Utilities/ThemeStore.swift Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Views/IngredientCategory+Style.swift Views/ClickablePointer.swift "$out/Icons.swift" \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
     Services/IngredientGraphBuilder.swift "$out/Graph.swift" "$out/main.swift" -o "$out/test"
 "$out/test"

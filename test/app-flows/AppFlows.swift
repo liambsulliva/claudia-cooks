@@ -467,6 +467,24 @@ struct Node {
         await until("a new recipe's ingredient joins the graph") { nodes().contains { $0.name.localizedCaseInsensitiveContains("halloumi") } }; await settle()
         check("with no node covering another", overlaps().isEmpty, "\(overlaps())")
 
+        // shaking a food splits it into its kinds, and shaking one of them puts it back
+        func shake(_ name: String) async {
+            let from = frame(name).center, side: CGFloat = from.x > canvas.midX ? -1 : 1
+            mouse(.leftMouseDown, from); await wait(40)
+            for turn in 0..<7 { for i in 1...4 {
+                let t = CGFloat(i) / 4
+                mouse(.leftMouseDragged, CGPoint(x: from.x + side * 60 * (turn.isMultiple(of: 2) ? t : 1 - t), y: from.y)); await wait(12)
+            } }
+            await wait(200); mouse(.leftMouseUp, CGPoint(x: from.x + side * 60, y: from.y)); await wait(300); check("shaking \(name) opens nothing", !has("Close")); await settle()
+        }
+        add(UUID(), .bowls, GeneratedRecipe(title: "Garlic Powder Fries", summary: "", ingredients: ["1 tsp garlic powder", "2 potatoes"], steps: ["Bake the potatoes."], tips: []), [])
+        await until("a potato joins the graph") { nodes().contains { $0.name.localizedCaseInsensitiveContains("potato") } }; await settle()
+        let joined = nodes().map(\.name)
+        check("garlic powder is under Garlic", joined.contains("Garlic") && !joined.contains("garlic powder"), "\(joined)")
+        await shake("Garlic"); check("a shake splits Garlic", Set(nodes().map(\.name)) == Set(joined + ["garlic powder"]), "\(nodes().map(\.name))")
+        check("its kinds cover no node", overlaps().isEmpty, "\(overlaps())")
+        await shake("garlic powder"); check("shaking a kind puts them back", Set(nodes().map(\.name)) == Set(joined), "\(nodes().map(\.name))")
+
         // from an ingredient to its node
         session.open(main); await wait(300); await tap("Editor", "Button"); await wait(600)
         if let tag = all().first(where: { $0.name == "Rice" && $0.frame.height < 28 }) {

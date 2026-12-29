@@ -24,6 +24,12 @@ enum RecipeMarkdownIngredientsParser {
         return false
     }
 
+    //* the language of a page's headings
+    static func language(of markdown: String) -> RecipeGenerationLanguage {
+        let lines = RecipeMarkdownFrontmatter.renderableBody(markdown).split(separator: "\n")
+        return RecipePageWords.language(ofHeadings: lines.compactMap { sectionTitle(from: $0.trimmingCharacters(in: .whitespaces)) })
+    }
+
     /// Bullet lines from the generated recipe's `## Ingredients` section.
     static func ingredients(from markdown: String) -> [String] {
         let documentBody = RecipeMarkdownFrontmatter.renderableBody(markdown)
@@ -437,7 +443,7 @@ struct IngredientCatalogIndex {
             && firstRest.dropFirst(2).elementsEqual(secondRest.dropFirst(2))
     }
 
-    private static func spelledWords(_ name: String) -> [String] {
+    static func spelledWords(_ name: String) -> [String] {
         IngredientNameKey.words(name).map { spellings[$0] ?? $0 }
     }
 

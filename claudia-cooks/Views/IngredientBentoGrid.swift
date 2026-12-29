@@ -281,7 +281,9 @@ struct IngredientBentoGrid: View {
             // waits for a run of clicks or typing to end, since this reads the whole library
             guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
             let source = pairingSource
-            let graph = IngredientGraphBuilder.build(recipes: source.recipes)
+            let graph = IngredientGraphBuilder.build(
+                recipes: source.recipes, language: RecipeGenerationLanguagePreferenceStore.preferredLanguage
+            )
             libraryPairings = IngredientPairings(
                 recipes: Array(graph.nodeIDsByRecipe.values),
                 catalogue: source.catalogue

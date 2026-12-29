@@ -16,6 +16,10 @@ struct IngredientGraphView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(IngredientInspector.self) private var inspector: IngredientInspector?
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog: IngredientCatalogStore?
+    @AppStorage(RecipeGenerationLanguagePreferenceStore.userDefaultsKey) private var languageChoice = ""
+    @State private var library = IngredientGraphData.empty
+    @State private var splitNodeIDs: Set<String> = []
+    //* the library with its split nodes broken up
     @State private var graph = IngredientGraphData.empty
     @State private var hasLoadedGraph = false
     @State private var loadedRefreshKey = ""
@@ -33,6 +37,8 @@ struct IngredientGraphView: View {
             .joined(separator: "|")
             + "|"
             + contentRefreshKey
+            + "|"
+            + languageChoice
     }
 
     var body: some View {
@@ -53,7 +59,8 @@ struct IngredientGraphView: View {
                             coveredEdges: safeArea.safeAreaInsets,
                             focusedNodeID: $focusedNodeID,
                             focusRequestID: focusRequestID,
-                            onNodeClick: nodeClickHandler
+                            onNodeClick: nodeClickHandler,
+                            onNodeShake: toggleSplit
                         )
                     }
                 }
@@ -212,10 +219,28 @@ struct IngredientGraphView: View {
 
     @MainActor
     private func reloadGraph(for key: String) {
-        graph = IngredientGraphBuilder.build(recipes: recipes)
+        library = IngredientGraphBuilder.build(
+            recipes: recipes, language: RecipeGenerationLanguagePreferenceStore.preferredLanguage
+        )
+        splitNodeIDs = splitNodeIDs.filter { id in library.nodes.contains { $0.id == id && $0.canSplit } }
+        graph = library.splitting(splitNodeIDs)
         loadedRefreshKey = key
         hasLoadedGraph = true
         consumeGraphFocus()
+    }
+
+    //* breaks a node up into its kinds, or puts them back together, and returns the node that takes its place in hand
+    private func toggleSplit(_ node: IngredientGraphNode) -> String? {
+        let baseID = node.baseID ?? node.id
+        if node.baseID != nil {
+            splitNodeIDs.remove(baseID)
+        } else if node.canSplit {
+            splitNodeIDs.insert(baseID)
+        } else {
+            return nil
+        }
+        graph = library.splitting(splitNodeIDs)
+        return graph.nodes.first { $0.id == baseID }?.id ?? graph.nodes.first { $0.baseID == baseID }?.id
     }
 
     private func consumeGraphFocus() {
@@ -249,6 +274,8 @@ private struct InteractiveIngredientGraphCanvas: View {
     @Binding var focusedNodeID: String?
     let focusRequestID: Int
     let onNodeClick: ((IngredientGraphNode) -> Void)?
+    //* called when a held node is shaken, and returns the node to go on holding
+    let onNodeShake: (IngredientGraphNode) -> String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var press: IngredientGraphPress?
@@ -303,7 +330,8 @@ private struct InteractiveIngredientGraphCanvas: View {
                             stopFollowingFocusedNode()
                             handler(node)
                         }
-                    }
+                    },
+                    onNodeShake: onNodeShake
                 )
                 .equatable()
             }
@@ -536,7 +564,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             let baseRadius = index.baseRadii[i] * zoom
             let isFocused = i == focusIndex
             let boxWidth = isFocused
-                ? max(maxLabelWidth, IngredientGraphLabelCache.measuredWidth(node.name, fontSize: labelFontSize))
+                ? max(maxLabelWidth, IngredientGraphLabelCache.measuredWidth(node.label, fontSize: labelFontSize))
                 : maxLabelWidth
             let labelRect = CGRect(
                 x: screenCenter.x - boxWidth / 2,
@@ -612,6 +640,11 @@ private struct InteractiveIngredientGraphCanvas: View {
 
                 if var held = activePress {
                     held.move(to: value.location)
+                    if held.shakes(at: value.location, time: value.time),
+                       let shaken = activeRenderIndex.indexByID[held.nodeID].map({ activeRenderIndex.nodes[$0] }),
+                       let next = onNodeShake(shaken) {
+                        held.nodeID = next
+                    }
                     let node = activeRenderIndex.indexByID[held.nodeID].map { activeRenderIndex.nodes[$0] }
                     withTransaction(transaction) {
                         if held.isDrag {
@@ -1114,6 +1147,7 @@ private struct IngredientGraphAccessibilityOverlay: View, Equatable {
     let viewportOffset: CGSize
     let hasClickHandler: Bool
     let onNodeClick: ((IngredientGraphNode) -> Void)?
+    let onNodeShake: (IngredientGraphNode) -> String?
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.nodes == rhs.nodes
@@ -1139,11 +1173,18 @@ private struct IngredientGraphAccessibilityOverlay: View, Equatable {
                     .frame(width: r * 2, height: r * 2)
                     .position(x: origin.x + center.x * viewportScale, y: origin.y + center.y * viewportScale)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(node.name)
+                    .accessibilityLabel(node.label)
                     .accessibilityValue(node.occurrenceCount == 1 ? "In 1 recipe" : "In \(node.occurrenceCount) recipes")
                     .accessibilityAddTraits(hasClickHandler ? .isButton : [])
                     .accessibilityAction {
                         onNodeClick?(node)
+                    }
+                    .accessibilityActions {
+                        if node.baseID != nil {
+                            Button("Join Kinds") { _ = onNodeShake(node) }
+                        } else if node.canSplit {
+                            Button("Split into Kinds") { _ = onNodeShake(node) }
+                        }
                     }
             }
         }
@@ -1602,7 +1643,7 @@ private struct IngredientGraphCanvasSurface: View {
             let labelStyle = motion.brightness > 0.03 ? 1 : 0
             let labelNSColor = labelStyle == 1 ? labelNSFocused : labelNSNormal
             if let cachedLabel = IngredientGraphLabelCache.image(
-                for: node.name,
+                for: node.label,
                 isFocused: isFocused,
                 maxWidth: maxLabelWidth,
                 fontSize: labelFontSize,

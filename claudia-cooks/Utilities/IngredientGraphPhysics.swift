@@ -82,6 +82,12 @@ struct IngredientGraphPhysics {
             if let prior, let previous {
                 points.append(previous.points[prior])
                 velocities.append(previous.velocities[prior])
+            } else if let previous, let origin = previous.origin(of: item) {
+                // the kinds of a food burst out of its node, and go back into the middle of them
+                let angle = rng.unit() * 2 * .pi
+                let direction = CGVector(dx: cos(angle), dy: sin(angle))
+                points.append(Self.inside(origin + direction * (8 * scale), walls))
+                velocities.append(direction * (item.baseID == nil ? 0 : 420 * scale))
             } else {
                 let angle = rng.unit() * 2 * .pi
                 let distance = sqrt(rng.unit()) * spread
@@ -129,6 +135,15 @@ struct IngredientGraphPhysics {
 
     func position(of nodeID: String) -> CGPoint? {
         indices[nodeID].map { points[$0] }
+    }
+
+    //* where a node that split off or came back together starts, from the nodes it was before
+    private func origin(of node: IngredientGraphNode) -> CGPoint? {
+        if let baseID = node.baseID { return position(of: baseID) }
+        let parts = indices.filter { $0.key.hasPrefix("\(node.id)/") }.map { points[$0.value] }
+        guard !parts.isEmpty else { return nil }
+        let sum = parts.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
+        return CGPoint(x: sum.x / CGFloat(parts.count), y: sum.y / CGFloat(parts.count))
     }
 
     mutating func shift(by offset: CGVector) {
