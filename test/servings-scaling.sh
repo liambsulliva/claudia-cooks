@@ -227,6 +227,13 @@ precondition(scaledEntries.ingredientEntries == [
 ], "\(scaledEntries.ingredientEntries)")
 precondition(scaledEntries.ingredients == scaledEntries.markdownIngredientLines)
 
+// an amount with no number stays as it is, and out of the name
+let toTaste = recipe([entry("to taste", "Salt"), entry("for garnish", "parsley", "fresh"), entry("a pinch of", "nutmeg"), entry("to taste", "2% milk")])
+for servings in [2, 8] {
+    let scaled = RecipeServingsScaler.scale(toTaste, to: servings)
+    precondition(scaled.ingredientEntries == toTaste.ingredientEntries && scaled.ingredients == toTaste.ingredients, "\(scaled.ingredientEntries)")
+}
+
 // the macros are per serving, so only the count changes
 precondition(scaledEntries.macros == RecipeMacros(servings: 8, calories: 520, proteinGrams: 38, carbsGrams: 42, fatGrams: 22))
 var unknown = recipe([entry("2", "eggs")])
