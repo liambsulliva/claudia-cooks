@@ -3,19 +3,22 @@ import { iosDownload, links } from "../../data/site";
 import CopyButton from "./CopyButton.svelte";
 
 interface Props {
-  href: string;
   class?: string;
 }
 
-const { href, class: className } = Astro.props;
+const { class: className } = Astro.props;
 const copyMacLink = {
-  text: links.repo,
+  text: new URL(import.meta.env.BASE_URL, Astro.site).href,
   label: "Copy the link for your Mac",
 };
 ---
 
 <div class={className}>
-  <a class="solid-button ios:hidden android:hidden" href={href}>
+  <a
+    class="solid-button ios:hidden android:hidden"
+    href={links.download}
+    data-mac-download
+  >
     Download for Mac
   </a>
   <div class="android:grid hidden sm:max-w-sm">
@@ -37,3 +40,12 @@ const copyMacLink = {
     )}
   </div>
 </div>
+
+<script>
+  // the install steps come into view while the file downloads
+  document.querySelectorAll("[data-mac-download]").forEach((link) => {
+    link.addEventListener("click", () => {
+      document.getElementById("install")?.scrollIntoView();
+    });
+  });
+</script>

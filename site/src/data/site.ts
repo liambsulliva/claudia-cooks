@@ -1,4 +1,6 @@
 const repo = "https://github.com/liambsulliva/claudia-cooks";
+//! each release needs a DMG with this name, or the download button stops working
+const version = "1.1.0";
 
 export const site = {
   name: "Claudia Cooks",
@@ -15,7 +17,7 @@ export const iosDownload: string | null = null;
 
 export const links = {
   repo,
-  download: `${repo}/releases/latest`,
+  download: `${repo}/releases/download/v${version}/Claudia-Cooks-${version}.dmg`,
   coffee: "https://buymeacoffee.com/liambsulliva",
   gameIcons: "https://game-icons.net",
   ccBy3: "https://creativecommons.org/licenses/by/3.0/",

@@ -50,8 +50,8 @@ export const install = {
   title: "Install Claudia Cooks",
   steps: [
     {
-      title: "Download the zip",
-      text: "Unzip it and move Claudia Cooks to Applications.",
+      title: "Download the DMG",
+      text: "Open it and drag Claudia Cooks to Applications.",
     },
     {
       title: "Open it once",
