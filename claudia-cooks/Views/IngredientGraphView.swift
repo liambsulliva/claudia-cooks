@@ -160,7 +160,7 @@ struct IngredientGraphView: View {
             .padding(.vertical, 6)
             .background {
                 UnevenRoundedRectangle.leafChip
-                    .fill(isSelected ? category.accentColor : (isHovered ? category.accentColor.opacity(0.4) : .appChip))
+                    .fill(isSelected ? category.accentColor.opacity(isHovered ? 0.8 : 1) : (isHovered ? category.accentColor.opacity(0.4) : .appChip))
             }
             .contentShape(.leafChip)
         }
@@ -916,7 +916,7 @@ private final class IngredientGraphVisualMotion {
             case .normal:
                 HighlightValues(fill: 1, icon: 1, layer: 1, label: 1, shadow: 0.18, saturation: 1, brightness: 0, scale: 1)
             case .focused:
-                HighlightValues(fill: 1, icon: 1, layer: 1, label: 1, shadow: 0.18, saturation: 1, brightness: 0.06, scale: InteractionScale.hovered)
+                HighlightValues(fill: 1, icon: 1, layer: 1, label: 1, shadow: 0.18, saturation: 1, brightness: 0.06, scale: InteractionScale.hoveredNode)
             case .connected:
                 HighlightValues(fill: 0.8, icon: 1, layer: 1, label: 1, shadow: 0.14, saturation: 1, brightness: 0, scale: 1)
             case .dimmed:

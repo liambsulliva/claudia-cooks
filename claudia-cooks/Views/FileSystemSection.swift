@@ -241,7 +241,7 @@ struct FileSystemSection: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(Color.appSecondaryText)
+                        .modifier(HoverInk())
                 }
                 .buttonStyle(.press)
                 .clickablePointer()
@@ -362,7 +362,7 @@ struct FileSystemSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(rowFill(for: recipe, isSelected: isSelected, isHighlighted: isHovered || isOpen), in: rowShape)
         .opacity(isDraggedInList ? 0.45 : 1)
-        .modifier(PressScale(isPressed: pressedRecipeID == recipe.id, isResponsive: !isRenaming, hover: isHovered))
+        .modifier(PressScale(isPressed: pressedRecipeID == recipe.id, isResponsive: !isRenaming))
         .padding(.vertical, 1.5)
         .contentShape(Rectangle())
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in

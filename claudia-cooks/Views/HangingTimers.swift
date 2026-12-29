@@ -112,6 +112,7 @@ private struct HangingTimerTag: View {
     @State private var finishCount = 0
     @State private var isRingHovered = false
     @State private var isRingPressed = false
+    @State private var isTagHovered = false
     @State private var isPressed = false
 
     init(
@@ -178,7 +179,7 @@ private struct HangingTimerTag: View {
 
                     Text(key.line)
                         .font(.caption)
-                        .foregroundStyle(Color.appSecondaryText)
+                        .foregroundStyle(isTagHovered ? Color.appText : Color.appSecondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
@@ -193,6 +194,7 @@ private struct HangingTimerTag: View {
             }
             .buttonStyle(PressReportingStyle(isPressed: $isPressed))
             .clickablePointer()
+            .onHover { isTagHovered = $0 }
             .help(key.line)
             .accessibilityLabel("\(words.timer), \(key.line)")
             .accessibilityValue(
@@ -218,7 +220,7 @@ private struct HangingTimerTag: View {
     private func ring(_ countdown: ChipCountdown, remaining: TimeInterval) -> some View {
         ZStack {
             Circle()
-                .stroke(Color.appText.opacity(0.14), lineWidth: 2.5)
+                .stroke(Color.appText.opacity(isRingHovered ? 0.3 : 0.14), lineWidth: 2.5)
 
             if countdown.state != .finished, countdown.duration > 0 {
                 Circle()
@@ -234,7 +236,7 @@ private struct HangingTimerTag: View {
             }
         }
         .frame(width: 17, height: 17)
-        .modifier(PressScale(isPressed: isRingPressed, hover: isRingHovered))
+        .modifier(PressScale(isPressed: isRingPressed))
         .accessibilityHidden(true)
     }
 

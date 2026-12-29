@@ -269,7 +269,6 @@ struct IngredientCategorySection: View {
         } label: {
             Label("Custom", systemImage: "plus")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(Color.appSecondaryText)
                 .frame(maxWidth: .infinity, minHeight: 30)
                 .overlay {
                     shape.strokeBorder(
@@ -278,6 +277,7 @@ struct IngredientCategorySection: View {
                     )
                 }
                 .contentShape(shape)
+                .modifier(HoverInk())
         }
         .buttonStyle(.press)
         .clickablePointer()

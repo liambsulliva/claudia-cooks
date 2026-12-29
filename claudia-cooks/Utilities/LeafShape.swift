@@ -43,22 +43,48 @@ extension Shape where Self == UnevenRoundedRectangle {
     static var sidebarButton: UnevenRoundedRectangle { .leaf(8, 8) }
 }
 
-//* how far every button, chip and draggable item grows under the pointer and shrinks while it is held
+//* how far every button, chip and draggable item shrinks while it is held, and a graph node grows under the pointer
 enum InteractionScale {
-    //! the recipe page repeats these two in RecipeMarkdownDocument's stylesheet
-    nonisolated static let hovered: CGFloat = 1.04
+    nonisolated static let hoveredNode: CGFloat = 1.04
+    //! the recipe page repeats this in RecipeMarkdownDocument's stylesheet
     nonisolated static let pressed: CGFloat = 0.96
-
-    nonisolated static func value(isHovered: Bool, isPressed: Bool) -> CGFloat {
-        isPressed ? pressed : isHovered ? hovered : 1
-    }
 }
 
 struct PressButtonStyle: ButtonStyle {
     var isResponsive = true
+    //* for a button with a fill of its own, which has no other hover color
+    var brightensOnHover = false
 
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.modifier(PressScale(isPressed: configuration.isPressed, isResponsive: isResponsive))
+        configuration.label
+            .modifier(HoverBrightness(isOn: brightensOnHover))
+            .modifier(PressScale(isPressed: configuration.isPressed, isResponsive: isResponsive))
+    }
+}
+
+struct HoverBrightness: ViewModifier {
+    var isOn = true
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .brightness(isOn && isHovered && isEnabled ? 0.05 : 0)
+            .onHover { isHovered = $0 }
+    }
+}
+
+//* colors a bare icon or word, and gives it another color under the pointer
+struct HoverInk: ViewModifier {
+    var ink = Color.appSecondaryText
+    var hovered = Color.appText
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovered = false
+
+    func body(content: Content) -> some View {
+        content
+            .foregroundStyle(isHovered && isEnabled ? hovered : ink)
+            .onHover { isHovered = $0 }
     }
 }
 
@@ -75,15 +101,12 @@ struct PressReportingStyle: ButtonStyle {
 struct PressScale: ViewModifier {
     let isPressed: Bool
     var isResponsive = true
-    //* set by a view that tracks the pointer itself
-    var hover: Bool?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
-    @State private var isHovered = false
 
     func body(content: Content) -> some View {
-        let isActive = isEnabled && isResponsive && !reduceMotion
-        let scale = isActive ? InteractionScale.value(isHovered: hover ?? isHovered, isPressed: isPressed) : 1
+        let isShrunk = isPressed && isEnabled && isResponsive && !reduceMotion
+        let scale = isShrunk ? InteractionScale.pressed : 1
 
         content
             .scaleEffect(scale)
@@ -91,7 +114,6 @@ struct PressScale: ViewModifier {
                 reduceMotion ? nil : isPressed ? .easeOut(duration: 0.09) : .spring(response: 0.34, dampingFraction: 0.5),
                 value: scale
             )
-            .onHover { isHovered = $0 }
     }
 }
 
@@ -141,6 +163,7 @@ struct LeafButtonStyle: ButtonStyle {
 
 extension ButtonStyle where Self == PressButtonStyle {
     static var press: PressButtonStyle { PressButtonStyle() }
+    static var pressFilled: PressButtonStyle { PressButtonStyle(brightensOnHover: true) }
 }
 
 extension ButtonStyle where Self == LeafButtonStyle {

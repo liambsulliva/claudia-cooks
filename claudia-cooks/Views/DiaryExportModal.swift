@@ -110,7 +110,7 @@ struct DiaryExportCard: View {
                         .background(tint, in: .leafAction)
                         .contentShape(.focusEffect, .leafAction)
                 }
-                .buttonStyle(.press)
+                .buttonStyle(.pressFilled)
                 .clickablePointer()
                 .keyboardShortcut(.defaultAction)
                 .disabled(!export.canCopy)

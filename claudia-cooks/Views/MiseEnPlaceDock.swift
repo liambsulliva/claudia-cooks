@@ -21,6 +21,7 @@ struct MiseEnPlaceDock: View {
     @State private var presses = PressDebounce()
     @State private var baseHeight: CGFloat = 108
     @State private var isModelMenuHovered = false
+    @State private var isRejectHovered = false
     @State private var isModelMenuOpen = false
     @FocusState private var isPromptFocused: Bool
 
@@ -293,7 +294,7 @@ struct MiseEnPlaceDock: View {
                     .background(Color(red: 0.824, green: 0.29, blue: 0.294), in: .circle)
                     .contentShape(.circle)
             }
-            .buttonStyle(.press)
+            .buttonStyle(.pressFilled)
             .clickablePointer()
             .accessibilityLabel("Stop")
             .help("Stop (⌘.)")
@@ -306,7 +307,7 @@ struct MiseEnPlaceDock: View {
                     .background(framework.accentColor, in: .circle)
                     .opacity(viewModel.canReviewPendingRecipeEdit ? 1 : 0.45)
             }
-            .buttonStyle(.press)
+            .buttonStyle(.pressFilled)
             .clickablePointer()
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!viewModel.canReviewPendingRecipeEdit)
@@ -321,7 +322,7 @@ struct MiseEnPlaceDock: View {
                     .background(framework.accentColor, in: .circle)
                     .opacity(canSubmitPrompt ? 1 : 0.45)
             }
-            .buttonStyle(.press)
+            .buttonStyle(.pressFilled)
             .clickablePointer()
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!canSubmitPrompt)
@@ -358,12 +359,14 @@ struct MiseEnPlaceDock: View {
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(Color.appText)
                 .frame(width: 32, height: 32)
-                .background(Color.appFaint, in: .leafAction)
+                .background(isRejectHovered ? Color.appText.opacity(0.2) : .appFaint, in: .leafAction)
                 .contentShape(.leafAction)
                 .opacity(viewModel.canReviewPendingRecipeEdit ? 1 : 0.45)
         }
         .buttonStyle(.press)
         .clickablePointer()
+        .onHover { isRejectHovered = $0 }
+        .onDisappear { isRejectHovered = false }
         .keyboardShortcut(.delete, modifiers: .command)
         .disabled(!viewModel.canReviewPendingRecipeEdit)
         .accessibilityLabel("Reject All Changes")
@@ -571,6 +574,7 @@ private struct ActiveIngredientPill: View {
         .padding(.vertical, 4)
         .foregroundStyle(Color.appInk)
         .background(item.category.accentColor, in: .capsule)
+        .modifier(HoverBrightness())
         .modifier(PressScale(isPressed: isPressed))
     }
 }

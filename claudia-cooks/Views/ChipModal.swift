@@ -355,7 +355,7 @@ private struct ChipTimerSection: View {
                 .contentShape(.leafAction)
                 .contentShape(.focusEffect, .leafAction)
         }
-        .buttonStyle(.press)
+        .buttonStyle(.pressFilled)
         .clickablePointer()
         .help(title)
         .accessibilityLabel(title)

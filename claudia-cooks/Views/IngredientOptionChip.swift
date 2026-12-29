@@ -165,7 +165,7 @@ struct IngredientOptionChip: View {
 
     private var chipFill: Color {
         if isActive {
-            return category.accentColor
+            return category.accentColor.opacity(isHovered ? 0.8 : 1)
         }
         if isHovered && !isDisabledByCap {
             return category.accentColor.opacity(0.4)
@@ -397,7 +397,7 @@ struct ChipIconButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 8.5, weight: .bold))
-                .foregroundStyle(tint)
+                .modifier(HoverInk(ink: tint, hovered: tint == .appInk ? .appInk.opacity(0.6) : .appText))
                 .frame(width: Self.size, height: Self.size)
                 .contentShape(Rectangle())
         }

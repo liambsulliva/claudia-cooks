@@ -101,7 +101,7 @@ struct ScreenModePicker: View {
     }
 
     private var thumbScale: CGFloat {
-        reduceMotion ? 1 : InteractionScale.value(isHovered: hoveredMode == selection, isPressed: drag != nil)
+        !reduceMotion && drag != nil ? InteractionScale.pressed : 1
     }
 
     private var thumbDrag: some Gesture {
