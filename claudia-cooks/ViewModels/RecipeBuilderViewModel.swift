@@ -1274,6 +1274,7 @@ final class RecipeBuilderViewModel {
             } else {
                 var review = baseReview
                 review.merge(patch.changes)
+                review.merge(patch.fixes)
                 pendingRecipeEdit = review.hasChanges ? review : nil
             }
             runNextQueuedEdit()

@@ -67,6 +67,8 @@ nonisolated final class FakeServer: URLProtocol, @unchecked Sendable {
     static let lock = NSLock()
     nonisolated(unsafe) static var sent: [Sent] = []
     nonisolated(unsafe) static var warmUpDelay = 0.6
+    nonisolated(unsafe) static var editReply = "set T: Spicy Chicken Bowl\n"
+    nonisolated(unsafe) static var leftoverReply = "keep"
     private var index: Int?
 
     static var requests: [Sent] { lock.withLock { sent } }
@@ -80,7 +82,7 @@ nonisolated final class FakeServer: URLProtocol, @unchecked Sendable {
         let messages = body["messages"] as! [[String: String]]
         let isWarmUp = body["max_completion_tokens"] as! Int == 1
         let isEdit = messages.last!["content"]!.contains("Edit request:")
-        let text = isWarmUp ? "x" : isEdit ? "set T: Spicy Chicken Bowl\n" : reply
+        let text = isWarmUp ? "x" : isEdit ? Self.lock.withLock { Self.editReply } : messages.last!["content"]!.contains("still name it:") ? Self.lock.withLock { Self.leftoverReply } : reply
         let position = Self.lock.withLock {
             Self.sent.append(Sent(messages: messages, isWarmUp: isWarmUp))
             return Self.sent.count - 1
@@ -162,6 +164,26 @@ var reworded = recipe
 reworded.steps[1] = "Brown the chicken, then serve it over the rice."
 _ = try await backend.editRecipe(reworded, framework: .bowls, editPrompt: "make it spicy")
 precondition(!FakeServer.requests.contains(where: \.isStopped), "a small difference stopped the warm-up")
+
+// an edit that leaves a food behind is asked about it once, in the same conversation, and the next edit goes on from there
+backend.invalidateContinuation()
+FakeServer.editReply = "set T: Tofu Bowl\nreplace I1: 1 lb | tofu | diced\n"
+for (answer, step) in [
+    ("replace P2: Brown the tofu and serve it over the rice.\nreplace P1: Burn the rice.", "Brown the tofu and serve it over the rice."),
+    ("keep", "Brown the chicken and serve it over the rice."), ("replace P2: Brown the chicken well and serve it.", "Brown the chicken well and serve it.")
+] {
+    backend.invalidateContinuation()
+    FakeServer.leftoverReply = answer
+    let sent = FakeServer.requests.count
+    let swapped = try await backend.editRecipe(recipe, framework: .bowls, editPrompt: "tofu instead of chicken")
+    let requests = FakeServer.requests[sent...].filter { !$0.isWarmUp }
+    precondition(requests.count == 2 && requests[1].messages.count == requests[0].messages.count + 2, "the leftovers took \(requests.count) requests")
+    precondition(requests[1].messages.last!["content"]!.contains("P2: Brown the chicken and serve it over the rice."))
+    precondition(swapped.recipe.steps == [recipe.steps[0], step] && swapped.recipe.title == "Tofu Bowl", "\(swapped.recipe.steps)")
+    _ = try await backend.editRecipe(swapped.recipe, framework: .bowls, editPrompt: "make it spicy")
+    precondition(FakeServer.requests.last { $0.messages.last!["content"]!.contains("make it spicy") }!.messages.count == requests[1].messages.count + 2, "the next edit started over")
+}
+FakeServer.editReply = "set T: Spicy Chicken Bowl\n"
 
 // other ingredients: nothing to wait for
 backend.invalidateContinuation()
