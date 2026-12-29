@@ -214,7 +214,9 @@
 						<RecipeLine icon="food-ketchup">
 							{@render measure(twoTablespoons, system)} soy sauce
 						</RecipeLine>
-						<RecipeLine icon="food-jug">{@render measure(twoTablespoons, system)} oil</RecipeLine>
+						<RecipeLine icon="food-jug">
+							{@render measure(twoTablespoons, system)} vegetable oil
+						</RecipeLine>
 					</ul>
 				</div>
 				<NutritionRing />

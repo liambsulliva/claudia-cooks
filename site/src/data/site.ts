@@ -6,7 +6,7 @@ export const site = {
     "A Mac app that writes recipes from the ingredients you pick, with Gemma 4 running on your Mac.",
   requirements: "Apple Silicon, macOS 26.4 or later, 8 GB of memory",
   iosRequirements: "iPhone 15 Pro or later, iOS 26 or later",
-  downloadSize: "15 GB",
+  downloadSize: "14.6 GB",
   freeSpace: "16 GB",
 };
 

@@ -24,7 +24,7 @@ export const translate = {
 
 export const ios = {
   title: "Cook from your iPhone",
-  text: "Gemma 4 runs on the phone itself, so once it's downloaded, recipes need no internet.",
+  text: "You'll pick ingredients and edit recipes on your phone, with Gemma 4 running on it.",
   screens: {
     new: "The New recipe screen, with six kinds of dish and a button to import a photo or file",
     ingredients:
