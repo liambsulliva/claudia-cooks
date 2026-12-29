@@ -48,7 +48,7 @@ extension EnvironmentValues {
     @Entry var closesSheet = false
 }
 
-//* the square button at the end of the prompt bar
+//* the round button at the end of the prompt bar
 struct ActionLabel: View {
     let systemImage: String
     var fill: Color
@@ -59,8 +59,8 @@ struct ActionLabel: View {
             .font(.system(size: 17, weight: .bold))
             .foregroundStyle(ink)
             .frame(width: 44, height: 44)
-            .background(fill, in: .leaf(6, 20))
-            .contentShape(.leaf(6, 20))
+            .background(fill, in: .circle)
+            .contentShape(.circle)
     }
 }
 
