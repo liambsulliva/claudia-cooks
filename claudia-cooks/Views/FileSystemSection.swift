@@ -49,6 +49,7 @@ struct FileSystemSection: View {
     //* true while ⌘⌫ rejects the changes in review on the open recipe
     var reservesCommandDelete = false
     var recipeHover = RecipeHover()
+    @State private var pressedRecipeID: UUID?
     var onVisibleRecipesChange: ([UUID]) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -117,6 +118,7 @@ struct FileSystemSection: View {
                         .padding(.top, 2.5)
                         .padding(.bottom, 12)
                     }
+                    .modifier(PointerPress { isDown in pressedRecipeID = isDown ? recipeHover.recipeID : nil })
                     .onChange(of: selectedRecipeID) { _, recipeID in
                         // a clicked row stays under the pointer, so a second click lands on it too
                         guard let recipeID, recipeID != lastClickedRecipeID else {
@@ -239,9 +241,9 @@ struct FileSystemSection: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(Color.appSecondaryText)
+                        .modifier(HoverInk())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .clickablePointer()
                 .accessibilityLabel("Clear search")
             }
@@ -299,7 +301,7 @@ struct FileSystemSection: View {
         let isRenaming = renamingRecipeID == recipe.id
         let isDraggedInList = draggedRecipeID == recipe.id && dropPlacement != nil
         let rowDropEdge = dropPlacement?.recipeID == recipe.id ? dropPlacement?.edge : nil
-        let rowShape = UnevenRoundedRectangle.leafAction
+        let rowShape = UnevenRoundedRectangle.leafRow
         let secondary = isSelected ? Color.appInk : Color.appSecondaryText
         let thumbShape = RoundedRectangle(cornerRadius: 4, style: .continuous)
 
@@ -360,6 +362,7 @@ struct FileSystemSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(rowFill(for: recipe, isSelected: isSelected, isHighlighted: isHovered || isOpen), in: rowShape)
         .opacity(isDraggedInList ? 0.45 : 1)
+        .modifier(PressScale(isPressed: pressedRecipeID == recipe.id, isResponsive: !isRenaming))
         .padding(.vertical, 1.5)
         .contentShape(Rectangle())
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -393,6 +396,7 @@ struct FileSystemSection: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .onDrag {
             clearHover(for: recipe)
+            pressedRecipeID = nil
             draggedRecipeID = canDragToReorder ? recipe.id : nil
             dropPlacement = nil
             return dragProvider(for: recipe)
@@ -584,7 +588,8 @@ struct FileSystemSection: View {
 
     private var pasteButton: some View {
         Button("Paste Recipe", systemImage: "doc.on.clipboard") { _ = pasteRecipe() }
-            .disabled(Self.clipboard.contents?.change != NSPasteboard.general.changeCount)
+            // the clipboard is only asked once a recipe was copied, since each menu here asks on every redraw
+            .disabled(Self.clipboard.contents.map { $0.change != NSPasteboard.general.changeCount } ?? true)
     }
 
     private func handleRecipeCommand(_ key: String) -> Bool {
@@ -945,4 +950,25 @@ private struct RecipePageThumbnail: View {
         onOpenModelSetup: {}
     )
     .frame(width: 248, height: 600)
+}
+
+//* watches the mouse button without taking the click, since a gesture on a row would hold up its drag
+private struct PointerPress: ViewModifier {
+    let onChange: (Bool) -> Void
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard monitor == nil else { return }
+                monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+                    onChange(event.type == .leftMouseDown)
+                    return event
+                }
+            }
+            .onDisappear {
+                monitor.map(NSEvent.removeMonitor)
+                monitor = nil
+            }
+    }
 }

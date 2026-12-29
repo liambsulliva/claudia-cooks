@@ -26,7 +26,7 @@ struct GhostButtonStyle: ButtonStyle {
 
     private func backgroundFill(isPressed: Bool) -> Color {
         if isActive {
-            return activeTint
+            return activeTint.opacity(isHovered && isEnabled ? 0.8 : 1)
         }
         if isPressed {
             return Color.appText.opacity(0.16)

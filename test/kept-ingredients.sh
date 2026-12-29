@@ -157,6 +157,42 @@ precondition(saves == 3 && model.selections.customItems(for: .produce) == ["Nopa
 precondition(model.recipeMarkdown == paper && model.currentRecipe?.ingredientEntries.first?.name == "ramps")
 precondition(model.addCustomIngredient("Okra", in: .produce, keeping: kept) && model.rejectedTag == nil)
 
+// a card is told the height its grid of chips takes, at any width, and a picked type keeps its chip on one line
+func fittedHeight(_ view: some View, width: Double) -> Double {
+    NSHostingController(rootView: view.fixedSize(horizontal: false, vertical: true).environment(catalog)).sizeThatFits(in: CGSize(width: width, height: 10_000)).height
+}
+func gridChip(_ option: String, types: [String]) -> some View {
+    IngredientOptionChip(
+        option: option, category: .protein, selectionState: IngredientOptionSelectionState(isBaseSelected: false, variants: types),
+        isMenuPresented: .constant(false), onToggle: {}, onToggleVariant: { _ in }
+    )
+}
+let gridOptions = IngredientCatalog.options(for: .protein)
+for (option, types) in [("Chicken", []), ("Chicken", ["Thigh"]), ("Chicken", ["Thigh", "Breast"]), ("Pork", ["Belly (incl. Bacon)"])] {
+    for width in [96.0, 110, 180] {
+        let height = fittedHeight(gridChip(option, types: types), width: width)
+        precondition(height == IngredientOptionChip.height, "\(option) with \(types) is \(height) tall at \(width)")
+    }
+}
+if let folder = ProcessInfo.processInfo.environment["KEPT_SNAPSHOTS"] {
+    let picked = VStack(spacing: 7) {
+        ForEach([("Chicken", ["Thigh"]), ("Red Wine", ["Dry"]), ("Olive Oil", ["Extra Virgin"]), ("Sweet Potato", ["Japanese", "Purple"]), ("Pork", ["Belly (incl. Bacon)"]), ("White Wine", [])], id: \.0) { option, types in
+            gridChip(option, types: types).frame(width: 97)
+        }
+    }
+    .padding(10).background(Color.appSurface).environment(catalog)
+    let renderer = ImageRenderer(content: picked)
+    renderer.scale = 3
+    try! NSBitmapImageRep(cgImage: renderer.cgImage!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(folder)/types.png"))
+}
+let gridChips = ForEach(gridOptions, id: \.self) { gridChip($0, types: []) }
+for width in stride(from: 90.0, through: 720, by: 15) {
+    let known = fittedHeight(ChipGrid(chipCount: gridOptions.count) { gridChips }, width: width)
+    let columns = [GridItem(.adaptive(minimum: 96), spacing: 7)]
+    let measured = fittedHeight(LazyVGrid(columns: columns, alignment: .leading, spacing: 7) { gridChips }, width: width)
+    precondition(abs(known - measured) < 1, "at \(width) the grid is \(measured) tall and its card was told \(known)")
+}
+
 // the chips themselves
 @Observable final class MenuState { var open: (category: IngredientCategory, option: String)? }
 let menu = MenuState()
@@ -308,6 +344,18 @@ await until("room for another type turns it on") { button("Breast")?.isEnabled =
 button("Breast")!.press()
 await until("the second type is picked") { chips.selections.selectionState(for: "Chicken", in: .protein).variants == ["Breast", "Thigh"] }
 
+// a chip that looks the same in the next recipe picks into that recipe, and not into the one it was drawn for
+chips.loadRecipeState(selections: RecipeSelections(), hadPersistedGeneratedRecipe: false)
+let next = RecipeBuilderViewModel(framework: .bowls, generationService: RecipeGenerationService())
+await until("the first recipe has nothing picked") { button("Chicken") != nil && button("Remove tofu") == nil }
+hosting.rootView = Section(model: next, menu: menu)
+try? await Task.sleep(for: .milliseconds(100))
+button("Chicken")!.press()
+await until("the pick lands in the open recipe") { next.selections.selectionState(for: "Chicken", in: .protein).isBaseSelected }
+precondition(chips.selections.isEmpty, "the pick landed in the recipe that was open before")
+button("Chicken")!.press()
+await until("a second click takes it out") { next.selections.isEmpty }
+
 defaults.removePersistentDomain(forName: suite)
 print("Kept ingredients survive a relaunch, follow the limits, match loosely and pick, unpick and remove from their chips")
 SWIFT
@@ -316,9 +364,9 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/IngredientGraphPhysics.swift \
     Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Utilities/ThemeStore.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/IngredientGraphBuilder.swift \
-    Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
+    Services/RecipeGenerationLanguagePreferenceStore.swift Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
     Utilities/RecipeLibraryFileNaming.swift Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift \
-    Views/IngredientBentoGrid.swift Views/IngredientCategorySection.swift Views/IngredientOptionChip.swift \
+    Views/IngredientBentoGrid.swift Views/FrameworkBuildScreenLayout.swift Views/IngredientCategorySection.swift Views/IngredientOptionChip.swift \
     Views/IngredientVariantMenu*.swift Views/IngredientIconView.swift Views/IngredientCategory+Style.swift \
     Views/SolarIcon.swift Views/ClickablePointer.swift "$out/main.swift" -o "$out/test"
 "$out/test"

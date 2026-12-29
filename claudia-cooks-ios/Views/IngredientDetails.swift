@@ -79,6 +79,19 @@ private struct IngredientDetails: View {
                     FactRows(facts: facts)
                 }
                 recipeSection(usage, accent: accent)
+                if !usage.kinds.isEmpty {
+                    section("Kinds in your recipes") {
+                        FlowLayout {
+                            ForEach(usage.kinds, id: \.name) { kind in
+                                Text(kind.name)
+                                    .font(.subheadline.weight(.medium))
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 8)
+                                    .background(Color.appFaint, in: .leaf(4, 16))
+                            }
+                        }
+                    }
+                }
                 if !usage.partners.isEmpty {
                     section("Goes well with") {
                         FlowLayout {

@@ -17,10 +17,33 @@ struct IngredientOptionChip: View {
     var capHelpText: String? = nil
     var isSuggested: Bool = false
     @Binding var isMenuPresented: Bool
+    //* the menu state this chip was made with, since a binding always reads the latest one
+    private let wasMenuPresented: Bool
     let onToggle: () -> Void
     let onToggleVariant: (String) -> Void
     //* set for an ingredient the user kept, which shows an X and has no types
     var onRemove: (() -> Void)? = nil
+
+    init(
+        option: String, category: IngredientCategory, selectionState: IngredientOptionSelectionState,
+        isDimmedAtCap: Bool = false, capHelpText: String? = nil, isSuggested: Bool = false,
+        isMenuPresented: Binding<Bool>, onToggle: @escaping () -> Void, onToggleVariant: @escaping (String) -> Void,
+        onRemove: (() -> Void)? = nil
+    ) {
+        self.option = option
+        self.category = category
+        self.selectionState = selectionState
+        self.isDimmedAtCap = isDimmedAtCap
+        self.capHelpText = capHelpText
+        self.isSuggested = isSuggested
+        _isMenuPresented = isMenuPresented
+        wasMenuPresented = isMenuPresented.wrappedValue
+        self.onToggle = onToggle
+        self.onToggleVariant = onToggleVariant
+        self.onRemove = onRemove
+    }
+
+    static let height: CGFloat = 30
 
     @State private var suppressNextTap = false
     @State private var isHoldSelecting = false
@@ -102,13 +125,11 @@ struct IngredientOptionChip: View {
         return Button(action: handleTap) {
             chipLabel
                 .padding(.leading, 8)
-                .padding(.trailing, 9)
-                .padding(.vertical, selectionState.variants.isEmpty ? 5 : 6)
+                .padding(.trailing, 7)
+                .padding(.vertical, 5)
                 .frame(
                     maxWidth: .infinity,
-                    minHeight: selectionState.variants.isEmpty
-                        ? ChipLabelMetrics.singleLineHeight
-                        : ChipLabelMetrics.variantHeight,
+                    minHeight: Self.height,
                     maxHeight: .infinity,
                     alignment: .leading
                 )
@@ -122,7 +143,7 @@ struct IngredientOptionChip: View {
                     }
                 }
         }
-        .buttonStyle(.press)
+        .buttonStyle(PressButtonStyle(isResponsive: !isDisabledByCap))
         .pointerStyle(isDisabledByCap ? .default : .link)
         .contentShape(shape)
         .contentShape(.focusEffect, shape)
@@ -144,7 +165,7 @@ struct IngredientOptionChip: View {
 
     private var chipFill: Color {
         if isActive {
-            return category.accentColor
+            return category.accentColor.opacity(isHovered ? 0.8 : 1)
         }
         if isHovered && !isDisabledByCap {
             return category.accentColor.opacity(0.4)
@@ -158,6 +179,7 @@ struct IngredientOptionChip: View {
         }
 
         let hints = [
+            selectionState.variants.isEmpty ? nil : "\(option): \(selectionState.variants.joined(separator: ", ")).",
             suggestionHint,
             keptHint,
             variants != nil ? "Click to select. Right-click or press and hold for types." : nil,
@@ -183,6 +205,13 @@ struct IngredientOptionChip: View {
         return hints.compactMap { $0 }.joined(separator: " ")
     }
 
+    //* the picked type takes the arrow's place, and a count stands for any after the first
+    private var variantLabel: String? {
+        guard let first = selectionState.variants.first else { return nil }
+        let others = selectionState.variants.count - 1
+        return others == 0 ? first : "\(first) +\(others)"
+    }
+
     private var chipLabel: some View {
         HStack(alignment: .center, spacing: ChipLabelMetrics.labelSpacing) {
             IngredientIconView(ingredient: option)
@@ -203,26 +232,21 @@ struct IngredientOptionChip: View {
                     }
                 }
 
-            VStack(alignment: .leading, spacing: ChipLabelMetrics.lineSpacing) {
-                Text(option)
-                    .font(.caption)
-                    .fontWeight(isActive ? .semibold : .regular)
+            Text(option)
+                .font(.caption)
+                .fontWeight(isActive ? .semibold : .regular)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(minWidth: ChipLabelMetrics.minimumNameWidth, maxWidth: .infinity, alignment: .leading)
+
+            if let variantLabel {
+                Text(variantLabel)
+                    .font(.system(size: ChipLabelMetrics.variantFontSize, weight: .medium))
+                    .foregroundStyle((isActive ? Color.appInk : Color.appText).opacity(0.65))
                     .lineLimit(1)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if !selectionState.variants.isEmpty {
-                    Text(selectionState.variants.joined(separator: ", "))
-                        .font(.system(size: ChipLabelMetrics.variantFontSize, weight: .medium))
-                        .foregroundStyle(isActive ? Color.appInk : Color.appSecondaryText)
-                        .lineLimit(1)
-                        .truncationMode(.tail)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if variants != nil {
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
+            } else if variants != nil {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(isActive ? Color.appInk : Color.appSecondaryText)
@@ -373,11 +397,11 @@ struct ChipIconButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: 8.5, weight: .bold))
-                .foregroundStyle(tint)
+                .modifier(HoverInk(ink: tint, hovered: tint == .appInk ? .appInk.opacity(0.6) : .appText))
                 .frame(width: Self.size, height: Self.size)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .clickablePointer()
         .help(helpText)
         .accessibilityLabel(label)
@@ -390,9 +414,18 @@ private struct IconHop {
 }
 
 private enum ChipLabelMetrics {
-    static let lineSpacing: CGFloat = 1.5
-    static let labelSpacing: CGFloat = 4
+    static let labelSpacing: CGFloat = 3
     static let variantFontSize: CGFloat = 10
-    static let singleLineHeight: CGFloat = 30
-    static let variantHeight: CGFloat = 40
+    //* what is left of the name when a long type stands beside it
+    static let minimumNameWidth: CGFloat = 26
+}
+
+//* the actions are left out, since they only name the chip's own ingredient
+extension IngredientOptionChip: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.option == rhs.option && lhs.category == rhs.category && lhs.selectionState == rhs.selectionState
+            && lhs.isDimmedAtCap == rhs.isDimmedAtCap && lhs.capHelpText == rhs.capHelpText
+            && lhs.isSuggested == rhs.isSuggested && lhs.wasMenuPresented == rhs.wasMenuPresented
+            && (lhs.onRemove == nil) == (rhs.onRemove == nil)
+    }
 }

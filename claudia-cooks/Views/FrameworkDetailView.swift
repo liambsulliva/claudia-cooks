@@ -45,19 +45,24 @@ struct FrameworkDetailView: View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             fileSystemSection
                 .background { Color.appSidebarTint.ignoresSafeArea() }
+                .toolbar(removing: .sidebarToggle)
+                .toolbar {
+                    if columnVisibility != .detailOnly {
+                        ToolbarSpacer(.flexible, placement: .primaryAction)
+                        ToolbarItem(placement: .primaryAction) {
+                            //* lines up with the search field below it
+                            sidebarToggle.padding(.trailing, FrameworkBuildScreenLayout.sidebarToggleTrailing)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                    }
+                }
+                .disabled(showFrameworkPicker)
+                //! stays last, since the split view ignores the width once a toolbar modifier follows it
                 .navigationSplitViewColumnWidth(
                     min: FrameworkBuildScreenLayout.sidebarMinWidth,
                     ideal: FrameworkBuildScreenLayout.sidebarIdealWidth,
                     max: FrameworkBuildScreenLayout.sidebarMaxWidth
                 )
-                .toolbar(removing: .sidebarToggle)
-                .toolbar {
-                    if columnVisibility != .detailOnly {
-                        ToolbarItem(placement: .primaryAction) { sidebarToggle }
-                            .sharedBackgroundVisibility(.hidden)
-                    }
-                }
-                .disabled(showFrameworkPicker)
         } detail: {
             detailContent
                 .recipeDropZone(isEnabled: !showFrameworkPicker, onDrop: importFiles)
@@ -80,6 +85,9 @@ struct FrameworkDetailView: View {
                         ToolbarItem(placement: .navigation) {
                             Heading(activeFramework.title, size: 16)
                                 .fixedSize()
+                                //* lines up with the heading below it, or stands clear of the sidebar button
+                                .padding(.leading, columnVisibility == .detailOnly ? 10 : 24)
+                                .padding(.trailing, 12)
                                 .accessibilityAddTraits(.isHeader)
                         }
                         .sharedBackgroundVisibility(.hidden)
@@ -198,9 +206,9 @@ struct FrameworkDetailView: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Color.appText)
                 .frame(width: 36, height: 36)
-                .background(Color.appSurface, in: .leaf(6, 18))
+                .background(Color.appSurface, in: .sidebarButton)
         }
-        .buttonStyle(GhostButtonStyle(shape: .leaf(6, 18)))
+        .buttonStyle(GhostButtonStyle(shape: .sidebarButton))
         .help(title)
         .accessibilityLabel(title)
     }

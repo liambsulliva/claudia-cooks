@@ -310,11 +310,10 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
             drawChart = introRevision > 0 && bodyHTML.contains("class=\"macro-slice\"") && consumeIntro?() == true
             fullHTML = {
                 RecipeMarkdownDocument.html(
-                    markdown: markdown,
+                    body: bodyHTML,
                     framework: framework,
                     isInteractive: isInteractive,
                     scroll: scroll,
-                    scene: scene,
                     drawChart: drawChart
                 )
             }
@@ -629,8 +628,12 @@ final class RecipePreviewWebView: WKWebView {
         recipeEditUndoManager == nil ? super.undoManager : paperUndoManager
     }
 
+    //* every page copies this one, since a new configuration starts its own set of WebKit processes
+    private static let sharedConfiguration = WKWebViewConfiguration()
+
     init(messageHandler: WKScriptMessageHandler) {
-        let configuration = WKWebViewConfiguration()
+        let configuration = Self.sharedConfiguration.copy() as! WKWebViewConfiguration
+        configuration.userContentController = WKUserContentController()
         configuration.suppressesIncrementalRendering = false
         configuration.userContentController.add(messageHandler, name: "inspectIngredient")
         configuration.userContentController.add(messageHandler, name: "inspectChip")

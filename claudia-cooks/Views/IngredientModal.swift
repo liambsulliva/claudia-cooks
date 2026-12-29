@@ -177,6 +177,21 @@ private struct IngredientModal: View {
 
             IngredientContextSection(identity: usage.identity)
 
+            if !usage.kinds.isEmpty {
+                section("Kinds in your recipes") {
+                    IngredientFlowLayout(spacing: 6) {
+                        ForEach(usage.kinds, id: \.name) { kind in
+                            Text(kind.name)
+                                .font(.caption.weight(.medium))
+                                .lineLimit(1)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 5)
+                                .background(Color.appFaint, in: .leafPill)
+                        }
+                    }
+                }
+            }
+
             if !usage.partners.isEmpty {
                 section("Goes well with") {
                     IngredientFlowLayout(spacing: 6) {

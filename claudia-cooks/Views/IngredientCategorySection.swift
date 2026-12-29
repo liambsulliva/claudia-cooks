@@ -6,6 +6,47 @@
 
 import SwiftUI
 
+/// A lazy grid of chips that tells its card how tall it is from how many chips it holds.
+//! asked for its size, a lazy grid builds and measures its chips again for every width its card is offered
+struct ChipGrid<Chips: View>: View {
+    static var minimumChipWidth: CGFloat { 96 }
+    static var spacing: CGFloat { 7 }
+
+    let chipCount: Int
+    @ViewBuilder let chips: Chips
+
+    var body: some View {
+        ChipGridFrame(chipCount: chipCount, minimumChipWidth: Self.minimumChipWidth, spacing: Self.spacing) {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: Self.minimumChipWidth), spacing: Self.spacing)],
+                alignment: .leading,
+                spacing: Self.spacing
+            ) {
+                chips
+            }
+        }
+    }
+}
+
+private struct ChipGridFrame: UnalignedLayout {
+    let chipCount: Int
+    let minimumChipWidth: CGFloat
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let width = proposal.width, width.isFinite else {
+            return subviews.first?.sizeThatFits(proposal) ?? .zero
+        }
+        let columnCount = max(1, Int((width + spacing) / (minimumChipWidth + spacing)))
+        let rowCount = CGFloat((chipCount + columnCount - 1) / columnCount)
+        return CGSize(width: width, height: max(0, rowCount * (IngredientOptionChip.height + spacing) - spacing))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 struct IngredientCategorySection: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,10 +78,6 @@ struct IngredientCategorySection: View {
     @State private var customDraft = ""
     @FocusState private var isCustomFieldFocused: Bool
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 96), spacing: 7)
-    ]
-
     private var isDimmedAtCap: Bool {
         isAtCategoryCap || isAtTotalCap
     }
@@ -66,7 +103,7 @@ struct IngredientCategorySection: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Color.appSecondaryText)
 
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                        ChipGrid(chipCount: group.options.count) {
                             ForEach(group.options, id: \.self) { option in
                                 IngredientOptionChip(
                                     option: option,
@@ -94,6 +131,7 @@ struct IngredientCategorySection: View {
                                         onToggleVariant(option, variant)
                                     }
                                 )
+                                .equatable()
                             }
                         }
                     }
@@ -153,7 +191,9 @@ struct IngredientCategorySection: View {
             + customItems.map { CustomChip(name: $0, isKept: false) }
 
         if !chips.isEmpty || isAddingCustom || canAddCustomItem {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+            let chipCount = chips.count + (isAddingCustom || canAddCustomItem ? 1 : 0)
+
+            ChipGrid(chipCount: chipCount) {
                 ForEach(chips, id: \.self) { chip in
                     if chip.isKept {
                         keptItemChip(chip.name)
@@ -229,7 +269,6 @@ struct IngredientCategorySection: View {
         } label: {
             Label("Custom", systemImage: "plus")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(Color.appSecondaryText)
                 .frame(maxWidth: .infinity, minHeight: 30)
                 .overlay {
                     shape.strokeBorder(
@@ -238,6 +277,7 @@ struct IngredientCategorySection: View {
                     )
                 }
                 .contentShape(shape)
+                .modifier(HoverInk())
         }
         .buttonStyle(.press)
         .clickablePointer()

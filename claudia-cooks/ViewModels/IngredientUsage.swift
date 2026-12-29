@@ -10,10 +10,14 @@ struct IngredientLibraryUsage {
     let inspection: IngredientInspection
     let identity: IngredientIdentity
     let partners: [IngredientPartner]
+    //* the other ways the library writes this food, such as garlic powder under Garlic
+    let kinds: [IngredientGraphNode.Kind]
     let recipes: [SavedRecipe]
 
     init(source: IngredientUsageSource) {
-        let graph = IngredientGraphBuilder.build(recipes: source.recipes)
+        let graph = IngredientGraphBuilder.build(
+            recipes: source.recipes, language: RecipeGenerationLanguagePreferenceStore.preferredLanguage
+        )
         let inspection = IngredientInspection(
             catalogue: source.shelves.map { (category: $0.category, options: $0.options) },
             library: IngredientPairings(
@@ -23,10 +27,13 @@ struct IngredientLibraryUsage {
         )
         let identity = inspection.identity(of: source.inspected.name, category: source.inspected.category)
         let recipeIDs = inspection.recipeIDs(containing: identity, namesByRecipe: graph.nodeIDsByRecipe)
+            .union(graph.recipeIDs(writing: identity.name))
 
         self.inspection = inspection
         self.identity = identity
         partners = inspection.partners(of: identity)
+        let node = graph.nodes.first { $0.id == IngredientLineParser.normalizedName(for: identity.name) }
+        kinds = node.map { node in node.canSplit ? node.kinds.filter { $0.name != node.name } : [] } ?? []
         recipes = source.recipes.filter { recipeIDs.contains($0.id) }
     }
 }
