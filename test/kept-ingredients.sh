@@ -94,6 +94,19 @@ precondition(selections.customItems(for: .produce).last == "Okra")
 precondition(!selections.addCustomItem("ok ra", in: .produce, keeping: kept))
 precondition(!selections.addCustomItem("RAMPS", in: .produce, keeping: kept))
 
+// types at the limit: one can go or replace its plain ingredient, and another can't join
+var types = RecipeSelections()
+types.toggle("Chicken", in: .protein)
+types.toggle("Turkey", in: .protein)
+precondition(types.isAtCategoryCap(.protein) && types.canToggle(base: "Chicken", variant: "Thigh", in: .protein))
+types.toggle(base: "Chicken", variant: "Thigh", in: .protein)
+precondition(types.selectionState(for: "Chicken", in: .protein).variants == ["Thigh"])
+precondition(types.canToggle(base: "Chicken", variant: "Thigh", in: .protein))
+precondition(!types.canToggle(base: "Chicken", variant: "Breast", in: .protein) && !types.canToggle(base: "Beef", variant: "Ground", in: .protein))
+let fullTypes = types
+types.toggle(base: "Chicken", variant: "Breast", in: .protein)
+precondition(types == fullTypes, "a second type went past the category limit")
+
 var dish = RecipeSelections()
 for category in IngredientCategory.allCases {
     for option in IngredientCatalog.options(for: category).prefix(category.maxSelectionCount) { dish.toggle(option, in: category) }
@@ -108,6 +121,14 @@ precondition(dish.isAtTotalCap && dish.hasCustomItem("okra", in: open))
 let stored = StoredRecipeSelections(otherText: ["produce": "ramps,Nopales , Salsify, Fennel"])
 precondition(RecipeSelections(stored: stored).customItems(for: .produce) == ["ramps", "Nopales", "Salsify", "Fennel"])
 precondition(RecipeSelections(stored: stored).stored == stored)
+
+// a pick the catalogue dropped turns into a custom chip, and a typed item it gained turns into a pick
+let older = RecipeSelections(stored: StoredRecipeSelections(
+    selectedOptions: ["aromatics": ["Garlic", "Turmeric Root"], "protein": ["Chicken · Thigh"]], otherText: ["spices": "cilantro, Sumac"]
+))
+precondition(older.selectedOptions == [.aromatics: ["Garlic"], .protein: ["Chicken · Thigh"], .spices: ["Cilantro"]])
+precondition(older.otherText == [.aromatics: "Turmeric Root", .spices: "Sumac"])
+precondition(RecipeSelections(stored: older.stored) == older)
 
 // the open recipe: unpicking and picking again leaves it as generated, and an unpicked removal touches nothing
 func recipe() -> GeneratedRecipe {
@@ -136,13 +157,51 @@ precondition(saves == 3 && model.selections.customItems(for: .produce) == ["Nopa
 precondition(model.recipeMarkdown == paper && model.currentRecipe?.ingredientEntries.first?.name == "ramps")
 precondition(model.addCustomIngredient("Okra", in: .produce, keeping: kept) && model.rejectedTag == nil)
 
+// a card is told the height its grid of chips takes, at any width, and a picked type keeps its chip on one line
+func fittedHeight(_ view: some View, width: Double) -> Double {
+    NSHostingController(rootView: view.fixedSize(horizontal: false, vertical: true).environment(catalog)).sizeThatFits(in: CGSize(width: width, height: 10_000)).height
+}
+func gridChip(_ option: String, types: [String]) -> some View {
+    IngredientOptionChip(
+        option: option, category: .protein, selectionState: IngredientOptionSelectionState(isBaseSelected: false, variants: types),
+        isMenuPresented: .constant(false), onToggle: {}, onToggleVariant: { _ in }
+    )
+}
+let gridOptions = IngredientCatalog.options(for: .protein)
+for (option, types) in [("Chicken", []), ("Chicken", ["Thigh"]), ("Chicken", ["Thigh", "Breast"]), ("Pork", ["Belly (incl. Bacon)"])] {
+    for width in [96.0, 110, 180] {
+        let height = fittedHeight(gridChip(option, types: types), width: width)
+        precondition(height == IngredientOptionChip.height, "\(option) with \(types) is \(height) tall at \(width)")
+    }
+}
+if let folder = ProcessInfo.processInfo.environment["KEPT_SNAPSHOTS"] {
+    let picked = VStack(spacing: 7) {
+        ForEach([("Chicken", ["Thigh"]), ("Red Wine", ["Dry"]), ("Olive Oil", ["Extra Virgin"]), ("Sweet Potato", ["Japanese", "Purple"]), ("Pork", ["Belly (incl. Bacon)"]), ("White Wine", [])], id: \.0) { option, types in
+            gridChip(option, types: types).frame(width: 97)
+        }
+    }
+    .padding(10).background(Color.appSurface).environment(catalog)
+    let renderer = ImageRenderer(content: picked)
+    renderer.scale = 3
+    try! NSBitmapImageRep(cgImage: renderer.cgImage!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(folder)/types.png"))
+}
+let gridChips = ForEach(gridOptions, id: \.self) { gridChip($0, types: []) }
+for width in stride(from: 90.0, through: 720, by: 15) {
+    let known = fittedHeight(ChipGrid(chipCount: gridOptions.count) { gridChips }, width: width)
+    let columns = [GridItem(.adaptive(minimum: 96), spacing: 7)]
+    let measured = fittedHeight(LazyVGrid(columns: columns, alignment: .leading, spacing: 7) { gridChips }, width: width)
+    precondition(abs(known - measured) < 1, "at \(width) the grid is \(measured) tall and its card was told \(known)")
+}
+
 // the chips themselves
+@Observable final class MenuState { var open: (category: IngredientCategory, option: String)? }
+let menu = MenuState()
 struct Section: View {
     let model: RecipeBuilderViewModel
-    @State private var openVariantMenu: (category: IngredientCategory, option: String)?
+    @Bindable var menu: MenuState
     var body: some View {
         IngredientBentoGrid(
-            categories: [.protein], selections: model.selections, openVariantMenu: $openVariantMenu,
+            categories: [.protein], selections: model.selections, openVariantMenu: $menu.open,
             onToggle: { model.toggle($0, in: $1) },
             onToggleVariant: { model.toggleVariant($1, for: $0, in: $2) },
             onAddCustomItem: { model.addCustomIngredient($0, in: $1, keeping: catalog.keptItems(for: $1)) },
@@ -150,13 +209,19 @@ struct Section: View {
             onRemoveCustomItem: { model.removeCustomIngredient($0, in: $1) }
         )
         .padding(12)
+        .ingredientVariantMenuHost(
+            selectionState: { model.selections.selectionState(for: $0, in: $1) },
+            canToggleVariant: { model.selections.canToggle(base: $0, variant: $1, in: $2) },
+            onToggleVariant: { model.toggleVariant($1, for: $0, in: $2) },
+            onDismiss: { menu.open = nil }
+        )
         .environment(catalog)
     }
 }
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let chips = RecipeBuilderViewModel(framework: .bowls, generationService: RecipeGenerationService())
-let hosting = NSHostingView(rootView: Section(model: chips))
+let hosting = NSHostingView(rootView: Section(model: chips, menu: menu))
 hosting.appearance = NSAppearance(named: .aqua)
 //* a borderless window takes no typing by itself
 final class TestWindow: NSWindow {
@@ -179,6 +244,11 @@ struct Element {
     }
     var label: String? { read("accessibilityLabel") as? String }
     var help: String? { read("accessibilityHelp") as? String }
+    var isEnabled: Bool {
+        typealias Enabled = @convention(c) (NSObject, Selector) -> Bool
+        let selector = NSSelectorFromString("isAccessibilityEnabled")
+        return unsafeBitCast(node.method(for: selector), to: Enabled.self)(node, selector)
+    }
     var isButton: Bool { read("accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
     var all: [Element] {
         [self] + (read("accessibilityChildren") as? [NSObject] ?? []).flatMap { Element(node: $0).all }
@@ -263,17 +333,40 @@ precondition(chips.addCustomIngredient("tofu", in: .protein))
 await until("the typed tofu shows") { button("Remove tofu") != nil }
 precondition(button("Keep tofu") == nil)
 
+// the menu of a full category takes only the types that can still change
+chips.loadRecipeState(selections: fullTypes, hadPersistedGeneratedRecipe: false)
+menu.open = (.protein, "Chicken")
+await until("the menu opens") { button("Thigh") != nil && button("Breast") != nil }
+precondition(button("Thigh")!.isEnabled && !button("Breast")!.isEnabled, "a type that can't be picked is on")
+await snapshot("5-types-at-the-limit")
+chips.toggle("Turkey", in: .protein)
+await until("room for another type turns it on") { button("Breast")?.isEnabled == true }
+button("Breast")!.press()
+await until("the second type is picked") { chips.selections.selectionState(for: "Chicken", in: .protein).variants == ["Breast", "Thigh"] }
+
+// a chip that looks the same in the next recipe picks into that recipe, and not into the one it was drawn for
+chips.loadRecipeState(selections: RecipeSelections(), hadPersistedGeneratedRecipe: false)
+let next = RecipeBuilderViewModel(framework: .bowls, generationService: RecipeGenerationService())
+await until("the first recipe has nothing picked") { button("Chicken") != nil && button("Remove tofu") == nil }
+hosting.rootView = Section(model: next, menu: menu)
+try? await Task.sleep(for: .milliseconds(100))
+button("Chicken")!.press()
+await until("the pick lands in the open recipe") { next.selections.selectionState(for: "Chicken", in: .protein).isBaseSelected }
+precondition(chips.selections.isEmpty, "the pick landed in the recipe that was open before")
+button("Chicken")!.press()
+await until("a second click takes it out") { next.selections.isEmpty }
+
 defaults.removePersistentDomain(forName: suite)
 print("Kept ingredients survive a relaunch, follow the limits, match loosely and pick, unpick and remove from their chips")
 SWIFT
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
     Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/IngredientGraphPhysics.swift \
-    Utilities/AppPalette.swift Utilities/ThemeStore.swift \
+    Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Utilities/ThemeStore.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/IngredientGraphBuilder.swift \
-    Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
+    Services/RecipeGenerationLanguagePreferenceStore.swift Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
     Utilities/RecipeLibraryFileNaming.swift Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift \
-    Views/IngredientBentoGrid.swift Views/IngredientCategorySection.swift Views/IngredientOptionChip.swift \
+    Views/IngredientBentoGrid.swift Views/FrameworkBuildScreenLayout.swift Views/IngredientCategorySection.swift Views/IngredientOptionChip.swift \
     Views/IngredientVariantMenu*.swift Views/IngredientIconView.swift Views/IngredientCategory+Style.swift \
-    Views/ClickablePointer.swift "$out/main.swift" -o "$out/test"
+    Views/SolarIcon.swift Views/ClickablePointer.swift "$out/main.swift" -o "$out/test"
 "$out/test"

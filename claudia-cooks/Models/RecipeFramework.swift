@@ -40,12 +40,12 @@ enum RecipeFramework: String, CaseIterable, Codable, Identifiable, Sendable {
 
     var icon: String {
         switch self {
-        case .handhelds: "square.stack.3d.up.fill"
-        case .bowls: "circle.grid.2x2.fill"
-        case .soups: "mug.fill"
-        case .sautes: "flame.fill"
-        case .braises: "hourglass.bottomhalf.filled"
-        case .bakes: "oven.fill"
+        case .handhelds: "food-sliced-bread"
+        case .bowls: "food-bowl-of-rice"
+        case .soups: "food-cooking-pot"
+        case .sautes: "solar-fire"
+        case .braises: "food-steak"
+        case .bakes: "food-croissant"
         }
     }
 

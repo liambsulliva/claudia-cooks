@@ -56,13 +56,19 @@ private struct BentoLayoutPlacement {
 }
 
 struct EqualSizeBentoLayoutCache {
-    var columnWidths: [CGFloat]
-    var rowHeights: [CGFloat]
+    struct Measured {
+        let width: CGFloat
+        let columnWidths: [CGFloat]
+        let rowHeights: [CGFloat]
+    }
+
+    //* one entry for each width asked for since a card last changed
+    var measured: [Measured] = []
 }
 
 /// Lays out bento cells on a fixed column grid, expanding each cell to the tallest
 /// height in its row and the widest width in each column it occupies.
-struct EqualSizeBentoLayout: Layout {
+struct EqualSizeBentoLayout: UnalignedLayout {
     let rows: [BentoRow]
     let gutter: CGFloat
 
@@ -90,7 +96,7 @@ struct EqualSizeBentoLayout: Layout {
     }
 
     func makeCache(subviews: Subviews) -> EqualSizeBentoLayoutCache {
-        computeLayout(subviews: subviews, proposedWidth: nil)
+        EqualSizeBentoLayoutCache()
     }
 
     func sizeThatFits(
@@ -98,11 +104,11 @@ struct EqualSizeBentoLayout: Layout {
         subviews: Subviews,
         cache: inout EqualSizeBentoLayoutCache
     ) -> CGSize {
-        cache = computeLayout(subviews: subviews, proposedWidth: proposal.width)
-        let totalWidth = cache.columnWidths.reduce(0, +)
-            + gutter * CGFloat(max(0, cache.columnWidths.count - 1))
-        let totalHeight = cache.rowHeights.reduce(0, +)
-            + gutter * CGFloat(max(0, cache.rowHeights.count - 1))
+        let measured = measure(subviews, width: proposal.width, cache: &cache)
+        let totalWidth = measured.columnWidths.reduce(0, +)
+            + gutter * CGFloat(max(0, measured.columnWidths.count - 1))
+        let totalHeight = measured.rowHeights.reduce(0, +)
+            + gutter * CGFloat(max(0, measured.rowHeights.count - 1))
         return CGSize(width: totalWidth, height: totalHeight)
     }
 
@@ -112,26 +118,22 @@ struct EqualSizeBentoLayout: Layout {
         subviews: Subviews,
         cache: inout EqualSizeBentoLayoutCache
     ) {
-        let cachedWidth = cache.columnWidths.reduce(0, +) + gutter
-        if abs(cachedWidth - bounds.width) > 0.5 {
-            cache = computeLayout(subviews: subviews, proposedWidth: bounds.width)
-        }
-
+        let measured = measure(subviews, width: bounds.width, cache: &cache)
         var y = bounds.minY
 
-        for rowIndex in cache.rowHeights.indices {
-            let rowHeight = cache.rowHeights[rowIndex]
+        for rowIndex in measured.rowHeights.indices {
+            let rowHeight = measured.rowHeights[rowIndex]
             let rowPlacements = placements.filter { $0.row == rowIndex }
 
             for placement in rowPlacements {
                 let cellWidth = cellWidth(
                     column: placement.column,
                     columnSpan: placement.columnSpan,
-                    columnWidths: cache.columnWidths
+                    columnWidths: measured.columnWidths
                 )
                 let x = bounds.minX + columnOffset(
                     placement.column,
-                    columnWidths: cache.columnWidths
+                    columnWidths: measured.columnWidths
                 )
 
                 subviews[placement.subviewIndex].place(
@@ -142,17 +144,24 @@ struct EqualSizeBentoLayout: Layout {
             }
 
             y += rowHeight
-            if rowIndex < cache.rowHeights.count - 1 {
+            if rowIndex < measured.rowHeights.count - 1 {
                 y += gutter
             }
         }
     }
 
-    private func computeLayout(
-        subviews: Subviews,
-        proposedWidth: CGFloat?
-    ) -> EqualSizeBentoLayoutCache {
+    private func measure(
+        _ subviews: Subviews, width proposedWidth: CGFloat?, cache: inout EqualSizeBentoLayoutCache
+    ) -> EqualSizeBentoLayoutCache.Measured {
         let width = proposedWidth.flatMap { $0.isFinite ? $0 : nil } ?? 500
+        if let known = cache.measured.first(where: { abs($0.width - width) <= 0.5 }) { return known }
+
+        let measured = computeLayout(subviews: subviews, width: width)
+        cache.measured.append(measured)
+        return measured
+    }
+
+    private func computeLayout(subviews: Subviews, width: CGFloat) -> EqualSizeBentoLayoutCache.Measured {
         let columnWidths = Array(repeating: max(0, width - gutter) / 2, count: BentoGridMetrics.columnCount)
         var rowHeights = Array(repeating: CGFloat(0), count: rows.count)
 
@@ -168,7 +177,8 @@ struct EqualSizeBentoLayout: Layout {
             rowHeights[placement.row] = max(rowHeights[placement.row], measured.height)
         }
 
-        return EqualSizeBentoLayoutCache(
+        return EqualSizeBentoLayoutCache.Measured(
+            width: width,
             columnWidths: columnWidths,
             rowHeights: rowHeights
         )
@@ -199,6 +209,12 @@ struct EqualSizeBentoLayout: Layout {
     }
 }
 
+//* what a chip click does, kept in one object so a chip that skips a redraw still acts on the open recipe
+private final class ChipActions {
+    var toggle: (String, IngredientCategory) -> Void = { _, _ in }
+    var toggleVariant: (String, String, IngredientCategory) -> Void = { _, _, _ in }
+}
+
 struct IngredientBentoGrid: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     @Environment(RecipeLibraryStore.self) private var libraryStore: RecipeLibraryStore?
@@ -214,6 +230,7 @@ struct IngredientBentoGrid: View {
     let onRemoveCustomItem: (String, IngredientCategory) -> Void
 
     @State private var libraryPairings = IngredientPairings()
+    @State private var chipActions = ChipActions()
 
     private var layoutRows: [BentoRow] {
         if singleColumn {
@@ -253,14 +270,20 @@ struct IngredientBentoGrid: View {
 
     var body: some View {
         let suggestedOptions = suggestedOptions
+        let _ = (chipActions.toggle, chipActions.toggleVariant) = (onToggle, onToggleVariant)
 
         EqualSizeBentoLayout(rows: layoutRows, gutter: BentoGridMetrics.gutter) {
             ForEach(layoutCells, id: \.category) { cell in
                 categorySection(for: cell, suggestedOptions: suggestedOptions[cell.category, default: []])
             }
         }
-        .onChange(of: pairingSource, initial: true) { _, source in
-            let graph = IngredientGraphBuilder.build(recipes: source.recipes)
+        .task(id: pairingSource) {
+            // waits for a run of clicks or typing to end, since this reads the whole library
+            guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
+            let source = pairingSource
+            let graph = IngredientGraphBuilder.build(
+                recipes: source.recipes, language: RecipeGenerationLanguagePreferenceStore.preferredLanguage
+            )
             libraryPairings = IngredientPairings(
                 recipes: Array(graph.nodeIDsByRecipe.values),
                 catalogue: source.catalogue
@@ -292,9 +315,9 @@ struct IngredientBentoGrid: View {
                 in: cell.category, keeping: ingredientCatalog.keptItems(for: cell.category)
             ),
             suggestedOptions: suggestedOptions,
-            onToggle: { onToggle($0, cell.category) },
-            onToggleVariant: { base, variant in
-                onToggleVariant(base, variant, cell.category)
+            onToggle: { [chipActions] in chipActions.toggle($0, cell.category) },
+            onToggleVariant: { [chipActions] base, variant in
+                chipActions.toggleVariant(base, variant, cell.category)
             },
             onAddCustomItem: { text in
                 onAddCustomItem(text, cell.category)

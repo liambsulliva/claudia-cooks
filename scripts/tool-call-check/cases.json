@@ -1,0 +1,26 @@
+{
+  "base": "T: Chicken Noodle Soup\nS: A clear broth soup with tender chicken and soft carrots.\nI:\n1. 1.5 lb | chicken thighs\n2. 1 | yellow onion | diced\n3. 2 | carrots | sliced\n4. 3 cloves | garlic | minced\n5. 6 cups | chicken broth\n6. 8 oz | egg noodles\n7. 1 | bay leaf\n8. 1 tsp | dried thyme\n9. 1 tbsp | olive oil\nP:\n1. Brown the chicken thighs in the olive oil over medium heat, then set them aside.\n2. Cook the onion and carrots in the same pot for 7 minutes until soft.\n3. Add the garlic, bay leaf and thyme and stir for 1 minute.\n4. Pour in the chicken broth and return the chicken to the pot.\n5. Simmer for 20 minutes until the chicken is tender.\n6. Shred the chicken and return it to the pot.\n7. Boil the egg noodles in a separate pot, then drain.\n8. Ladle the soup over the noodles and serve.\nK:\n1. Keep the noodles apart so they don't soak up the broth.\n2. Skim the fat before serving.\nN: 4 servings\nX: Storage: Chill in an airtight container for up to 3 days.\nX: Reheating: Warm gently on the stove.",
+  "framework": "soups",
+  "cases": [
+    { "id": "set_title", "request": "rename it to Grandma's Noodle Soup", "calls": [["set_title", null, "^Grandma's Noodle Soup$"]] },
+    { "id": "set_summary", "request": "change the summary to: A quick soup for cold weeknights.", "calls": [["set_summary", null, "^A quick soup for cold weeknights\\.?$"]] },
+    { "id": "add_ingredient", "request": "add 1 tbsp lemon juice at the end of the ingredients, leave the steps alone", "calls": [["add_ingredient", [9, null], "1 tbsp.*lemon juice"]] },
+    { "id": "replace_ingredient", "request": "make the dried thyme 2 tsp", "calls": [["replace_ingredient", 8, "2 tsp.*thyme"]] },
+    { "id": "remove_ingredient", "request": "delete the olive oil line from the ingredients, leave the steps alone", "calls": [["remove_ingredient", 9]] },
+    { "id": "add_step", "request": "add a last step: Garnish with chopped parsley.", "calls": [["add_step", [8, null], "garnish with chopped parsley"]] },
+    { "id": "replace_step", "request": "simmer it for 30 minutes instead of 20", "calls": [["replace_step", 5, "30 min"]] },
+    { "id": "remove_step", "request": "delete step 6", "calls": [["remove_step", 6]] },
+    { "id": "add_tip", "request": "add a tip that the soup tastes better the next day", "calls": [["add_tip", [0, 1, 2, null], "next day"]] },
+    { "id": "replace_tip", "request": "change the second tip to: Skim the fat with a ladle.", "calls": [["replace_tip", 2, "skim the fat with a ladle"]] },
+    { "id": "remove_tip", "request": "remove the first tip", "calls": [["remove_tip", 1]] },
+    { "id": "add_section", "request": "add an Equipment section: Dutch oven and a ladle", "calls": [["add_section", "Equipment", "dutch oven.*ladle"]] },
+    { "id": "replace_section", "request": "change the Storage section to say it freezes for up to 3 months", "calls": [["replace_section", "Storage", "3 months"]] },
+    { "id": "remove_section", "request": "remove the Storage section", "calls": [["remove_section", "Storage"]] },
+    { "id": "scale_servings", "request": "make it for 8 people", "calls": [["scale_servings", 8]] },
+    { "id": "set_units", "request": "use metric units", "calls": [["set_units", "metric"]] },
+    { "id": "swap_thyme", "request": "swap the thyme for rosemary", "calls": [["replace_ingredient", 8, "rosemary"], ["replace_step", 3, "rosemary"]] },
+    { "id": "drop_bay_leaf", "request": "no bay leaf", "calls": [["remove_ingredient", 7], ["replace_step", 3, "^(?!.*bay).*garlic.*thyme"]] },
+    { "id": "drop_carrots", "request": "no carrots", "calls": [["set_summary", null, "^(?!.*carrot).*chicken"], ["remove_ingredient", 3], ["replace_step", 2, "^(?!.*carrot).*onion"]] },
+    { "id": "two_settings", "request": "rename it to Party Soup and make it for 12", "calls": [["set_title", null, "^Party Soup$"], ["scale_servings", 12]] }
+  ]
+}

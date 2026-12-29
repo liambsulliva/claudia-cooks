@@ -112,7 +112,10 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             container: container,
             instructions: titleSummarySystemPrompt(for: framework, language: language),
             userMessage: titleSummaryUserPrompt(framework: framework, selections: selections),
-            maxTokens: 180
+            maxTokens: 180,
+            isWorthShowing: { text in
+                RecipeResponseParser.recipe(from: text, expecting: .title, isComplete: false)?.hasMinimumTitleSummaryContent == true
+            }
         ) { partialText in
             guard let partial = RecipeResponseParser.recipe(from: partialText, expecting: .title, isComplete: false) else {
                 return
@@ -263,12 +266,11 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             progressHandler: nil
         )
 
+        let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
         let shownRecipe = sanitizePromptText(RecipeEditReply.labelled(recipe))
         let session = ChatSession(
             container,
-            instructions: recipeEditSystemPrompt(
-                language: RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
-            ),
+            instructions: recipeEditSystemPrompt(language: language),
             generateParameters: GenerateParameters(
                 //* a call writes its line in full, so an edit of every line needs about a token for each character of the recipe
                 maxTokens: max(700, shownRecipe.utf8.count),
@@ -280,17 +282,38 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             tools: recipeEditToolSchemas
         )
 
+        let toolCalls = try await editCalls(
+            from: session,
+            to: recipeEditUserPrompt(shownRecipe: shownRecipe, framework: framework, editPrompt: editPrompt),
+            editing: recipe
+        )
+        guard !toolCalls.isEmpty else {
+            throw MLXClientError.invalidRecipeEditPayload
+        }
+
+        let patch = RecipeEditToolCallApplier.apply(toolCalls, to: recipe)
+        guard !patch.changes.isEmpty else { return patch }
+        guard patch.recipe.hasMinimumRecipeContent else {
+            throw MLXClientError.invalidRecipeEditPayload
+        }
+
+        // a translation renames every food, so none of them is left over
+        guard language.requested(in: editPrompt) == nil, let leftovers = RecipeEditLeftovers(before: recipe, after: patch.recipe) else {
+            return patch
+        }
+        do {
+            let request = sanitizePromptText(leftovers.request(asking: RecipeEditLeftovers.toolReply))
+            return patch.fixing(leftovers, with: try await editCalls(from: session, to: request, editing: patch.recipe))
+        } catch {
+            try Task.checkCancellation()
+            return patch
+        }
+    }
+
+    private func editCalls(from session: ChatSession, to prompt: String, editing recipe: GeneratedRecipe) async throws -> [RecipeEditToolCall] {
         var response = ""
         var toolCalls: [RecipeEditToolCall] = []
-        for try await generation in session.streamDetails(
-            to: recipeEditUserPrompt(
-                shownRecipe: shownRecipe,
-                framework: framework,
-                editPrompt: editPrompt
-            ),
-            images: [],
-            videos: []
-        ) {
+        for try await generation in session.streamDetails(to: prompt, images: [], videos: []) {
             switch generation {
             case .chunk(let text):
                 if response.isEmpty, !text.isEmpty { ModelTextSignal.onFirstText?() }
@@ -306,20 +329,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         }
         try Task.checkCancellation()
 
-        if toolCalls.isEmpty {
-            toolCalls = RecipeResponseParser.edits(from: response, to: recipe)
-        }
-
-        guard !toolCalls.isEmpty else {
-            throw MLXClientError.invalidRecipeEditPayload
-        }
-
-        let patch = RecipeEditToolCallApplier.apply(toolCalls, to: recipe)
-        guard patch.changes.isEmpty || patch.recipe.hasMinimumRecipeContent else {
-            throw MLXClientError.invalidRecipeEditPayload
-        }
-
-        return patch
+        return toolCalls.isEmpty ? RecipeResponseParser.edits(from: response, to: recipe) : toolCalls
     }
 
     func writeIdleText(
@@ -372,8 +382,35 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         instructions: String,
         userMessage: String,
         maxTokens: Int,
+        isWorthShowing: @Sendable (String) -> Bool = { _ in true },
         onPartialText: (@Sendable (String) -> Void)? = nil
     ) async throws -> String {
+        while true {
+            #if os(iOS)
+            try await MLXPause.shared.waitUntilOpen()
+            #endif
+            if let response = try await completeResponse(
+                container: container,
+                instructions: instructions,
+                userMessage: userMessage,
+                maxTokens: maxTokens,
+                isWorthShowing: isWorthShowing,
+                onPartialText: onPartialText
+            ) {
+                return response
+            }
+        }
+    }
+
+    //* nil when the phone app left the screen partway, so this part has to be written again
+    private func completeResponse(
+        container: ModelContainer,
+        instructions: String,
+        userMessage: String,
+        maxTokens: Int,
+        isWorthShowing: @Sendable (String) -> Bool,
+        onPartialText: (@Sendable (String) -> Void)?
+    ) async throws -> String? {
         let session = ChatSession(
             container,
             instructions: instructions,
@@ -389,11 +426,16 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         var response = ""
         var lastPartialInstant: ContinuousClock.Instant?
         for try await chunk in session.streamResponse(to: userMessage) {
+            #if os(iOS)
+            if MLXPause.shared.isClosed { return nil }
+            #endif
             if response.isEmpty, !chunk.isEmpty { ModelTextSignal.onFirstText?() }
             response += chunk
             if let onPartialText {
                 let now = ContinuousClock.now
-                if lastPartialInstant == nil || now - lastPartialInstant! >= .milliseconds(120) {
+                // the wait between updates starts with the first text the page can show
+                let isDue = lastPartialInstant.map { now - $0 >= .milliseconds(120) } ?? isWorthShowing(response)
+                if isDue {
                     lastPartialInstant = now
                     onPartialText(response)
                 }
@@ -471,7 +513,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         \(framework.mlxCategoryGuidance)
         Generate the ingredient list for a concise \(framework.title.lowercased()) dish (\(framework.dishExamples)) from the user's selections.
         List amounts appropriate to the dish style (e.g. enough broth for soup, enough bread for handhelds, enough starch for a bowl).
-        Use only the selected ingredients plus common pantry staples such as salt, pepper, oil, water, and vinegar ONLY if applicable.
+        Use only the selected ingredients plus common pantry staples such as salt, pepper, olive or vegetable oil, water, and vinegar ONLY if applicable.
+        \(RecipeFramework.oilRule)
         Do not invent unavailable specialty ingredients.\(ingredientTranslationSuffix(language))\(measurementSystemPromptSuffix)
         Reply with a single JSON object only. No markdown, no code fences, no commentary, no thinking tags.
         \(language.jsonReminder)
@@ -511,11 +554,11 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         When mentioning amounts in steps, use the same measurement units as the ingredient list.\(measurementSystemPromptSuffix)
         Reply with a single JSON object only. No markdown, no code fences, no commentary, no thinking tags.
         \(language.jsonReminder)
-        Include steps. Omit tips when unnecessary. extras is an array of strings, one per line below.
+        Include 3 to 6 steps. Group the actions that belong together into one step, as a short paragraph of 2 to 4 sentences. Omit tips when unnecessary. extras is an array of strings, one per line below.
         \(RecipeFigure.guidance(for: framework, example: language.sectionExample))
         steps and tips must be JSON arrays of strings.
         Example shape:
-        {"steps":["Season the chicken.","Sear until golden, then finish in the oven."],"tips":["Rest before slicing."],"extras":["\(language.sectionExample)"]}
+        {"steps":["Pat the chicken dry and season it on both sides. Heat the oil in a skillet until it shimmers.","Sear the chicken until golden on both sides. Move the skillet to the oven and roast until the chicken is cooked through.","Rest the chicken on a board. Slice it and spoon the pan juices over the top."],"tips":["Rest before slicing."],"extras":["\(language.sectionExample)"]}
         """
     }
 
@@ -758,7 +801,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
 
         let ingredientInstruction = context.ingredientLines.isEmpty
             ? ""
-            : "\nUse only the selected ingredients, plus common pantry staples such as salt, pepper, oil, water, and vinegar ONLY when applicable."
+            : "\nUse only the selected ingredients, plus common pantry staples such as salt, pepper, olive or vegetable oil, water, and vinegar ONLY when applicable."
 
         let variantInstruction = variantSelectionPromptLines(
             for: selections,
@@ -874,7 +917,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             Ingredients:
             \(ingredientList)
 
-            Write numbered-style steps and tips for this recipe.\(customInstruction)
+            Write 3 to 6 paragraph steps and any tips for this recipe.\(customInstruction)
             Return one JSON object with steps and optional tips and extras.
             Start with { and end with }. Do not wrap the JSON in markdown.
             """

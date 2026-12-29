@@ -6,9 +6,9 @@ Claudia Cooks is a native macOS recipe builder that turns ingredient selections 
 
 The app does not treat the language model as an open-ended chat endpoint. It wraps the model in a narrow, recipe-specific pipeline:
 
-1. **Model lifecycle.** Gemma 4 26B-A4B is the built-in model. `TurboFieldfareModelStore` downloads about 14.3 GB once into a `.gturbo` folder, with pause and resume. A bundled TurboFieldfare helper keeps the shared core in about 2 GB of RAM and streams the routed experts for each token from the SSD, so the model runs on an 8 GB Mac. Custom Hugging Face repositories added in Settings load through MLX and a shared `MLXModelCache`.
+1. **Model lifecycle.** Gemma 4 26B-A4B is the built-in model. `TurboFieldfareModelStore` downloads about 14.3 GB once into a `.gturbo` folder, with pause and resume. A bundled TurboFieldfare helper keeps the shared core in about 2 GB of RAM and streams the routed experts for each token from the SSD, so the model runs on an 8 GB Mac. Settings > Models has an experimental Fast reading switch, which reads prompts in larger batches and uses the experts straight from the model file. Custom Hugging Face repositories added in Settings load through MLX and a shared `MLXModelCache`.
 
-2. **Constrained generation.** `TurboFieldfareBackend` sends the built-in model one request with a fixed system prompt (home-cook tone, selected ingredients plus pantry staples), a temperature of 0.65 and a cap of 900 tokens. `MLXClient` runs custom models through a `ChatSession` in separate passes for the title, ingredients and steps, at a temperature of 0.1 with thinking turned off.
+2. **Constrained generation.** `TurboFieldfareBackend` sends the built-in model one request with a fixed system prompt (home-cook tone, selected ingredients plus pantry staples), a temperature of 0.65 and a cap of 900 tokens. It reads the ingredients while you pick them, and a finished recipe's edit prompt before you type a change, so both start sooner. `MLXClient` runs custom models through a `ChatSession` in separate passes for the title, ingredients and steps, at a temperature of 0.1 with thinking turned off.
 
 3. **Structured output contract.** The built-in model writes short marked lines (`T:` title, `S:` summary, `I:` ingredients, `P:` steps, `K:` tips, `X:` optional sections, `N:` nutrition), which `RecipeLineFormatParser` reads while they stream. Custom models return JSON, and `GeneratedRecipe+Decoding` repairs truncated objects and strips markdown fences and thinking tags. Both paths drop Timing sections and tables from generated recipes.
 
@@ -25,6 +25,17 @@ The preview is an editable page. `RecipeMarkdownRenderer` turns a recipe into ma
 - **Servings and units.** The servings picker at the paper's top left rescales the recipe, and the toggle at the top right switches it between metric and US units.
 - **Ingredients and nutrition.** Each ingredient has an icon that opens its details, and a recipe with nutrition gets a ring chart of its estimated calories, protein, carbs and fat per serving. The numbers update when you accept an AI edit to the ingredients or servings, unless you typed them yourself.
 - **AI edits.** Once there is a recipe, the prompt field takes changes to it, and you accept or reject each one on the paper. When a change adds or drops an ingredient the picker lists, your picked ingredients change with it, and rejecting the change puts them back. Bold, italic and struck-through text stays on the lines the change leaves alone.
+- **MyFitnessPal.** The MyFitnessPal icon under the sidebar turns the recipe's ingredients into weights and plain food names for its recipe importer, such as "454 g chicken breast, raw". You check the list, and Claudia Cooks copies it and opens your MyFitnessPal recipes in the browser, where you click Add Recipe Manually and paste. The recipe name and servings have copy buttons of their own. The app signs in to nothing and uploads nothing, so only what you paste leaves the Mac.
+
+## Importing recipes
+
+Drop a PDF, a Markdown file or a photo (HEIC, WebP, PNG, JPEG and the other common types) on the window, or use File > Import (⇧⌘I). A photo can also come straight from Photos or a browser. Each file becomes one recipe, and several photos dropped together join up when one is a further page of the photo before it.
+
+- **Reading.** `RecipeFileReader` takes the text out of the file, with Apple's Vision for photos and scanned pages. `RecipePhotoReader` reads a long screenshot in parts, and tries a poor photo again with a larger or evenly lit copy. The active model copies that text into a recipe through `RecipeImporter`, and every model gets the same prompt. If the reply has no usable recipe, the model gets one more try. A Markdown file this app saved goes in without the model.
+- **Checking.** `RecipeImportCheck` compares each line with the words in the file. A fix the file backs up goes in, and anything else waits on the paper as a change to accept or reject, including ingredients and steps the file leaves out. The sidebar shows how many are left, and the saved recipe leaves them out until you accept them.
+- **The original.** The library keeps a copy of the file until you delete the recipe, and Show original opens it beside the recipe.
+- **Framework.** The model picks one, and a click on its name at the top of the paper changes it.
+- **Language.** An import keeps the file's language, and a button above the paper translates a recipe into the language chosen in Settings.
 
 ## UI architecture (high level)
 
@@ -44,17 +55,18 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your fir
 - **Swift packages:** `TurboFieldfareKit` (in `Packages/`), `MLXLLM` and `MLXLMCommon` (via `mlx-swift-lm`), `HuggingFace` (via `swift-huggingface`) for custom model downloads, and `Tokenizers` (via `swift-transformers`)
 - **Ingredient icons:** from [Game Icons](https://game-icons.net) by Lorc, Delapouite, Sbed, Caro Asercion, Rihlsul, Skoll, SeregaCthtuf and other contributors, under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), resized to a 24 point canvas in `Assets.xcassets/FoodIcons`
 - **Interface icons:** the Bold style of [Solar](https://github.com/480-Design/Solar-Icon-Set) by 480 Design, with the Outline magnifying glass, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), in `Assets.xcassets/SolarIcons`
+- **MyFitnessPal icon:** a trademark of MyFitnessPal, Inc., which isn't affiliated with this app, in `Assets.xcassets/BrandIcons`
+- **Heading font:** [Fraunces](https://github.com/undercasetype/Fraunces) by Undercase Type, under the [SIL Open Font License 1.1](https://openfontlicense.org), in `Resources/Fonts`
 - **Ingredient facts:** nutrition and cup weights from [USDA FoodData Central](https://fdc.nal.usda.gov/) SR Legacy and Foundation Foods, and refrigerated storage times from [USDA FoodKeeper](https://catalog.data.gov/dataset/fsis-foodkeeper-data), bundled offline in `claudia-cooks/Resources/IngredientFacts.json` and `FoodNutrition.json`
 
 ## Roadmap
 
-- **MyFitnessPal and Cronometer, in 1.1.0.** Send a recipe and its nutrition to either food diary.
 - **Qwen3.6-35B-A3B through TurboFieldfare.** Port Alibaba's 35B mixture-of-experts model (about 3B parameters active per token) to TurboFieldfare's SSD expert streaming, so a second built-in model runs on an 8 GB Mac. The port needs Metal kernels for the Qwen attention, router and expert layers, a `.gturbo` repack of the weights, and the Qwen tokenizer and chat template. A built-in model has to match Gemma 4 26B's recipe quality on that 8 GB Mac.
 
 ### Stretch goals
 
 - **Your own API key for Claude, GPT or Gemini.** Add a key in Settings to write recipes with a cloud model instead of the one on your Mac. It's optional, and the built-in model stays the default.
-- **An iOS app.** Build and edit recipes on an iPhone, with smaller models that fit in its memory and still run on the device.
+- **An iOS app.** Build and edit recipes on an iPhone with the same Gemma 4 26B, running on the device. The code is in `claudia-cooks-ios/`, and it isn't released yet.
 - **Micronutrients in the nutrition info.** Show vitamins and minerals per serving, such as iron, calcium and vitamin C, next to the calories, protein, carbs and fat.
 
 ## Installing

@@ -63,7 +63,7 @@ for (food, record) in [
     ("ground beef", "beef"), ("black beans", "beans"), ("cherry tomatoes", "tomatoes"), ("red onion", "onion"), ("broccoli florets", "broccoli"), ("lemon juice", "lemon"), ("shredded cheddar cheese", "cheddar"),
     ("extra virgin olive oil", "olive oil"), ("coconut milk", "coconut milk"), ("peanut butter", "peanut butter"), ("unsalted butter", "butter"), ("chicken broth", "chicken broth"), ("baby spinach", "spinach"),
     // none of these are what one of their words names
-    ("almond butter", "none"), ("green beans", "none"), ("garlic oil", "none"), ("garlic powder", "none"), ("rice milk", "none"), ("rice flour", "none"), ("coconut water", "none"), ("chicken bouillon", "none"),
+    ("almond butter", "none"), ("green beans", "green beans"), ("celery root", "celery root"), ("snow peas", "none"), ("dried parsley", "none"), ("garlic oil", "none"), ("garlic powder", "none"), ("rice milk", "none"), ("rice flour", "none"), ("coconut water", "none"), ("chicken bouillon", "none"),
     ("onion powder", "none"), ("tomato sauce", "none"), ("butter lettuce", "lettuce"), ("egg noodles", "none"), ("cauliflower rice", "none"), ("vanilla beans", "none"), ("potato chips", "none"), ("lime leaves", "none"),
     ("ginger ale", "none"), ("bread crumbs", "none"), ("corn tortilla chips", "none"), ("butternut squash", "none"), ("sun-dried tomatoes", "none"), ("orange blossom water", "none")
 ] { Check.equal(facts(food), record, "facts of \(food)") }
@@ -78,11 +78,13 @@ Check.that(RecipeMacroCalculator.calculate(for: bowl([("200 g", "chicken thighs"
 
 for (first, second) in [
     ("garlic", "garlic cloves"), ("Chicken", "chicken thighs"), ("Chicken (Thigh)", "boneless chicken thighs"), ("Tomatoes", "cherry tomatoes"), ("Beans", "black beans"), ("Lemon", "lemon juice"), ("Eggs", "egg yolks"),
-    ("Onion", "red onion"), ("Olive Oil", "extra virgin olive oil"), ("Chicken Broth", "broth"), ("Thyme", "thyme sprigs"), ("Cheddar", "cheddar cheese"), ("Chicken Broth", "chicken stock"), ("Scallions", "green onions")
+    ("Onion", "red onion"), ("Olive Oil", "extra virgin olive oil"), ("Chicken Broth", "broth"), ("Thyme", "thyme sprigs"), ("Cheddar", "cheddar cheese"), ("Chicken Broth", "chicken stock"), ("Scallions", "green onions"),
+    ("Nuts (Walnuts)", "chopped walnuts"), ("White Fish (Cod)", "cod fillets"), ("Parsley", "fresh parsley"), ("Honey", "raw honey"), ("Sour Cream", "light sour cream")
 ] { Check.that(IngredientContextSubject.isSameIngredient(first, second) && IngredientContextSubject.isSameIngredient(second, first), "\(first) is not \(second)") }
 for (first, second) in [
     ("Chicken", "chicken broth"), ("Rice", "rice vinegar"), ("Rice", "rice noodles"), ("cloves", "garlic cloves"), ("ground cloves", "garlic cloves"), ("Tomatoes", "tomato paste"), ("Butter", "peanut butter"), ("Butter", "almond butter"),
-    ("Potatoes", "sweet potato"), ("Beans", "green beans"), ("Coconut Milk", "coconut oil"), ("Garlic", "garlic powder"), ("Mushrooms", "mushroom powder"), ("Onion", "green onions"), ("Lemon", "lemongrass"), ("Egg", "eggplant")
+    ("Potatoes", "sweet potato"), ("Beans", "green beans"), ("Coconut Milk", "coconut oil"), ("Garlic", "garlic powder"), ("Mushrooms", "mushroom powder"), ("Onion", "green onions"), ("Lemon", "lemongrass"), ("Egg", "eggplant"),
+    ("Celery", "celery root"), ("Peas", "chickpeas"), ("Peas", "snow peas"), ("Parsley", "dried parsley"), ("Nuts", "peanut butter"), ("Milk", "oat milk"), ("Heavy Cream", "sour cream"), ("Honey", "honey mustard"), ("Red Wine", "red wine vinegar")
 ] { Check.that(!IngredientContextSubject.isSameIngredient(first, second), "\(first) counts as \(second)") }
 
 // MARK: - Notes, choices and plurals

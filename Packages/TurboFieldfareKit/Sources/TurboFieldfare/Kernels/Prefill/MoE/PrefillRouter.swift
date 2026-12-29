@@ -29,9 +29,29 @@ public struct PrefillTokenExpertPair: Equatable, Sendable {
 
 final class PrefillRouter {
     private let pso: MTLComputePipelineState
+    private let device: MTLDevice
+    private let tiledLogitsPSO: MTLComputePipelineState?
+    private let topKFromLogitsPSO: MTLComputePipelineState?
+    private var tiledLogitsScratch: MTLBuffer?
 
-    init(context: MetalContext) throws {
+    init(context: MetalContext, isTiled: Bool = false) throws {
         self.pso = try context.pipeline("prefill_router_gemma4_block")
+        self.device = context.device
+        self.tiledLogitsPSO = isTiled ? try context.pipeline("prefill_router_gemma4_logits_tiled", constants: [], maxTotalThreadsPerThreadgroup: 256) : nil
+        self.topKFromLogitsPSO = isTiled ? try context.pipeline("prefill_router_topk_softmax_from_logits", constants: [], maxTotalThreadsPerThreadgroup: 256) : nil
+    }
+
+    private func ensureLogitsScratch(bytes: Int) -> MTLBuffer? {
+        guard bytes > 0 else { return nil }
+        if let existing = tiledLogitsScratch, existing.length >= bytes {
+            return existing
+        }
+        guard let buf = device.makeBuffer(length: bytes, options: .storageModePrivate) else {
+            return nil
+        }
+        buf.label = "prefill.router.logits"
+        tiledLogitsScratch = buf
+        return buf
     }
 
     func encodeGemma4Block(commandBuffer: MTLCommandBuffer,
@@ -62,6 +82,51 @@ final class PrefillRouter {
         precondition(d % UInt32(Quantization.groupSize) == 0,
                      "D must be a multiple of \(Quantization.groupSize)")
         precondition(hiddenStrideElements >= d, "hidden stride is too small")
+        if queryCount >= 16,
+           let logitsPSO = tiledLogitsPSO, let topKPSO = topKFromLogitsPSO,
+           logitsPSO.maxTotalThreadsPerThreadgroup >= 256,
+           topKPSO.maxTotalThreadsPerThreadgroup >= 256,
+           let logitsBuf = ensureLogitsScratch(bytes: Int(queryCount) * Int(numExperts) * MemoryLayout<Float>.stride) {
+            guard let enc = commandBuffer.makeComputeCommandEncoder() else {
+                return
+            }
+            enc.setComputePipelineState(logitsPSO)
+            enc.setBuffer(weights, offset: weightsOffset, index: 0)
+            enc.setBuffer(scales, offset: scalesOffset, index: 1)
+            enc.setBuffer(biases, offset: biasesOffset, index: 2)
+            enc.setBuffer(hidden, offset: hiddenOffset, index: 3)
+            enc.setBuffer(effectiveScale, offset: effectiveScaleOffset, index: 4)
+            enc.setBuffer(logitsBuf, offset: 0, index: 5)
+            var tVar = queryCount
+            var neVar = numExperts
+            var dVar = d
+            var strideVar = hiddenStrideElements
+            enc.setBytes(&tVar, length: MemoryLayout<UInt32>.size, index: 6)
+            enc.setBytes(&neVar, length: MemoryLayout<UInt32>.size, index: 7)
+            enc.setBytes(&dVar, length: MemoryLayout<UInt32>.size, index: 8)
+            enc.setBytes(&strideVar, length: MemoryLayout<UInt32>.size, index: 9)
+            enc.dispatchThreadgroups(
+                MTLSize(width: (Int(numExperts) + 15) / 16,
+                        height: (Int(queryCount) + 15) / 16,
+                        depth: 1),
+                threadsPerThreadgroup: MTLSize(width: 16, height: 16, depth: 1))
+            // Same serial encoder executes both dispatches atomically in order,
+            // guaranteeing logitsBuf is written before top-K reads it.
+            enc.setComputePipelineState(topKPSO)
+            enc.setBuffer(logitsBuf, offset: 0, index: 0)
+            enc.setBuffer(perExpertScale, offset: perExpertScaleOffset, index: 1)
+            enc.setBuffer(outIndices, offset: outIndicesOffset, index: 2)
+            enc.setBuffer(outWeights, offset: outWeightsOffset, index: 3)
+            var topKVar = topK
+            enc.setBytes(&tVar, length: MemoryLayout<UInt32>.size, index: 4)
+            enc.setBytes(&neVar, length: MemoryLayout<UInt32>.size, index: 5)
+            enc.setBytes(&topKVar, length: MemoryLayout<UInt32>.size, index: 6)
+            enc.dispatchThreadgroups(
+                MTLSize(width: (Int(queryCount) + 7) / 8, height: 1, depth: 1),
+                threadsPerThreadgroup: MTLSize(width: 256, height: 1, depth: 1))
+            enc.endEncoding()
+            return
+        }
         guard let enc = commandBuffer.makeComputeCommandEncoder() else { return }
         enc.setComputePipelineState(pso)
         enc.setBuffer(weights, offset: weightsOffset, index: 0)

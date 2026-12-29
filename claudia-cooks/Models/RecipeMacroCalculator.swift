@@ -136,7 +136,7 @@ enum RecipeMacroCalculator {
     }
 
     //* what an ingredient weighs and holds, with no grams when its amount says nothing the data can weigh
-    private static func weighed(
+    static func weighed(
         name: String, variant: String, quantity: String, library: IngredientFactsLibrary, foods: FoodNutritionTable
     ) -> (per100g: IngredientFacts.Nutrition, grams: Double)? {
         let notes = "\(variant) \(quantity)"
@@ -201,7 +201,7 @@ enum RecipeMacroCalculator {
             .lazy.compactMap { library.facts(for: $0) }.first { $0.per100g != nil }
     }
 
-    private static func resolvedEntries(for recipe: GeneratedRecipe) -> [GeneratedIngredient] {
+    static func resolvedEntries(for recipe: GeneratedRecipe) -> [GeneratedIngredient] {
         let structured = GeneratedIngredient.sanitized(recipe.ingredientEntries)
         if !structured.isEmpty {
             return structured
@@ -230,11 +230,13 @@ enum RecipeMacroCalculator {
             || words == ["salt", "pepper"] || words == ["salt", "and", "pepper"] {
             return true
         }
-        if words == ["water"] || words == ["cold", "water"] || words == ["warm", "water"]
-            || words == ["hot", "water"] || words == ["ice"] {
-            return true
-        }
-        return false
+        return isWater(name)
+    }
+
+    static func isWater(_ name: String) -> Bool {
+        let words = Set(IngredientNameKey.words(name))
+        return words == ["water"] || words == ["cold", "water"] || words == ["warm", "water"]
+            || words == ["hot", "water"] || words == ["ice"]
     }
 }
 

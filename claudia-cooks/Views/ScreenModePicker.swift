@@ -71,7 +71,7 @@ struct ScreenModePicker: View {
             Color.clear
                 .glassEffect(
                     .regular,
-                    in: RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous)
+                    in: .capsule
                 )
         }
     }
@@ -100,10 +100,8 @@ struct ScreenModePicker: View {
         return drag.startedOnThumb ? nil : .interactiveSpring(response: 0.16, dampingFraction: 0.86)
     }
 
-    //! the system lifts interactive glass only for a press that lands on it, so a fetched thumb is scaled to match
-    private var fetchedLift: CGFloat {
-        guard let drag, drag.isTracking, !drag.startedOnThumb, !reduceMotion else { return 1 }
-        return 1.04
+    private var thumbScale: CGFloat {
+        !reduceMotion && drag != nil ? InteractionScale.pressed : 1
     }
 
     private var thumbDrag: some Gesture {
@@ -144,22 +142,22 @@ struct ScreenModePicker: View {
         .accessibilityAddTraits(selection == mode ? [.isButton, .isSelected] : .isButton)
     }
 
-    //! interactive glass lifts only while the button whose label holds it is pressed, so one button spans the track
+    //! the glass isn't interactive, since the system's own lift would add to the scale
     private func thumbSurface(thumbX: CGFloat) -> some View {
         Button {} label: {
             Color.clear
                 .glassEffect(
-                    .regular.tint(.primary.opacity(0.14)).interactive(),
-                    in: RoundedRectangle(cornerRadius: Self.innerRadius, style: .continuous)
+                    .regular.tint(.appOn),
+                    in: .capsule
                 )
                 .frame(width: Self.segmentWidth, height: Self.innerRadius * 2)
-                .scaleEffect(fetchedLift)
+                .scaleEffect(thumbScale)
                 .offset(x: thumbX)
                 .animation(thumbAnimation, value: thumbX)
-                .animation(settle, value: fetchedLift)
+                .animation(settle, value: thumbScale)
                 .frame(width: Self.segmentWidth + Self.thumbTravel, alignment: .leading)
                 .padding(Self.inset)
-                .contentShape(RoundedRectangle(cornerRadius: Self.outerRadius, style: .continuous))
+                .contentShape(.capsule)
         }
         .buttonStyle(ThumbSurfaceStyle())
         .focusable(false)
@@ -184,7 +182,7 @@ struct ScreenModePicker: View {
 
         return SolarIcon(mode.solarIcon, size: 16)
             .foregroundStyle(
-                Color.primary.opacity(isHighlighted ? 1.0 : (isHovered ? 0.92 : 0.58))
+                isHighlighted ? Color.appInk : (isHovered ? Color.appText : Color.appSecondaryText)
             )
             .frame(width: Self.segmentWidth, height: Self.innerRadius * 2)
             .brightness(isHovered ? 0.06 : 0)

@@ -1,0 +1,215 @@
+//
+//  Page.swift
+//  claudia-cooks-ios
+//
+
+import SwiftUI
+
+//* a scrolling page with a back button over its title
+struct Page<Content: View>: View {
+    let title: String
+    var back = "Back"
+    @ViewBuilder let content: Content
+    @Environment(\.closesSheet) private var closesSheet
+    @State private var bandHeight: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                PageTitle(title: title, back: back)
+                    .padding(.top, closesSheet ? 16 : 8)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bandHeight = $0 }
+                    .padding(.bottom, 16)
+                content
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 32)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .scrollingBand(height: bandHeight)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+struct PageTitle: View {
+    let title: String
+    var back = "Back"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            BackButton(label: back)
+            Heading(title, size: 36, weight: 720)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .padding(.bottom, 14)
+    }
+}
+
+//* rows on one surface, with a thin line between them
+struct Card<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group(subviews: content) { rows in
+                ForEach(rows) { row in
+                    if row.id != rows.first?.id {
+                        Color.appText.opacity(0.09).frame(height: 1)
+                    }
+                    row
+                }
+            }
+        }
+        .background(Color.appSurface)
+        .clipShape(.rect(cornerRadius: 18, style: .continuous))
+        .padding(.bottom, 14)
+    }
+}
+
+//* a food color with an icon on it, at the start of a row
+struct RowIcon {
+    let name: String
+    let color: IngredientCategory
+}
+
+struct RowIconView: View {
+    let icon: RowIcon
+
+    var body: some View {
+        SolarIcon(icon.name, size: 20)
+            .foregroundStyle(Color.appInk)
+            .frame(width: 34, height: 34)
+            .background(icon.color.accentColor, in: .leaf(4, 12))
+            .accessibilityHidden(true)
+    }
+}
+
+struct CardRow<Trailing: View>: View {
+    let title: String
+    var icon: RowIcon?
+    @ViewBuilder let trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 12) {
+            if let icon {
+                RowIconView(icon: icon)
+            }
+            Text(title)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading)
+            trailing
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(minHeight: 54)
+        .contentShape(.rect)
+    }
+}
+
+//* a row that opens another page
+struct CardLink: View {
+    let title: String
+    var icon: RowIcon?
+    var value: String?
+    let screen: AppScreen
+
+    var body: some View {
+        NavigationLink(value: screen) {
+            CardRow(title: title, icon: icon) {
+                if let value {
+                    Text(value)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.appSecondaryText)
+                        .multilineTextAlignment(.trailing)
+                }
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.appSecondaryText)
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(.cardRow)
+    }
+}
+
+//* a row that can be picked, with a check on the current one
+struct CardChoice: View {
+    let title: String
+    var detail: String?
+    let isPicked: Bool
+    let onPick: () -> Void
+
+    var body: some View {
+        Button(action: onPick) {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                    if let detail {
+                        Text(detail)
+                            .font(.subheadline)
+                            .foregroundStyle(Color.appSecondaryText)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if isPicked { PickedMark() }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 54)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.cardRow)
+        .accessibilityAddTraits(isPicked ? .isSelected : [])
+    }
+}
+
+struct PickedMark: View {
+    var body: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(Color.appGood)
+            .accessibilityHidden(true)
+    }
+}
+
+struct CardRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color.appFaint : .clear)
+    }
+}
+
+extension ButtonStyle where Self == CardRowStyle {
+    static var cardRow: CardRowStyle { CardRowStyle() }
+}
+
+//* a button with a word on it, as wide as the page or as small as its word
+struct ActionButtonStyle: ButtonStyle {
+    enum Kind {
+        case main, plain, bare, destructive
+    }
+
+    var kind = Kind.plain
+    var isWide = true
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = UnevenRoundedRectangle.leaf(isWide ? 6 : 5, isWide ? 20 : 16)
+
+        configuration.label
+            .font(isWide ? .body.weight(.semibold) : .subheadline.weight(.semibold))
+            .foregroundStyle(kind == .main ? Color.appInk : kind == .destructive ? .appBad : .appText)
+            .padding(.horizontal, isWide ? 16 : 13)
+            .frame(maxWidth: isWide ? .infinity : nil, minHeight: isWide ? 54 : 44)
+            .background(kind == .main ? Color.appOn : kind == .bare ? .clear : .appFaint, in: shape)
+            .contentShape(shape)
+            .opacity(isEnabled ? 1 : 0.5)
+            .modifier(PressScale(isPressed: configuration.isPressed))
+    }
+}
+
+extension ButtonStyle where Self == ActionButtonStyle {
+    static func wide(_ kind: ActionButtonStyle.Kind) -> ActionButtonStyle { ActionButtonStyle(kind: kind) }
+    static func slim(_ kind: ActionButtonStyle.Kind = .plain) -> ActionButtonStyle { ActionButtonStyle(kind: kind, isWide: false) }
+}

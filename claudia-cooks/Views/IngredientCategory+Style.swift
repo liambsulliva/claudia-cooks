@@ -6,26 +6,43 @@
 import SwiftUI
 
 extension IngredientCategory {
-    var accentColor: Color { Color(nsColor: accent.nsColor) }
+    //* for fills, with ink text on them
+    var accentColor: Color { Self.accentColors[self] ?? .appOn }
+
+    //* for text, icons and outlines on a card or the window
+    var signColor: Color { Self.signColors[self] ?? .appText }
+
+    //! two colors that follow the appearance never compare as equal, so making one on each read would redraw every view that uses it
+    private static let accentColors = Dictionary(uniqueKeysWithValues: allCases.map { ($0, Color(nsColor: $0.accent.nsColor)) })
+    private static let signColors = Dictionary(uniqueKeysWithValues: allCases.map { ($0, Color(light: $0.deep, dark: $0.accent)) })
 
     var accent: ThemeColor {
         switch self {
-        case .protein: ThemeColor(red: 0.88, green: 0.42, blue: 0.38, alpha: 1)
-        case .carbs: ThemeColor(red: 0.93, green: 0.72, blue: 0.28, alpha: 1)
-        case .produce: ThemeColor(red: 0.36, green: 0.72, blue: 0.46, alpha: 1)
-        case .dairy: ThemeColor(red: 0.96, green: 0.78, blue: 0.34, alpha: 1)
-        case .fats: ThemeColor(red: 0.98, green: 0.62, blue: 0.22, alpha: 1)
-        case .aromatics: ThemeColor(red: 0.58, green: 0.48, blue: 0.86, alpha: 1)
-        case .spices: ThemeColor(red: 0.52, green: 0.68, blue: 0.32, alpha: 1)
-        case .acids: ThemeColor(red: 0.95, green: 0.55, blue: 0.18, alpha: 1)
-        case .liquids: ThemeColor(red: 0.28, green: 0.62, blue: 0.78, alpha: 1)
-        case .enhancers: ThemeColor(red: 0.72, green: 0.38, blue: 0.48, alpha: 1)
+        case .protein: .hex(0xE9A095)
+        case .carbs: .hex(0xECCA78)
+        case .produce: .hex(0xAFC587)
+        case .dairy: .hex(0xA9C9D2)
+        case .fats: .hex(0xF1B272)
+        case .aromatics: .hex(0xC6ADD6)
+        case .spices: .hex(0xD9966F)
+        case .acids: .hex(0xCCD766)
+        case .liquids: .hex(0x92C5B6)
+        case .enhancers: .hex(0xD99CB3)
         }
     }
 
-    //* the wash on a category's card, grey where a warm accent would fade to cream on white, and only carbs stay cream
-    func surfaceTint(isDark: Bool) -> ThemeColor {
-        let isWarm = accent.red > accent.blue
-        return isWarm && !isDark && self != .carbs ? .hex(0x8C8C8C) : accent
+    var deep: ThemeColor {
+        switch self {
+        case .protein: .hex(0x8A3431)
+        case .carbs: .hex(0x6A4A0C)
+        case .produce: .hex(0x3C5A2A)
+        case .dairy: .hex(0x2B5563)
+        case .fats: .hex(0x7B440F)
+        case .aromatics: .hex(0x5A3D72)
+        case .spices: .hex(0x793414)
+        case .acids: .hex(0x4E580E)
+        case .liquids: .hex(0x24584C)
+        case .enhancers: .hex(0x742F4B)
+        }
     }
 }

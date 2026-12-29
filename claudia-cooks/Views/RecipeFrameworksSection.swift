@@ -7,6 +7,9 @@ import SwiftUI
 
 struct RecipeFrameworksSection: View {
     var onClose: (() -> Void)?
+    var onChooseFile: (() -> Void)?
+    //* why the last file didn't import, in place of the hint
+    var importFailure: String?
     let onSelect: (RecipeFramework) -> Void
 
     var body: some View {
@@ -22,14 +25,25 @@ struct RecipeFrameworksSection: View {
                 }
                 .scrollBounceBehavior(.basedOnSize, axes: .vertical)
             }
+
+            if let onChooseFile {
+                HStack(spacing: 12) {
+                    Text(importFailure ?? "Or drop in a recipe as a PDF, Markdown file or photo.")
+                        .font(.callout)
+                        .foregroundStyle(importFailure == nil ? Color.appSecondaryText : Color.appBad)
+
+                    Button("Choose File…", action: onChooseFile)
+                        .buttonStyle(.leaf(.accent))
+                        .clickablePointer()
+                }
+                .frame(maxWidth: .infinity)
+            }
         }
     }
 
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
-            Text("Recipe Frameworks")
-                .font(.largeTitle)
-                .fontWeight(.bold)
+            Heading("Recipe Frameworks", size: 30, weight: 700)
                 .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -39,10 +53,9 @@ struct RecipeFrameworksSection: View {
                         .labelStyle(.iconOnly)
                         .font(.headline)
                         .frame(width: 34, height: 34)
+                        .background(Color.appFaint, in: .leaf(5, 15))
                 }
-                .buttonStyle(.glass)
-                .clickablePointer()
-                .buttonBorderShape(.circle)
+                .buttonStyle(GhostButtonStyle(shape: .leaf(5, 15)))
                 .keyboardShortcut(.cancelAction)
                 .help("Close (Esc)")
             }
@@ -54,24 +67,22 @@ struct RecipeFrameworksSection: View {
         let frameworks = RecipeFramework.allCases
         let columns = 3
 
-        return GlassEffectContainer(spacing: spacing) {
-            Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
-                ForEach(Array(stride(from: 0, to: frameworks.count, by: columns)), id: \.self) { start in
-                    GridRow {
-                        ForEach(frameworks[start..<min(start + columns, frameworks.count)]) { framework in
-                            Button {
-                                onSelect(framework)
-                            } label: {
-                                FrameworkCardButton(framework: framework, compact: compact)
-                            }
-                            .buttonStyle(.plain)
-                            .clickablePointer()
+        return Grid(horizontalSpacing: spacing, verticalSpacing: spacing) {
+            ForEach(Array(stride(from: 0, to: frameworks.count, by: columns)), id: \.self) { start in
+                GridRow {
+                    ForEach(frameworks[start..<min(start + columns, frameworks.count)]) { framework in
+                        Button {
+                            onSelect(framework)
+                        } label: {
+                            FrameworkCardButton(framework: framework, compact: compact)
                         }
+                        .buttonStyle(.press)
+                        .clickablePointer()
                     }
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
         }
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 

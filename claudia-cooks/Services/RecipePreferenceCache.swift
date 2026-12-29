@@ -23,6 +23,17 @@ final class RecipePreferenceCache {
     }
 
     nonisolated static func defaultLibraryURL(fileManager: FileManager = .default) -> URL {
+        #if os(iOS)
+        // the Files app shows this folder
+        (fileManager.urls(for: .documentDirectory, in: .userDomainMask).first ?? fileManager.temporaryDirectory)
+            .appendingPathComponent("Recipes", isDirectory: true)
+        #else
+        privateURL(fileManager: fileManager)
+        #endif
+    }
+
+    //* the folder for notes and caches, which on the Mac is the library itself
+    nonisolated static func privateURL(fileManager: FileManager = .default) -> URL {
         let appSupportURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.temporaryDirectory
         return appSupportURL.appendingPathComponent("RecipeLibrary", isDirectory: true)
@@ -30,7 +41,7 @@ final class RecipePreferenceCache {
 
     //* returns only summarized user-preference bullets capped for prompt budget safety
     nonisolated static func promptContext(fileManager: FileManager = .default) -> String? {
-        let cacheURL = defaultLibraryURL(fileManager: fileManager)
+        let cacheURL = privateURL(fileManager: fileManager)
             .appendingPathComponent(fileName, isDirectory: false)
 
         guard let contents = try? String(contentsOf: cacheURL, encoding: .utf8) else {
@@ -61,7 +72,7 @@ final class RecipePreferenceCache {
         }
 
         bullets.remove(at: index)
-        let cacheURL = defaultLibraryURL(fileManager: fileManager)
+        let cacheURL = privateURL(fileManager: fileManager)
             .appendingPathComponent(fileName, isDirectory: false)
 
         if bullets.isEmpty {
@@ -77,7 +88,7 @@ final class RecipePreferenceCache {
     }
 
     nonisolated static func clearPreferences(fileManager: FileManager = .default) throws {
-        let cacheURL = defaultLibraryURL(fileManager: fileManager)
+        let cacheURL = privateURL(fileManager: fileManager)
             .appendingPathComponent(fileName, isDirectory: false)
         if fileManager.fileExists(atPath: cacheURL.path) {
             try fileManager.removeItem(at: cacheURL)

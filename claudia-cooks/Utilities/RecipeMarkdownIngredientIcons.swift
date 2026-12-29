@@ -3,7 +3,7 @@
 //  claudia-cooks
 //
 
-import AppKit
+import Foundation
 
 //* puts a small button with the food's icon before each line of the Ingredients list
 enum RecipeMarkdownIngredientIcons {
@@ -57,23 +57,7 @@ enum RecipeMarkdownIngredientIcons {
 
     private static func style(forAsset asset: String) -> String {
         if let cached = styles[asset] { return cached }
-        guard let image = NSImage(named: asset), image.size.width > 0, image.size.height > 0,
-              let bitmap = NSBitmapImageRep(
-                  bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
-                  samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                  bytesPerRow: 0, bitsPerPixel: 0
-              ),
-              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return "" }
-
-        let scale = CGFloat(side) / max(image.size.width, image.size.height)
-        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        image.draw(in: CGRect(
-            x: (CGFloat(side) - size.width) / 2, y: (CGFloat(side) - size.height) / 2, width: size.width, height: size.height
-        ))
-        NSGraphicsContext.restoreGraphicsState()
-        guard let png = bitmap.representation(using: .png, properties: [:]) else { return "" }
+        guard let png = RecipeMarkdownIconImage.png(ofAsset: asset, side: side, isSquare: true) else { return "" }
         let style = " style=\"background-image: url(&quot;data:image/png;base64,\(png.base64EncodedString())&quot;)\""
         styles[asset] = style
         return style

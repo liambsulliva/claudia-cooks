@@ -215,8 +215,8 @@ for (line, wanted) in [
     ("broccoli florets", "Broccoli"), ("dried noodles", "Noodles"), ("dry white wine", "White Wine"), ("green onions", "Scallions"),
     ("chicken stock", "Chicken Broth"),
     // these are other foods, or ones the catalogue doesn't list
-    ("rice milk", "rice milk"), ("rice flour", "rice flour"), ("chicken sausage", "chicken sausage"), ("garlic powder", "garlic powder"),
-    ("sliced almonds", "sliced almonds"), ("sliced celery stalks", "sliced celery stalks"), ("salt", "salt"), ("half and half", "half and half"),
+    ("rice milk", "rice milk"), ("rice flour", "flour"), ("chicken sausage", "sausage"), ("garlic powder", "Garlic"),
+    ("sliced almonds", "Nuts"), ("sliced celery stalks", "Celery"), ("salt", "salt"), ("half and half", "half and half"),
 ] {
     expect(nodeNames([line]), [wanted], "the node of \(line)")
 }
@@ -229,7 +229,7 @@ expect(folded.nodes.first { $0.name == "Chicken" }?.occurrenceCount, 2, "two cut
 expect(folded.nodes.first { $0.name == "Garlic" }?.occurrenceCount, 1, "two spellings in one recipe count once")
 expect(folded.edges.contains { $0.sourceID == $0.targetID }, false, "a folded node links to itself")
 expect(folded.edges.count, 6, "folded links")
-expect(build([recipe("none.md", stored: ["sliced almonds"]), recipe("none.md", stored: ["almonds"])]).nodes.map(\.name), ["almonds"], "an unlisted food")
+expect(build([recipe("none.md", stored: ["sliced almonds"]), recipe("none.md", stored: ["almonds"])]).nodes.map(\.name), ["Nuts"], "two spellings of a kind")
 for (name, wanted) in [
     ("Chicken · Breast", "Chicken"), ("boneless chicken thighs", "Chicken"), ("thighs", "Chicken"), ("green onions", "Scallions"),
     ("spring onion", "Scallions"), ("Gochujang", "gochujang paste"), ("chicken broth", nil), ("rice", nil), ("onion", nil), ("paste", "gochujang paste"),

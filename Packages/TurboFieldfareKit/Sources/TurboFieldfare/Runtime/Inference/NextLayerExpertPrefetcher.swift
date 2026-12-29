@@ -68,8 +68,9 @@ final class NextLayerExpertPrefetcher: @unchecked Sendable {
     /// Early reads per layer.
     var readsPerLayer: Int { staging.count }
 
-    convenience init(model: Model,
+    convenience init(model: Model, readsPerLayer: Int = 1,
                      environment: [String: String] = ProcessInfo.processInfo.environment) throws {
+        let environment = readsPerLayer == 1 ? environment : [Self.readsEnvironmentKey: String(readsPerLayer)]
         try self.init(streamer: model.routedExpertStreamer(layer: 0), environment: environment)
     }
 

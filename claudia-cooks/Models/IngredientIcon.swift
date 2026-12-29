@@ -154,7 +154,7 @@ enum IngredientIcon {
         "falling-leaf": ["Bay Leaf"],
         "hot-spices": ["Red Pepper Flakes", "Chili Flake", "Gochugaru", "Pepper Flake"],
         "square-bottle": [
-            "Rice Vinegar", "Apple Cider Vinegar", "Balsamic", "White Wine Vinegar", "Sherry Vinegar", "Vinegar",
+            "Rice Vinegar", "Apple Cider Vinegar", "Balsamic", "White Wine Vinegar", "Red Wine Vinegar", "Sherry Vinegar", "Vinegar",
             "Extract",
         ],
         "lemon": ["Lemon"],
@@ -179,7 +179,7 @@ enum IngredientIcon {
         "sausage": ["Sausage", "Chorizo", "Bratwurst", "Kielbasa", "Andouille", "Hot Dog", "Frankfurter"],
         "sliced-sausage": ["Salami", "Pepperoni", "Mortadella", "Bologna"],
         "hamburger": ["Hamburger", "Burger"],
-        "flatfish": ["Cod", "Halibut", "Tilapia", "Sole", "Flounder", "Haddock", "Sea Bass", "Snapper", "Catfish"],
+        "flatfish": ["White Fish", "Cod", "Halibut", "Tilapia", "Sole", "Flounder", "Haddock", "Sea Bass", "Snapper", "Catfish"],
         "canned-fish": ["Canned Tuna", "Canned Salmon", "Canned Sardines"],
         "fish-eggs": ["Caviar", "Roe"],
         "crab": ["Crab", "Crabmeat", "Lobster", "Crawfish", "Surimi"],
@@ -193,7 +193,7 @@ enum IngredientIcon {
         "pumpkin": ["Pumpkin", "Squash", "Pumpkin Seed", "Pepita"],
         "algae": ["Seaweed", "Nori", "Kelp", "Kombu", "Wakame"],
         "milk-carton": [
-            "Milk", "Cream", "Half and Half", "Half Half", "Buttermilk", "Creme Fraiche", "Yogurt", "Kefir", "Creamer",
+            "Milk", "Cream", "Sour Cream", "Half and Half", "Half Half", "Buttermilk", "Creme Fraiche", "Yogurt", "Kefir", "Creamer",
         ],
         "ice-cream-scoop": ["Ice Cream", "Gelato", "Sorbet"],
         "ice-cube": ["Ice"],

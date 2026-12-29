@@ -3,6 +3,7 @@ import SwiftUI
 struct FrameworkBuildScreenLayout {
     static let sidebarMinWidth: CGFloat = 215
     static let sidebarIdealWidth: CGFloat = 248
+    static let sidebarToggleTrailing: CGFloat = 8
     static let sidebarMaxWidth: CGFloat = 300
     static let minimumEditorWidth: CGFloat = 704
     static let sidebarAutoCollapseWidth = minimumEditorWidth + sidebarMaxWidth + 1
@@ -83,8 +84,9 @@ struct FrameworkBuildScreenLayout {
 
     //* where the formatting buttons go, with x from the sheet's leading edge and y from its bottom edge
     //* leadingClearance is how far the dock reaches into the preview, from the preview's leading edge
+    //* trailingWidth is what the button for the original file takes at the other end
     static func formattingBar(
-        previewSize: CGSize, depth: Int, hasActions: Bool, leadingClearance: CGFloat
+        previewSize: CGSize, depth: Int, hasActions: Bool, leadingClearance: CGFloat, trailingWidth: CGFloat = 0
     ) -> (x: CGFloat, y: CGFloat, columns: Int) {
         func length(_ count: Int) -> CGFloat {
             CGFloat(count) * formattingButtonSize + CGFloat(count - 1) * formattingButtonSpacing
@@ -97,8 +99,9 @@ struct FrameworkBuildScreenLayout {
         let isAboveDock = sheetBottom + y + formattingButtonSize <= previewSize.height - paperDockOverlap
         let lead = isAboveDock ? 0 : max(0, leadingClearance - sheetX)
         // the one row of six folds into shorter ones where the dock leaves less room
-        let columns = [6, 3].first { sheet.width - lead >= length($0) } ?? 2
-        return (min(lead, max(0, sheet.width - length(columns))), y, columns)
+        let width = sheet.width - trailingWidth
+        let columns = [6, 3].first { width - lead >= length($0) } ?? 2
+        return (min(lead, max(0, width - length(columns))), y, columns)
     }
 
     static func sheetScale(depth: Int) -> CGFloat {
@@ -110,8 +113,22 @@ struct FrameworkBuildScreenLayout {
     }
 }
 
+//* a layout nothing around it aligns to by a guide of its content
+//! the default places every view inside once more for each alignment a parent asks about
+protocol UnalignedLayout: Layout {}
+
+extension UnalignedLayout {
+    func explicitAlignment(
+        of guide: HorizontalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? { nil }
+
+    func explicitAlignment(
+        of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache
+    ) -> CGFloat? { nil }
+}
+
 /// Places the paper preview and dock, in that order.
-struct EditorPanelsLayout: Layout {
+struct EditorPanelsLayout: UnalignedLayout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }

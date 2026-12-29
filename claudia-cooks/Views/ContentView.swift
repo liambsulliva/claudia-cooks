@@ -10,13 +10,15 @@ struct ContentView: View {
     @State private var session: RecipeSessionController
 
     init(libraryStore: RecipeLibraryStore) {
-        _session = State(initialValue: RecipeSessionController(libraryStore: libraryStore))
+        _session = State(initialValue: RecipeSessionController(libraryStore: libraryStore, fileReader: RecipeFileReader()))
     }
 
     var body: some View {
         FrameworkDetailView(session: session)
             .modifier(BuilderMinimumWindowSize(mode: .builder))
             .windowChrome(mode: .builder)
+            .foregroundStyle(Color.appText)
+            .tint(.appControl)
     }
 }
 

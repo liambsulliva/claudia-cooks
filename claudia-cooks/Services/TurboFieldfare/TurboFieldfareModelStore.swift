@@ -11,7 +11,17 @@ nonisolated enum TurboFieldfareModelStore {
     static let serverModelID = "gemma-4-26b-a4b-it"
     static let displayName = "Gemma 4 26B (TurboFieldfare)"
     static let requiredFreeDiskBytes: UInt64 = SupportedModelSource.installedBytes + SupportedModelSource.reserveBytes
+    static let downloadBytes: UInt64 = SupportedModelSource.approximateDownloadBytes
     static let minimumPhysicalMemoryBytes: UInt64 = 7_500_000_000
+    static let cellularDownloadsKey = "downloadsOverCellular"
+
+    static var allowsCellularDownloads: Bool {
+        #if os(iOS)
+        UserDefaults.standard.bool(forKey: cellularDownloadsKey)
+        #else
+        true
+        #endif
+    }
 
     static var modelsDirectoryURL: URL {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -122,7 +132,8 @@ nonisolated enum TurboFieldfareModelStore {
             outputDirectory: directory,
             overwrite: false,
             token: nil,
-            resume: shouldResume
+            resume: shouldResume,
+            downloadSession: RemoteDownloadSession(policy: RemoteDownloadSessionPolicy(allowsCellularAccess: allowsCellularDownloads))
         )
         let repacker = RemoteStreamingRepacker(options: options)
         _ = try await repacker.run { stage in
@@ -189,6 +200,7 @@ nonisolated enum TurboFieldfareError: LocalizedError, Sendable {
     case helperBinaryMissing
     case modelNotInstalled
     case serverStartFailed(String)
+    case engineFailed(String)
     case httpError(statusCode: Int, message: String)
     case invalidRecipePayload
     case invalidRecipeEditPayload
@@ -196,7 +208,11 @@ nonisolated enum TurboFieldfareError: LocalizedError, Sendable {
     var errorDescription: String? {
         switch self {
         case .unsupportedHardware:
+            #if os(iOS)
+            return "Gemma 4 26B needs an iPhone 15 Pro or later."
+            #else
             return "Gemma 4 26B requires an Apple Silicon Mac with at least 8 GB of unified memory."
+            #endif
         case .insufficientDiskSpace(let availableBytes, let requiredBytes):
             let availableGB = String(format: "%.1f", Double(availableBytes) / 1_000_000_000)
             let requiredGB = String(format: "%.1f", Double(requiredBytes) / 1_000_000_000)
@@ -204,9 +220,19 @@ nonisolated enum TurboFieldfareError: LocalizedError, Sendable {
         case .helperBinaryMissing:
             return "Bundled TurboFieldfareServer helper was not found inside Claudia Cooks."
         case .modelNotInstalled:
+            #if os(iOS)
+            return "Gemma 4 26B isn't downloaded yet. Open Settings, then Model, to download it."
+            #else
             return "Gemma 4 26B is not downloaded yet. Open Settings > Models to download it."
+            #endif
         case .serverStartFailed(let detail):
+            #if os(iOS)
+            return "Gemma 4 26B could not start. \(detail)"
+            #else
             return "TurboFieldfareServer could not start: \(detail)"
+            #endif
+        case .engineFailed(let detail):
+            return "Gemma 4 26B stopped before it was done. \(detail)"
         case .httpError(let statusCode, let message):
             return "TurboFieldfareServer returned HTTP \(statusCode): \(message)"
         case .invalidRecipePayload:

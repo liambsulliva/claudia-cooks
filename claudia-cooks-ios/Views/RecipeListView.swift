@@ -1,0 +1,304 @@
+//
+//  RecipeListView.swift
+//  claudia-cooks-ios
+//
+
+import SwiftUI
+
+struct RecipeListView: View {
+    let session: RecipeSessionController
+    @Binding var path: [AppScreen]
+
+    var body: some View {
+        RecipeRows(
+            session: session,
+            onSettings: { path.append(.settings) },
+            onOpen: { path.append(.recipe) },
+            onStart: { path.append(.newRecipe) }
+        )
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+//* the search field, the recipes and the button for a new one
+struct RecipeRows: View {
+    let session: RecipeSessionController
+    //* the iPad's column, where the open recipe stays marked
+    var isSidebar = false
+    //* nil where the button for settings is already above the list
+    var onSettings: (() -> Void)?
+    let onOpen: () -> Void
+    let onStart: () -> Void
+
+    @Environment(RecipeLibraryStore.self) private var libraryStore
+    @State private var search = ""
+    @State private var renamed: SavedRecipe?
+    @State private var newTitle = ""
+    @State private var deleted: SavedRecipe?
+    @State private var editMode = EditMode.inactive
+    @State private var picked: Set<UUID> = []
+    @State private var deletesPicked = false
+    @State private var bandHeight: CGFloat = 0
+
+    private var isDownloading: Bool { ModelInstallCoordinator.shared.isDownloading }
+    private var margin: CGFloat { isSidebar ? 12 : 16 }
+
+    private var isPicking: Bool { editMode.isEditing }
+    private var pickedRecipes: [SavedRecipe] { libraryStore.recipes.filter { picked.contains($0.id) } }
+
+    private var recipes: [SavedRecipe] {
+        let words = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return libraryStore.recipes }
+        return libraryStore.recipes.filter {
+            $0.title.localizedStandardContains(words) || $0.framework.title.localizedStandardContains(words)
+        }
+    }
+
+    var body: some View {
+        list
+            .overlay(alignment: .bottomTrailing) { if !isPicking { addButton } }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if isPicking {
+                    pickedBar
+                } else if isDownloading {
+                    DownloadBar(onOpen: session.mlxSetup.presentModelSetup)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background((isSidebar ? Color.clear : .appBackground).ignoresSafeArea())
+                }
+            }
+            .alert("Rename", isPresented: Binding(get: { renamed != nil }, set: { if !$0 { renamed = nil } }), presenting: renamed) { recipe in
+                TextField("Title", text: $newTitle)
+                Button("Save") { session.rename(recipe.id, to: newTitle) }
+                Button("Cancel", role: .cancel) {}
+            }
+            .recipeDeletion(of: $deleted) { session.delete($0) }
+            .alert(
+                pickedRecipes.count == 1 ? "Delete Recipe?" : "Delete \(pickedRecipes.count) Recipes?",
+                isPresented: $deletesPicked, presenting: pickedRecipes
+            ) { recipes in
+                Button("Delete", role: .destructive) {
+                    session.delete(recipes)
+                    stopPicking()
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { recipes in
+                let subject = recipes.count == 1 ? "\"\(recipes[0].title)\"" : "\(recipes.count) recipes"
+                Text("Are you sure you want to delete \(subject)? This cannot be undone.")
+            }
+            .onChange(of: isPicking) { if !isPicking { picked = [] } }
+            // a recipe that a search hides isn't deleted by surprise
+            .onChange(of: recipes.map(\.id)) { _, shown in picked.formIntersection(shown) }
+    }
+
+    private var list: some View {
+        List(selection: $picked) {
+            VStack(alignment: .leading, spacing: 6) {
+                if let onSettings {
+                    Button(action: onSettings) { SettingsLabel() }
+                        .buttonStyle(.press)
+                        .accessibilityLabel("Settings")
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                Heading("Recipes", size: isSidebar ? 28 : 36, weight: 720)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            // the title with the search field and the space around both
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bandHeight = $0 + 8 + 14 + 40 + 16 }
+            .plainRow(EdgeInsets(top: isSidebar ? 4 : 8, leading: isSidebar ? 20 : 16, bottom: 14, trailing: 16))
+
+            SearchField(text: $search, fill: .appBandControl)
+                .plainRow(EdgeInsets(top: 0, leading: margin, bottom: isSidebar ? 10 : 26, trailing: margin))
+
+            ForEach(recipes) { recipe in
+                row(recipe)
+                    .moveDisabled(!search.isEmpty || isPicking)
+                    .plainRow(EdgeInsets(top: 1, leading: margin, bottom: 1, trailing: margin))
+            }
+            .onMove { move(from: $0, to: $1) }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollDismissesKeyboard(.immediately)
+        .refreshable {
+            libraryStore.syncFromDisk()
+            // the rows are already up to date, this keeps the spinner from flickering
+            try? await Task.sleep(for: .milliseconds(400))
+        }
+        .environment(\.defaultMinListRowHeight, 1)
+        // two fingers dragged over the rows turn this on and pick them
+        .environment(\.editMode, $editMode)
+        // the tick in a picked row's circle is always white
+        .tint(.appControl)
+        .contentMargins(.bottom, 80, for: .scrollContent)
+        .modifier(ListBand(height: isSidebar ? nil : bandHeight))
+    }
+
+    @ViewBuilder
+    private func row(_ recipe: SavedRecipe) -> some View {
+        if isPicking {
+            // the list takes the tap, which a button would keep for itself
+            label(recipe)
+        } else {
+            let isOpen = isSidebar && recipe.id == session.activeRecipeID
+
+            Button { open(recipe) } label: { label(recipe, isOpen: isOpen) }
+                .buttonStyle(.press)
+                .accessibilityAddTraits(isOpen ? .isSelected : [])
+                .contextMenu {
+                    Button("Select", systemImage: "checkmark.circle") {
+                        picked = [recipe.id]
+                        withAnimation { editMode = .active }
+                    }
+                    Button("Rename", systemImage: "pencil") {
+                        newTitle = recipe.title
+                        renamed = recipe
+                    }
+                    .disabled(session.isBusy(recipe.id))
+                    Button("Delete", systemImage: "trash", role: .destructive) { deleted = recipe }
+                }
+                .swipeActions {
+                    Button("Delete", systemImage: "trash") { deleted = recipe }
+                        .tint(.red)
+                }
+        }
+    }
+
+    private func label(_ recipe: SavedRecipe, isOpen: Bool = false) -> some View {
+        HStack(spacing: isSidebar ? 11 : 14) {
+            RecipeThumbnail(framework: recipe.framework)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(recipe.title)
+                    .font((isSidebar ? Font.subheadline : .body).weight(.semibold))
+                    .multilineTextAlignment(.leading)
+                Text(recipe.updatedAt, format: .relative(presentation: .named))
+                    .font(isSidebar ? .footnote : .subheadline)
+                    .foregroundStyle(isOpen ? Color.appInk : .appSecondaryText)
+            }
+            Spacer(minLength: 0)
+            if session.generatingRecipeIDs.contains(recipe.id) {
+                ProgressView()
+                    .tint(isOpen ? .appInk : .appText)
+                    .accessibilityLabel("Writing")
+            }
+        }
+        .foregroundStyle(isOpen ? Color.appInk : .appText)
+        .padding(isSidebar ? 9 : 10)
+        .background(isOpen ? Color.appSelectedRow : .clear, in: .leaf(7, 20))
+        .contentShape(.leaf(7, 20))
+    }
+
+    private var pickedBar: some View {
+        let files = pickedRecipes.filter { !$0.isBlank }.compactMap(libraryStore.fileURL)
+
+        return HStack(spacing: 8) {
+            Button("Done", action: stopPicking)
+                .buttonStyle(.slim())
+            Spacer(minLength: 0)
+            ShareLink(items: files) {
+                Image(systemName: "square.and.arrow.up")
+                    .accessibilityLabel("Share")
+            }
+            .buttonStyle(.slim())
+            .disabled(files.isEmpty)
+            Button(picked.isEmpty ? "Delete" : "Delete \(picked.count)") { deletesPicked = true }
+                .buttonStyle(.slim(.destructive))
+                .monospacedDigit()
+                .disabled(picked.isEmpty)
+        }
+        .padding(.horizontal, margin)
+        .padding(.vertical, 12)
+        .background((isSidebar ? Color.appBand : .appBackground).ignoresSafeArea())
+        .overlay(alignment: .top) { Color.appText.opacity(0.09).frame(height: 1) }
+    }
+
+    private var addButton: some View {
+        Button(action: onStart) {
+            Image(systemName: "plus")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(Color.appMainButtonText)
+                .frame(width: 60, height: 60)
+                .background(Color.appMainButton, in: .leaf(10, 30))
+                .contentShape(.leaf(10, 30))
+        }
+        .buttonStyle(.press)
+        .accessibilityLabel("New recipe")
+        .padding(.trailing, 14)
+        .padding(.bottom, 4)
+    }
+
+    private func stopPicking() {
+        withAnimation { editMode = .inactive }
+    }
+
+    private func open(_ recipe: SavedRecipe) {
+        session.open(recipe.id)
+        onOpen()
+    }
+
+    private func move(from source: IndexSet, to destination: Int) {
+        let recipes = libraryStore.recipes
+        guard let from = source.first else { return }
+        let to = destination > from ? destination - 1 : destination
+        guard recipes.indices.contains(from), recipes.indices.contains(to) else { return }
+        libraryStore.moveRecipe(recipes[from].id, to: recipes[to].id)
+    }
+}
+
+//* the iPad's column is one green area already
+private struct ListBand: ViewModifier {
+    let height: CGFloat?
+
+    func body(content: Content) -> some View {
+        if let height { content.scrollingBand(height: height) } else { content }
+    }
+}
+
+struct SettingsLabel: View {
+    var body: some View {
+        SolarIcon("solar-settings", size: 22)
+            .topButtonShape()
+    }
+}
+
+struct RecipeThumbnail: View {
+    let framework: RecipeFramework
+
+    var body: some View {
+        SolarIcon(framework.icon, size: 22)
+            .foregroundStyle(Color.appInk)
+            .padding(.bottom, 10)
+            .frame(width: 44, height: 57)
+            .background {
+                Ellipse()
+                    .fill(framework.accentColor)
+                    .frame(width: 60, height: 38)
+                    .offset(y: 20)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .background(.white)
+            .clipShape(.leaf(3, 8))
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    func recipeDeletion(of recipe: Binding<SavedRecipe?>, onDelete: @escaping (SavedRecipe) -> Void) -> some View {
+        alert(
+            "Delete Recipe?",
+            isPresented: Binding(get: { recipe.wrappedValue != nil }, set: { if !$0 { recipe.wrappedValue = nil } }),
+            presenting: recipe.wrappedValue
+        ) { recipe in
+            Button("Delete", role: .destructive) { onDelete(recipe) }
+            Button("Cancel", role: .cancel) {}
+        } message: { recipe in
+            Text("Are you sure you want to delete \"\(recipe.title)\"? This cannot be undone.")
+        }
+    }
+
+    fileprivate func plainRow(_ insets: EdgeInsets) -> some View {
+        listRowInsets(insets)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+}

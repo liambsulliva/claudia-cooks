@@ -1202,3 +1202,534 @@ kernel void attention_prefill_full_tensorops_2d_validity_v2(
 }
 
 #endif
+
+// 16 tokens x 16 experts per threadgroup (256 threads).
+// Stages one quantization group (G <= 64) of pre-scaled FP32 hidden values and
+// INT8 router weights in threadgroup memory, then executes the exact sequential
+// k = 0..G-1 FMA chain and group accumulation as `prefill_router_gemma4_block`.
+// Produces bit-for-bit identical FP32 logits while cutting router weight DRAM
+// traffic by 16x and coalescing every read.
+[[kernel, max_total_threads_per_threadgroup(256)]]
+kernel void prefill_router_gemma4_logits_tiled(
+    device const uint8_t* W                [[buffer(0)]],
+    device const bfloat*  scales           [[buffer(1)]],
+    device const bfloat*  biases           [[buffer(2)]],
+    device const half*    hidden           [[buffer(3)]],
+    device const bfloat*  effective_scale  [[buffer(4)]],
+    device float*         out_logits       [[buffer(5)]],
+    constant uint&        T                [[buffer(6)]],
+    constant uint&        num_experts      [[buffer(7)]],
+    constant uint&        D                [[buffer(8)]],
+    constant uint&        hidden_stride    [[buffer(9)]],
+    uint2                 tg               [[threadgroup_position_in_grid]],
+    uint2                 lid              [[thread_position_in_threadgroup]]
+) {
+    constexpr uint kTileT = 16u;
+    constexpr uint kTileE = 16u;
+    // Padded inner strides avoid 16-way threadgroup memory bank conflicts.
+    threadgroup float   tg_x[kTileT][65];
+    threadgroup uint8_t tg_w[kTileE][68];
+
+    const uint tx = lid.x; // 0..<16 (expert offset)
+    const uint ty = lid.y; // 0..<16 (token offset)
+    const uint linear = ty * kTileE + tx; // 0..<256
+    const uint exp0 = tg.x * kTileE;
+    const uint row0 = tg.y * kTileT;
+    const uint e = exp0 + tx;
+    const uint row = row0 + ty;
+    const uint NE = min(num_experts, kPrefillRouterMaxExperts);
+    const uint G = 64u;
+    const uint n_groups = D / G;
+    const uint elems = kTileT * G;
+
+    float acc = 0.0f;
+    for (uint g = 0; g < n_groups; ++g) {
+        const uint g_base = g * G;
+        for (uint idx = linear; idx < elems; idx += 256u) {
+            const uint r = idx / G;
+            const uint c = idx - r * G;
+            const uint gr = row0 + r;
+            tg_x[r][c] = (gr < T)
+                ? (float(hidden[gr * hidden_stride + g_base + c])
+                   * float(effective_scale[g_base + c]))
+                : 0.0f;
+            const uint ge = exp0 + r;
+            tg_w[r][c] = (ge < NE) ? W[ge * D + g_base + c] : 0u;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        if (row < T && e < NE) {
+            const float s = float(scales[e * n_groups + g]);
+            const float b = float(biases[e * n_groups + g]);
+            float dot_qx = 0.0f;
+            float sum_x = 0.0f;
+            for (uint k = 0; k < G; ++k) {
+                const float q = float(uint(tg_w[tx][k]));
+                const float xv = tg_x[ty][k];
+                dot_qx = fma(q, xv, dot_qx);
+                sum_x += xv;
+            }
+            acc = fma(s, dot_qx, acc);
+            acc = fma(b, sum_x, acc);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+    if (row < T && e < NE) {
+        out_logits[row * NE + e] = acc;
+    }
+}
+
+// Parallel SIMD-per-token top-K + softmax over precomputed FP32 router logits.
+// Matches `prefill_router_gemma4_block` bit for bit, including exact tie
+// breaking (lower expert index wins) and non-finite / -INFINITY handling.
+[[kernel, max_total_threads_per_threadgroup(256)]]
+kernel void prefill_router_topk_softmax_from_logits(
+    device const float*   logits           [[buffer(0)]],
+    device const bfloat*  per_expert_scale [[buffer(1)]],
+    device uint*          out_indices      [[buffer(2)]],
+    device half*          out_weights      [[buffer(3)]],
+    constant uint&        T                [[buffer(4)]],
+    constant uint&        num_experts      [[buffer(5)]],
+    constant uint&        top_k            [[buffer(6)]],
+    uint                  tg_idx           [[threadgroup_position_in_grid]],
+    uint                  sg_idx           [[simdgroup_index_in_threadgroup]],
+    uint                  lane             [[thread_index_in_simdgroup]]
+) {
+    const uint row = tg_idx * 8u + sg_idx;
+    if (row >= T) return;
+    const uint NE = min(num_experts, kPrefillRouterMaxExperts);
+    const uint KK = min(top_k, kPrefillRouterMaxTopK);
+    device const float* row_logits = logits + row * NE;
+
+    float my_scores[16];
+    const uint valid_slots = (lane < NE) ? (((NE - 1u - lane) >> 5u) + 1u) : 0u;
+    for (uint j = 0; j < valid_slots; ++j) {
+        my_scores[j] = row_logits[lane + (j << 5u)];
+    }
+
+    uint picked_mask = 0u;
+    uint top_idx[kPrefillRouterMaxTopK];
+    float top_score[kPrefillRouterMaxTopK];
+    for (uint i = 0; i < KK; ++i) {
+        float best_s = -INFINITY;
+        uint best_e = 0xFFFFFFFFu;
+        for (uint j = 0; j < valid_slots; ++j) {
+            if ((picked_mask & (1u << j)) != 0u) continue;
+            const float s = my_scores[j];
+            const uint e = lane + (j << 5u);
+            if (s > best_s || (s == best_s && s > -INFINITY && e < best_e)) {
+                best_s = s;
+                best_e = e;
+            }
+        }
+        for (uint offset = 16u; offset > 0u; offset >>= 1u) {
+            const float os = simd_shuffle_xor(best_s, offset);
+            const uint oe = simd_shuffle_xor(best_e, offset);
+            if (os > best_s || (os == best_s && oe < best_e)) {
+                best_s = os;
+                best_e = oe;
+            }
+        }
+        if (best_e == 0xFFFFFFFFu) {
+            top_idx[i] = 0u;
+            top_score[i] = -INFINITY;
+        } else {
+            top_idx[i] = best_e;
+            top_score[i] = best_s;
+            if ((best_e & 31u) == lane) {
+                picked_mask |= (1u << (best_e >> 5u));
+            }
+        }
+    }
+
+    if (lane == 0u) {
+        float max_s = top_score[0];
+        float sum_exp = 0.0f;
+        float exps[kPrefillRouterMaxTopK];
+        for (uint i = 0; i < KK; ++i) {
+            float e = fast::exp(top_score[i] - max_s);
+            exps[i] = e;
+            sum_exp += e;
+        }
+        for (uint i = 0; i < KK; ++i) {
+            const uint expert_idx = top_idx[i];
+            const float w = exps[i] / sum_exp;
+            const float gain = float(per_expert_scale[expert_idx]);
+            out_indices[row * top_k + i] = expert_idx;
+            out_weights[row * top_k + i] = half(w * gain);
+        }
+    }
+}
+
+
+kernel void prefill_moe_gather_pair_rows(
+    device const half*                      hidden       [[buffer(0)]],
+    device const PrefillTokenExpertPairMSL* sorted_pairs [[buffer(1)]],
+    device half*                            rows         [[buffer(2)]],
+    constant uint&                          pair_start   [[buffer(3)]],
+    constant uint&                          pair_count   [[buffer(4)]],
+    constant uint&                          D            [[buffer(5)]],
+    constant uint&                          hidden_stride [[buffer(6)]],
+    uint2                                   gid          [[thread_position_in_grid]]
+) {
+    const uint d = gid.x;
+    const uint row = gid.y;
+    if (d >= D || row >= pair_count) return;
+    const uint token = sorted_pairs[pair_start + row].token;
+    rows[row * D + d] = hidden[token * hidden_stride + d];
+}
+
+kernel void prefill_moe_scatter_pair_rows(
+    device const half*                      down         [[buffer(0)]],
+    device const PrefillTokenExpertPairMSL* sorted_pairs [[buffer(1)]],
+    device half*                            route_partials [[buffer(2)]],
+    constant uint&                          pair_start   [[buffer(3)]],
+    constant uint&                          pair_count   [[buffer(4)]],
+    constant uint&                          D            [[buffer(5)]],
+    constant uint&                          top_k        [[buffer(6)]],
+    uint2                                   gid          [[thread_position_in_grid]]
+) {
+    const uint d = gid.x;
+    const uint row = gid.y;
+    if (d >= D || row >= pair_count) return;
+    const PrefillTokenExpertPairMSL pair = sorted_pairs[pair_start + row];
+    route_partials[(pair.token * top_k + pair.rank) * D + d] = down[row * D + d];
+}
+
+#if defined(__HAVE_TENSOR__)
+
+// One threadgroup computes eight output rows that all read one KV head, so
+// each K and V tile is loaded once for the whole group. TUFF's attention
+// shapes differ per family (Gemma 4 uses 512-wide full and 256-wide sliding
+// heads, Qwen 256-wide, MiniMax 128-wide; 16, 12, 8, 6, 4 or 2 query heads per
+// KV head). MPP needs a multiple of eight rows, so a smaller group covers
+// several query tokens: row r is head r % HeadsPerGroup of token
+// r / HeadsPerGroup. The Swift selector dispatches a variant only when
+// HeadsPerGroup divides the query-per-KV ratio.
+//
+// Each row sees keys [first, last): `first` from the sliding window and
+// `last` from causality or a bidirectional image block, exactly as the tiled
+// kernel computes them. With an FP16 KV ring (FC_PREFILL_KV_RING_CAP), logical
+// key k lives at physical row k % cap; a tile is cut at the ring's end so each
+// matmul reads one contiguous run of rows.
+constant constexpr int kTuffTensorOpsOutputs = 8;
+constant constexpr int kTuffTensorOpsKeys = 64;
+
+template <int kTuffTensorOpsHeadDim, int kTuffTensorOpsHeadsPerGroup>
+static inline void tuff_attention_2d_validity_v2_impl(
+    device const half* Q,
+    device half* K,
+    device half* V,
+    device half* O,
+    constant PrefillAttentionParams& p,
+    uint3 tg,
+    uint lid,
+    uint threads,
+    threadgroup half* query_tile,
+    threadgroup float* score_tile,
+    threadgroup float* weight_tile,
+    threadgroup float* row_max,
+    threadgroup float* row_sum,
+    threadgroup float* row_old_scale
+) {
+    constexpr auto qk_desc = matmul2d_descriptor(
+        kTuffTensorOpsOutputs,
+        kTuffTensorOpsKeys,
+        kTuffTensorOpsHeadDim,
+        false, true, false);
+    constexpr auto pv_desc = matmul2d_descriptor(
+        kTuffTensorOpsOutputs,
+        kTuffTensorOpsHeadDim,
+        kTuffTensorOpsKeys,
+        false, false, false);
+    matmul2d<qk_desc, execution_simdgroups<4>> qk_op;
+    matmul2d<pv_desc, execution_simdgroups<4>> pv_op;
+
+    using device_half_tensor =
+        tensor<device half, dextents<int32_t, 2>, tensor_inline>;
+    using threadgroup_half_tensor =
+        tensor<threadgroup half, dextents<int32_t, 2>, tensor_inline>;
+    using threadgroup_float_tensor =
+        tensor<threadgroup float, dextents<int32_t, 2>, tensor_inline>;
+
+    constexpr uint heads_per_group = uint(kTuffTensorOpsHeadsPerGroup);
+    constexpr uint tokens_per_group =
+        uint(kTuffTensorOpsOutputs) / heads_per_group;
+    const uint query_start = tg.x * tokens_per_group;
+    const uint qh_start = tg.y * heads_per_group;
+    const uint valid_tokens =
+        min(tokens_per_group, p.queryCount - min(query_start, p.queryCount));
+    const uint q_per_kv = p.numQHeads / p.numKVHeads;
+    const uint kvh = qh_start / q_per_kv;
+    const uint ring_cap =
+        (is_function_constant_defined(FC_PREFILL_KV_RING_CAP) &&
+         FC_PREFILL_KV_RING_CAP != 0u)
+            ? FC_PREFILL_KV_RING_CAP
+            : 0u;
+    // Rows that hold written keys. Bounding the tensor here keeps a tile's
+    // masked tail from reading rows no prefill has written yet, whose contents
+    // could be non-finite and poison the weighted sum even at weight zero.
+    const uint physical_rows =
+        ring_cap != 0u ? min(ring_cap, p.kvValidCount) : p.kvValidCount;
+
+    // The group's key range: the earliest token's window start, and the
+    // furthest visible key of any valid token.
+    uint group_first = 0xFFFFFFFFu;
+    uint group_last = 0u;
+    for (uint token = 0u; token < valid_tokens; ++token) {
+        const uint abs_q = p.startPosition + query_start + token;
+        const uint first = (p.slidingWindow != 0u && abs_q + 1u > p.slidingWindow)
+            ? abs_q + 1u - p.slidingWindow
+            : 0u;
+        group_first = min(group_first, first);
+        group_last = max(group_last, prefill_attention_last_exclusive(p, abs_q));
+    }
+    if (valid_tokens == 0u) { group_first = 0u; }
+
+    for (uint linear = lid;
+         linear < uint(kTuffTensorOpsOutputs * kTuffTensorOpsHeadDim);
+         linear += threads) {
+        const uint output_row =
+            linear / uint(kTuffTensorOpsHeadDim);
+        const uint d = linear % uint(kTuffTensorOpsHeadDim);
+        const uint token = output_row / heads_per_group;
+        if (token < valid_tokens) {
+            query_tile[linear] = Q[
+                (query_start + token) * p.qTokenStrideElements
+                + (qh_start + output_row % heads_per_group) * p.headDim
+                + d];
+        } else {
+            query_tile[linear] = half(0.0f);
+        }
+    }
+    if (lid < uint(kTuffTensorOpsOutputs)) {
+        row_max[lid] = -INFINITY;
+        row_sum[lid] = 0.0f;
+        row_old_scale[lid] = 0.0f;
+    }
+    threadgroup_barrier(mem_flags::mem_threadgroup);
+
+    threadgroup_half_tensor query_tensor(
+        query_tile,
+        dextents<int32_t, 2>(
+            kTuffTensorOpsHeadDim,
+            kTuffTensorOpsOutputs),
+        array<int32_t, 2>({1, kTuffTensorOpsHeadDim}));
+    threadgroup_float_tensor weight_tensor(
+        weight_tile,
+        dextents<int32_t, 2>(
+            kTuffTensorOpsKeys,
+            kTuffTensorOpsOutputs),
+        array<int32_t, 2>({1, kTuffTensorOpsKeys}));
+    device_half_tensor key_tensor(
+        K + kvh * p.headDim,
+        dextents<int32_t, 2>(
+            int32_t(p.headDim),
+            int32_t(physical_rows)),
+        array<int32_t, 2>({1, int32_t(p.kvTokenStrideElements)}));
+    device_half_tensor value_tensor(
+        V + kvh * p.headDim,
+        dextents<int32_t, 2>(
+            int32_t(p.headDim),
+            int32_t(physical_rows)),
+        array<int32_t, 2>({1, int32_t(p.kvTokenStrideElements)}));
+
+    auto query_slice = query_tensor.slice(0, 0);
+    auto first_value_slice = value_tensor.slice(0, 0);
+    auto output_accumulator =
+        pv_op.template get_destination_cooperative_tensor<
+            decltype(weight_tensor), decltype(first_value_slice), float>();
+    #pragma clang loop unroll(full)
+    for (int element = 0;
+         element < output_accumulator.get_capacity();
+         ++element) {
+        if (output_accumulator.is_valid_element(element)) {
+            output_accumulator[element] = 0.0f;
+        }
+    }
+
+    uint tile_keys = 0u;
+    for (uint key_start = group_first;
+         key_start < group_last;
+         key_start += tile_keys) {
+        const uint physical_start = ring_cap != 0u ? key_start % ring_cap : key_start;
+        tile_keys = min(uint(kTuffTensorOpsKeys), group_last - key_start);
+        if (ring_cap != 0u) {
+            tile_keys = min(tile_keys, ring_cap - physical_start);
+        }
+        auto key_slice = key_tensor.slice(0, int32_t(physical_start));
+        auto score_product =
+            qk_op.template get_destination_cooperative_tensor<
+                decltype(query_slice), decltype(key_slice), float>();
+        #pragma clang loop unroll(full)
+        for (int element = 0;
+             element < score_product.get_capacity();
+             ++element) {
+            if (score_product.is_valid_element(element)) {
+                score_product[element] = 0.0f;
+            }
+        }
+        qk_op.run(query_slice, key_slice, score_product);
+
+        #pragma clang loop unroll(full)
+        for (int element = 0;
+             element < score_product.get_capacity();
+             ++element) {
+            if (!score_product.is_valid_element(element)) continue;
+            const auto position =
+                score_product.get_multidimensional_index(element);
+            const uint key_column = uint(position[0]);
+            const uint output_row = uint(position[1]);
+            score_tile[
+                output_row * uint(kTuffTensorOpsKeys) + key_column] =
+                score_product[element] * p.scale;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        if (lid < uint(kTuffTensorOpsOutputs)) {
+            const uint output_row = lid;
+            const uint token = output_row / heads_per_group;
+            // Columns [visible_start, visible_end) of this tile are keys the
+            // row may attend to.
+            uint visible_start = 0u;
+            uint visible_end = 0u;
+            if (token < valid_tokens) {
+                const uint abs_q = p.startPosition + query_start + token;
+                const uint row_first =
+                    (p.slidingWindow != 0u && abs_q + 1u > p.slidingWindow)
+                        ? abs_q + 1u - p.slidingWindow
+                        : 0u;
+                const uint row_last = prefill_attention_last_exclusive(p, abs_q);
+                const uint lo = max(row_first, key_start);
+                const uint hi = min(row_last, key_start + tile_keys);
+                if (hi > lo) {
+                    visible_start = lo - key_start;
+                    visible_end = hi - key_start;
+                }
+            }
+
+            float tile_max = -INFINITY;
+            for (uint key = visible_start; key < visible_end; ++key) {
+                tile_max = max(
+                    tile_max,
+                    score_tile[
+                        output_row * uint(kTuffTensorOpsKeys) + key]);
+            }
+            const float next_max = max(row_max[output_row], tile_max);
+            const float old_scale = row_sum[output_row] > 0.0f
+                ? fast::exp(row_max[output_row] - next_max)
+                : 0.0f;
+            float tile_sum = 0.0f;
+            for (uint key = 0u;
+                 key < uint(kTuffTensorOpsKeys);
+                 ++key) {
+                const float weight = key >= visible_start && key < visible_end
+                    ? fast::exp(
+                        score_tile[
+                            output_row * uint(kTuffTensorOpsKeys) + key]
+                        - next_max)
+                    : 0.0f;
+                weight_tile[
+                    output_row * uint(kTuffTensorOpsKeys) + key] = weight;
+                tile_sum += weight;
+            }
+            row_old_scale[output_row] = old_scale;
+            row_sum[output_row] =
+                row_sum[output_row] * old_scale + tile_sum;
+            row_max[output_row] = next_max;
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+
+        auto value_slice = value_tensor.slice(0, int32_t(physical_start));
+        auto output_product =
+            pv_op.template get_destination_cooperative_tensor<
+                decltype(weight_tensor), decltype(value_slice), float>();
+        #pragma clang loop unroll(full)
+        for (int element = 0;
+             element < output_product.get_capacity();
+             ++element) {
+            if (output_product.is_valid_element(element)) {
+                output_product[element] = 0.0f;
+            }
+        }
+        pv_op.run(weight_tensor, value_slice, output_product);
+        #pragma clang loop unroll(full)
+        for (int element = 0;
+             element < output_accumulator.get_capacity();
+             ++element) {
+            if (!output_accumulator.is_valid_element(element)
+                || !output_product.is_valid_element(element)) {
+                continue;
+            }
+            const auto position =
+                output_accumulator.get_multidimensional_index(element);
+            const uint output_row = uint(position[1]);
+            output_accumulator[element] =
+                fma(
+                    1.0f,
+                    output_product[element],
+                    output_accumulator[element] * row_old_scale[output_row]);
+        }
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+    }
+
+    #pragma clang loop unroll(full)
+    for (int element = 0;
+         element < output_accumulator.get_capacity();
+         ++element) {
+        if (!output_accumulator.is_valid_element(element)) continue;
+        const auto position =
+            output_accumulator.get_multidimensional_index(element);
+        const uint d = uint(position[0]);
+        const uint output_row = uint(position[1]);
+        const uint token = output_row / heads_per_group;
+        if (token < valid_tokens) {
+            const float denominator = row_sum[output_row];
+            O[
+                (query_start + token) * p.oTokenStrideElements
+                + (qh_start + output_row % heads_per_group) * p.headDim
+                + d] = denominator > 0.0f
+                    ? half(output_accumulator[element] / denominator)
+                    : half(0.0f);
+        }
+    }
+}
+
+#define TUFF_ATTENTION_KERNEL(NAME, HEAD_DIM, HEADS_PER_GROUP)     \
+kernel void NAME(                                                          \
+    device const half* Q [[buffer(0)]],                                    \
+    device half* K [[buffer(1)]],                                          \
+    device half* V [[buffer(2)]],                                          \
+    device half* O [[buffer(3)]],                                          \
+    constant PrefillAttentionParams& p [[buffer(4)]],                      \
+    uint3 tg [[threadgroup_position_in_grid]],                             \
+    uint lid [[thread_index_in_threadgroup]],                              \
+    uint3 threads3 [[threads_per_threadgroup]]                             \
+) {                                                                        \
+    threadgroup half query_tile[kTuffTensorOpsOutputs * (HEAD_DIM)];    \
+    threadgroup float score_tile[                                          \
+        kTuffTensorOpsOutputs * kTuffTensorOpsKeys];                 \
+    threadgroup float weight_tile[                                         \
+        kTuffTensorOpsOutputs * kTuffTensorOpsKeys];                 \
+    threadgroup float row_max[kTuffTensorOpsOutputs];                   \
+    threadgroup float row_sum[kTuffTensorOpsOutputs];                   \
+    threadgroup float row_old_scale[kTuffTensorOpsOutputs];             \
+    tuff_attention_2d_validity_v2_impl<                  \
+        HEAD_DIM, HEADS_PER_GROUP>(                                        \
+        Q, K, V, O, p, tg, lid, threads3.x,                                \
+        query_tile, score_tile, weight_tile,                               \
+        row_max, row_sum, row_old_scale);                                  \
+}
+
+// The original Gemma 4 26B-A4B shape keeps its name so benchmark and
+// diagnostic paths that reference it are unchanged.
+TUFF_ATTENTION_KERNEL(tuff_attention_2d_validity_v2, 512, 8)
+TUFF_ATTENTION_KERNEL(tuff_attention_2d_g4_d512, 512, 4)
+TUFF_ATTENTION_KERNEL(tuff_attention_2d_g8_d256, 256, 8)
+TUFF_ATTENTION_KERNEL(tuff_attention_2d_g4_d256, 256, 4)
+TUFF_ATTENTION_KERNEL(tuff_attention_2d_g2_d256, 256, 2)
+TUFF_ATTENTION_KERNEL(tuff_attention_2d_g2_d128, 128, 2)
+
+#undef TUFF_ATTENTION_KERNEL
+
+#endif

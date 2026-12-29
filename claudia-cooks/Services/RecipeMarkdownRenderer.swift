@@ -101,6 +101,24 @@ enum RecipeMarkdownRenderer {
         #"\bstorage:|\bstor(?:e|es|ed|ing)\b(?![- ]?(?:bought|brand|cupboard))|refrigerat|fridge|leftover|chill overnight"#
     )
 
+    //* a saved page with the label and title line the app writes, or nil when it doesn't open with a title
+    static func retitled(_ markdown: String, title: String, framework: RecipeFramework) -> String? {
+        var lines = markdown.components(separatedBy: "\n")
+        func dropBlankLines() { lines = Array(lines.drop { $0.allSatisfy(\.isWhitespace) }) }
+        dropBlankLines()
+        let labels = ([framework.title] + framework.legacyTitles).map { $0.uppercased() }
+        if let line = lines.first?.trimmingCharacters(in: .whitespaces), line.hasPrefix("<p class=\"framework-label\"") || labels.contains(line) {
+            lines.removeFirst()
+            dropBlankLines()
+        }
+        guard let line = lines.first, titleLine.matches(line) else { return nil }
+        lines.removeFirst()
+        dropBlankLines()
+        return [frameworkHeader(framework), htmlTitle(title, framework: framework), lines.joined(separator: "\n")].joined(separator: "\n\n")
+    }
+
+    private static let titleLine = ModelPattern(#"^\s*(?:#\s+\S.*|<h1\b[^>]*>.*</h1>\s*)$"#)
+
     private static func renderDocument(
         framework: RecipeFramework,
         content: () -> [String]

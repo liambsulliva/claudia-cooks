@@ -138,6 +138,7 @@ for language in Language.allCases {
     precondition(language.promptOpening.contains(language.promptLanguageName) && language.lineFormatReminder.contains(language.promptLanguageName))
     for marker in ["\nT: ", "\nS: ", "\nI:", "\nP:", "\nK:", "\nN: "] { precondition(prompt.contains(marker), marker) }
     precondition((language.promptOpening + language.lineFormatReminder).count < 240)
+    precondition(prompt.contains(RecipeFramework.oilRule) && !prompt.contains("pepper, oil"), "the pantry staples name an oil")
 }
 
 // a request can name the language to write in, and one that only names a cuisine does not

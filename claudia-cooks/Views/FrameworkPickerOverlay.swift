@@ -8,6 +8,7 @@ import SwiftUI
 struct FrameworkPickerOverlay: View {
     let onSelect: (RecipeFramework) -> Void
     let onClose: () -> Void
+    var onChooseFile: (() -> Void)?
 
     var body: some View {
         ZStack {
@@ -29,16 +30,13 @@ struct FrameworkPickerOverlay: View {
     }
 
     private var pickerPane: some View {
-        RecipeFrameworksSection(onClose: onClose, onSelect: onSelect)
+        RecipeFrameworksSection(onClose: onClose, onChooseFile: onChooseFile, onSelect: onSelect)
             .padding(28)
             .frame(maxWidth: 900)
             .background {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(Color.appRaised)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
+                UnevenRoundedRectangle.leafDialog
+                    .fill(Color.appBackground)
+                    .shadow(color: .black.opacity(0.25), radius: 30, y: 14)
             }
             .accessibilityAddTraits(.isModal)
             .transition(.scale(scale: 0.98).combined(with: .opacity))

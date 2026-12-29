@@ -24,6 +24,8 @@ struct AppSettingsView: View {
                 }
         }
         .frame(width: 780, height: 620)
+        .foregroundStyle(Color.appText)
+        .tint(.appControl)
         .background(Color.appBackground)
         .themedWindowBackground()
     }
@@ -40,8 +42,8 @@ private struct GeneralSettingsView: View {
     @State private var preferenceError: String?
 
     var body: some View {
-        Form {
-            Section("Saved Preferences") {
+        SettingsPage {
+            SettingsSection("Saved Preferences") {
                 Text("Claudia learns up to \(RecipePreferenceCache.maxPromptBullets) cooking notes from your recipe edits and includes them in future generations.")
                     .foregroundStyle(Color.appSecondaryText)
 
@@ -59,10 +61,10 @@ private struct GeneralSettingsView: View {
                             } label: {
                                 Label("Remove Preference", systemImage: "xmark.circle.fill")
                                     .labelStyle(.iconOnly)
+                                    .modifier(HoverInk())
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.press)
                             .clickablePointer()
-                            .foregroundStyle(Color.appSecondaryText)
                             .help("Remove this preference note")
                         }
                     }
@@ -77,26 +79,26 @@ private struct GeneralSettingsView: View {
                         Button("Clear Preferences", role: .destructive) {
                             showClearPreferencesConfirm = true
                         }
+                        .buttonStyle(.leaf(.destructive))
                         .clickablePointer()
-                        .controlSize(.small)
                     }
                 }
 
                 if let preferenceError {
                     Label(preferenceError, systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.appWarning)
                 }
             }
 
-            Section("Nutrition") {
+            SettingsSection("Nutrition") {
                 Text("When enabled, Claudia estimates per-serving calories, protein, carbs, and fat after generating the recipe.")
                     .foregroundStyle(Color.appSecondaryText)
 
                 Toggle("Macro calculations", isOn: $macroCalculationsEnabled)
             }
 
-            Section("Recipe Language") {
+            SettingsSection("Recipe Language") {
                 Text("Claudia writes recipes in this language, even when you type a request in another one.")
                     .foregroundStyle(Color.appSecondaryText)
 
@@ -106,18 +108,24 @@ private struct GeneralSettingsView: View {
                     }
             }
 
-            Section("Recipe Measurements") {
+            SettingsSection("Recipe Measurements") {
                 Text("Choose the units for new recipes and for the recipe open in the editor.")
                     .foregroundStyle(Color.appSecondaryText)
 
-                Picker("Measurement units", selection: $preferredMeasurementSystem) {
-                    Text("No preference").tag(Optional<CookingMeasurementSystem>.none)
+                HStack(alignment: .top, spacing: 12) {
+                    Text("Measurement units")
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 12)
+                    Picker("Measurement units", selection: $preferredMeasurementSystem) {
+                        Text("No preference").tag(Optional<CookingMeasurementSystem>.none)
 
-                    ForEach(CookingMeasurementSystem.allCases) { system in
-                        Text(system.settingsTitle).tag(Optional(system))
+                        ForEach(CookingMeasurementSystem.allCases) { system in
+                            Text(system.settingsTitle).tag(Optional(system))
+                        }
                     }
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
                 }
-                .pickerStyle(.radioGroup)
 
                 if let preferredMeasurementSystem {
                     Text(preferredMeasurementSystem.settingsDetail)
@@ -126,9 +134,6 @@ private struct GeneralSettingsView: View {
                 }
             }
         }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .padding(24)
         .onAppear {
             savedPreferences = RecipePreferenceCache.cachedPreferenceBullets()
         }

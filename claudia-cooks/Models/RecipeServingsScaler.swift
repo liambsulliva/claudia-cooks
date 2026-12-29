@@ -63,6 +63,8 @@ enum RecipeServingsScaler {
         let quantity = ingredient.quantity?.trimmingCharacters(in: .whitespaces) ?? ""
         let line = quantity.isEmpty ? ingredient.name : quantity + " " + ingredient.name
         let edits = edits(in: line[...], by: factor, changesNoun: changesNoun)
+        // an amount with no number, as in salt to taste, stays apart from the name
+        guard !edits.isEmpty else { return scaled }
         guard !quantity.isEmpty, let amount = edits.first else {
             scaled.name = apply(edits, to: line[...])
             return scaled

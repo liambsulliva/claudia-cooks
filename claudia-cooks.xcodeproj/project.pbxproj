@@ -17,6 +17,14 @@
 		3B3F00092FCAA00000588A05 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B3F00212FCAA00000588A05 /* main.swift */; };
 		3B3F000A2FCAA00000588A05 /* TurboFieldfareServer in Embed TurboFieldfare Helper */ = {isa = PBXBuildFile; fileRef = 3B3F00202FCAA00000588A05 /* TurboFieldfareServer */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		3B3F000B2FCAA00000588A05 /* TurboFieldfareKit_TurboFieldfare.bundle in Copy TurboFieldfare Metal Bundle */ = {isa = PBXBuildFile; fileRef = 3B3F00242FCAA00000588A05 /* TurboFieldfareKit_TurboFieldfare.bundle */; };
+		3B5A00202FE1000000588A05 /* MLXLLM in Frameworks */ = {isa = PBXBuildFile; productRef = 3B5A00302FE1000000588A05 /* MLXLLM */; };
+		3B5A00212FE1000000588A05 /* MLXLMCommon in Frameworks */ = {isa = PBXBuildFile; productRef = 3B5A00312FE1000000588A05 /* MLXLMCommon */; };
+		3B5A00222FE1000000588A05 /* HuggingFace in Frameworks */ = {isa = PBXBuildFile; productRef = 3B5A00322FE1000000588A05 /* HuggingFace */; };
+		3B5A00232FE1000000588A05 /* Tokenizers in Frameworks */ = {isa = PBXBuildFile; productRef = 3B5A00332FE1000000588A05 /* Tokenizers */; };
+		3B5A00242FE1000000588A05 /* TurboFieldfareRepackCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3B5A00342FE1000000588A05 /* TurboFieldfareRepackCore */; };
+		3B5A00252FE1000000588A05 /* TurboFieldfare in Frameworks */ = {isa = PBXBuildFile; productRef = 3B5A00352FE1000000588A05 /* TurboFieldfare */; };
+		3B5A00262FE1000000588A05 /* TurboFieldfareServerCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3B5A00362FE1000000588A05 /* TurboFieldfareServerCore */; };
+		3B5B00202FE1000000588A05 /* ClaudiaTimers.appex in Embed Timers */ = {isa = PBXBuildFile; fileRef = 3B5B00022FE1000000588A05 /* ClaudiaTimers.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,6 +34,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 3B3F00402FCAA00000588A05;
 			remoteInfo = TurboFieldfareServer;
+		};
+		3B5B00212FE1000000588A05 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3B1AAE572FCA988100588A05 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 3B5B00012FE1000000588A05;
+			remoteInfo = "claudia-cooks-ios-timers";
 		};
 /* End PBXContainerItemProxy section */
 
@@ -52,6 +67,17 @@
 			name = "Copy TurboFieldfare Metal Bundle";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		3B5B00222FE1000000588A05 /* Embed Timers */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				3B5B00202FE1000000588A05 /* ClaudiaTimers.appex in Embed Timers */,
+			);
+			name = "Embed Timers";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -60,12 +86,115 @@
 		3B3F00212FCAA00000588A05 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		3B3F00222FCAA00000588A05 /* TurboFieldfareHelper.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = TurboFieldfareHelper.entitlements; sourceTree = "<group>"; };
 		3B3F00242FCAA00000588A05 /* TurboFieldfareKit_TurboFieldfare.bundle */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TurboFieldfareKit_TurboFieldfare.bundle; sourceTree = BUILT_PRODUCTS_DIR; };
+		3B5A00022FE1000000588A05 /* Claudia Cooks.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Claudia Cooks.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		3B5B00022FE1000000588A05 /* ClaudiaTimers.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ClaudiaTimers.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		3B5A000A2FE1000000588A05 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				App/AppWindowMetrics.swift,
+				Services/RecipeImport/RecipePromisedFiles.swift,
+				Services/RecipeLibraryDirectoryWatcher.swift,
+				Services/TurboFieldfare/TurboFieldfareServerController.swift,
+				Utilities/ClickAwayFocus.swift,
+				Utilities/CommandKeyHold.swift,
+				Utilities/HorizontalArrowKeyMonitor.swift,
+				Utilities/WindowChrome.swift,
+				Views/AppSettingsView.swift,
+				Views/ChipModal.swift,
+				Views/ClickablePointer.swift,
+				Views/ContentView.swift,
+				Views/DiaryExportModal.swift,
+				Views/DonationButton.swift,
+				Views/FileSystemSection.swift,
+				Views/FrameworkBuildScreenLayout.swift,
+				Views/FrameworkBuilderPanel.swift,
+				Views/FrameworkCardButton.swift,
+				Views/FrameworkDetailView.swift,
+				Views/FrameworkPickerOverlay.swift,
+				Views/GhostButtonStyle.swift,
+				Views/HangingTimers.swift,
+				Views/IngredientBentoGrid.swift,
+				Views/IngredientCategorySection.swift,
+				Views/IngredientContextSection.swift,
+				Views/IngredientGraphView.swift,
+				Views/IngredientModal.swift,
+				Views/IngredientOptionChip.swift,
+				Views/IngredientTagRows.swift,
+				Views/IngredientVariantMenuPresentation.swift,
+				Views/MLXModelSetupSheet.swift,
+				Views/MeasurementUnitToggle.swift,
+				Views/MiseEnPlaceDock.swift,
+				Views/ModelSettingsView.swift,
+				Views/PopupMenuButton.swift,
+				Views/PopupMenuPlacement.swift,
+				Views/PromptQueueStack.swift,
+				Views/RecipeDropZone.swift,
+				Views/RecipeFrameworksSection.swift,
+				Views/RecipeLanguagePicker.swift,
+				Views/RecipeOriginalView.swift,
+				Views/ScreenModePicker.swift,
+				Views/ServingsPicker.swift,
+				Views/SettingsMenuPicker.swift,
+				Views/SettingsSection.swift,
+				Views/StackedPaperPreview.swift,
+				Views/ThemePicker.swift,
+				"claudia-cooks.entitlements",
+				"claudia-cooksApp.swift",
+			);
+			target = 3B5A00012FE1000000588A05 /* claudia-cooks-ios */;
+		};
+		3B5A000B2FE1000000588A05 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				"claudia-cooks-ios.entitlements",
+			);
+			target = 3B5A00012FE1000000588A05 /* claudia-cooks-ios */;
+		};
+		3B5B000A2FE1000000588A05 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				KitchenTimerActivity.swift,
+			);
+			target = 3B5A00012FE1000000588A05 /* claudia-cooks-ios */;
+		};
+		3B5B000B2FE1000000588A05 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 3B5B00012FE1000000588A05 /* claudia-cooks-ios-timers */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		3B1AAE612FCA988100588A05 /* claudia-cooks */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				3B5A000A2FE1000000588A05 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+			);
 			path = "claudia-cooks";
+			sourceTree = "<group>";
+		};
+		3B5A00032FE1000000588A05 /* claudia-cooks-ios */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				3B5A000B2FE1000000588A05 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+			);
+			path = "claudia-cooks-ios";
+			sourceTree = "<group>";
+		};
+		3B5B00032FE1000000588A05 /* claudia-cooks-ios-timers */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				3B5B000A2FE1000000588A05 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+				3B5B000B2FE1000000588A05 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
+			);
+			path = "claudia-cooks-ios-timers";
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -92,6 +221,27 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		3B5A00052FE1000000588A05 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				3B5A00202FE1000000588A05 /* MLXLLM in Frameworks */,
+				3B5A00212FE1000000588A05 /* MLXLMCommon in Frameworks */,
+				3B5A00222FE1000000588A05 /* HuggingFace in Frameworks */,
+				3B5A00232FE1000000588A05 /* Tokenizers in Frameworks */,
+				3B5A00242FE1000000588A05 /* TurboFieldfareRepackCore in Frameworks */,
+				3B5A00252FE1000000588A05 /* TurboFieldfare in Frameworks */,
+				3B5A00262FE1000000588A05 /* TurboFieldfareServerCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3B5B00052FE1000000588A05 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -99,6 +249,8 @@
 			isa = PBXGroup;
 			children = (
 				3B1AAE612FCA988100588A05 /* claudia-cooks */,
+				3B5A00032FE1000000588A05 /* claudia-cooks-ios */,
+				3B5B00032FE1000000588A05 /* claudia-cooks-ios-timers */,
 				3B3F00232FCAA00000588A05 /* TurboFieldfareHelper */,
 				3B1AAE602FCA988100588A05 /* Products */,
 			);
@@ -108,6 +260,8 @@
 			isa = PBXGroup;
 			children = (
 				3B1AAE5F2FCA988100588A05 /* Claudia Cooks.app */,
+				3B5A00022FE1000000588A05 /* Claudia Cooks.app */,
+				3B5B00022FE1000000588A05 /* ClaudiaTimers.appex */,
 				3B3F00202FCAA00000588A05 /* TurboFieldfareServer */,
 			);
 			name = Products;
@@ -175,6 +329,61 @@
 			productReference = 3B3F00202FCAA00000588A05 /* TurboFieldfareServer */;
 			productType = "com.apple.product-type.tool";
 		};
+		3B5A00012FE1000000588A05 /* claudia-cooks-ios */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3B5A00072FE1000000588A05 /* Build configuration list for PBXNativeTarget "claudia-cooks-ios" */;
+			buildPhases = (
+				3B5A00042FE1000000588A05 /* Sources */,
+				3B5A00052FE1000000588A05 /* Frameworks */,
+				3B5A00062FE1000000588A05 /* Resources */,
+				3B5B00222FE1000000588A05 /* Embed Timers */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3B5B00232FE1000000588A05 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				3B1AAE612FCA988100588A05 /* claudia-cooks */,
+				3B5A00032FE1000000588A05 /* claudia-cooks-ios */,
+				3B5B00032FE1000000588A05 /* claudia-cooks-ios-timers */,
+			);
+			name = "claudia-cooks-ios";
+			packageProductDependencies = (
+				3B5A00302FE1000000588A05 /* MLXLLM */,
+				3B5A00312FE1000000588A05 /* MLXLMCommon */,
+				3B5A00322FE1000000588A05 /* HuggingFace */,
+				3B5A00332FE1000000588A05 /* Tokenizers */,
+				3B5A00342FE1000000588A05 /* TurboFieldfareRepackCore */,
+				3B5A00352FE1000000588A05 /* TurboFieldfare */,
+				3B5A00362FE1000000588A05 /* TurboFieldfareServerCore */,
+			);
+			productName = "claudia-cooks-ios";
+			productReference = 3B5A00022FE1000000588A05 /* Claudia Cooks.app */;
+			productType = "com.apple.product-type.application";
+		};
+		3B5B00012FE1000000588A05 /* claudia-cooks-ios-timers */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3B5B00072FE1000000588A05 /* Build configuration list for PBXNativeTarget "claudia-cooks-ios-timers" */;
+			buildPhases = (
+				3B5B00042FE1000000588A05 /* Sources */,
+				3B5B00052FE1000000588A05 /* Frameworks */,
+				3B5B00062FE1000000588A05 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				3B5B00032FE1000000588A05 /* claudia-cooks-ios-timers */,
+			);
+			name = "claudia-cooks-ios-timers";
+			packageProductDependencies = (
+			);
+			productName = "claudia-cooks-ios-timers";
+			productReference = 3B5B00022FE1000000588A05 /* ClaudiaTimers.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -190,6 +399,12 @@
 					};
 					3B3F00402FCAA00000588A05 = {
 						CreatedOnToolsVersion = 26.5;
+					};
+					3B5A00012FE1000000588A05 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					3B5B00012FE1000000588A05 = {
+						CreatedOnToolsVersion = 27.3;
 					};
 				};
 			};
@@ -215,12 +430,28 @@
 			targets = (
 				3B1AAE5E2FCA988100588A05 /* claudia-cooks */,
 				3B3F00402FCAA00000588A05 /* TurboFieldfareServer */,
+				3B5A00012FE1000000588A05 /* claudia-cooks-ios */,
+				3B5B00012FE1000000588A05 /* claudia-cooks-ios-timers */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		3B1AAE5D2FCA988100588A05 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3B5A00062FE1000000588A05 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3B5B00062FE1000000588A05 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -245,6 +476,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		3B5A00042FE1000000588A05 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		3B5B00042FE1000000588A05 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -252,6 +497,11 @@
 			isa = PBXTargetDependency;
 			target = 3B3F00402FCAA00000588A05 /* TurboFieldfareServer */;
 			targetProxy = 3B3F00302FCAA00000588A05 /* PBXContainerItemProxy */;
+		};
+		3B5B00232FE1000000588A05 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 3B5B00012FE1000000588A05 /* claudia-cooks-ios-timers */;
+			targetProxy = 3B5B00212FE1000000588A05 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -386,7 +636,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = BQ2S2H874P;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -400,7 +650,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.liambsullivan.claudia-cooks";
 				PRODUCT_MODULE_NAME = claudia_cooks;
 				PRODUCT_NAME = "Claudia Cooks";
@@ -424,7 +674,7 @@
 				"CODE_SIGN_IDENTITY[sdk=macosx*]" = "-";
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = BQ2S2H874P;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -438,7 +688,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.0;
+				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.liambsullivan.claudia-cooks";
 				PRODUCT_MODULE_NAME = claudia_cooks;
 				PRODUCT_NAME = "Claudia Cooks";
@@ -486,6 +736,152 @@
 			};
 			name = Release;
 		};
+		3B5A00082FE1000000588A05 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "claudia-cooks-ios/claudia-cooks-ios.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = BQ2S2H874P;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "claudia-cooks-ios/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Claudia Cooks";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.food-and-drink";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Liam Sullivan";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.liambsullivan.claudia-cooks";
+				PRODUCT_MODULE_NAME = claudia_cooks;
+				PRODUCT_NAME = "Claudia Cooks";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		3B5A00092FE1000000588A05 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "claudia-cooks-ios/claudia-cooks-ios.entitlements";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = BQ2S2H874P;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "claudia-cooks-ios/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Claudia Cooks";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.food-and-drink";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Liam Sullivan";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.liambsullivan.claudia-cooks";
+				PRODUCT_MODULE_NAME = claudia_cooks;
+				PRODUCT_NAME = "Claudia Cooks";
+				SDKROOT = iphoneos;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		3B5B00082FE1000000588A05 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = BQ2S2H874P;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "claudia-cooks-ios-timers/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Claudia Cooks";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.liambsullivan.claudia-cooks.timers";
+				PRODUCT_NAME = ClaudiaTimers;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		3B5B00092FE1000000588A05 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = arm64;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = BQ2S2H874P;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "claudia-cooks-ios-timers/Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = "Claudia Cooks";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "com.liambsullivan.claudia-cooks.timers";
+				PRODUCT_NAME = ClaudiaTimers;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -512,6 +908,24 @@
 			buildConfigurations = (
 				3B3F00442FCAA00000588A05 /* Debug */,
 				3B3F00452FCAA00000588A05 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		3B5A00072FE1000000588A05 /* Build configuration list for PBXNativeTarget "claudia-cooks-ios" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3B5A00082FE1000000588A05 /* Debug */,
+				3B5A00092FE1000000588A05 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		3B5B00072FE1000000588A05 /* Build configuration list for PBXNativeTarget "claudia-cooks-ios-timers" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3B5B00082FE1000000588A05 /* Debug */,
+				3B5B00092FE1000000588A05 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -584,6 +998,41 @@
 			productName = TurboFieldfare;
 		};
 		3B3F00172FCAA00000588A05 /* TurboFieldfareServerCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3B3F01032FCAA00000588A05 /* XCLocalSwiftPackageReference "Packages/TurboFieldfareKit" */;
+			productName = TurboFieldfareServerCore;
+		};
+		3B5A00302FE1000000588A05 /* MLXLLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3B3F01002FCAA00000588A05 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLLM;
+		};
+		3B5A00312FE1000000588A05 /* MLXLMCommon */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3B3F01002FCAA00000588A05 /* XCRemoteSwiftPackageReference "mlx-swift-lm" */;
+			productName = MLXLMCommon;
+		};
+		3B5A00322FE1000000588A05 /* HuggingFace */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3B3F01012FCAA00000588A05 /* XCRemoteSwiftPackageReference "swift-huggingface" */;
+			productName = HuggingFace;
+		};
+		3B5A00332FE1000000588A05 /* Tokenizers */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3B3F01022FCAA00000588A05 /* XCRemoteSwiftPackageReference "swift-transformers" */;
+			productName = Tokenizers;
+		};
+		3B5A00342FE1000000588A05 /* TurboFieldfareRepackCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3B3F01032FCAA00000588A05 /* XCLocalSwiftPackageReference "Packages/TurboFieldfareKit" */;
+			productName = TurboFieldfareRepackCore;
+		};
+		3B5A00352FE1000000588A05 /* TurboFieldfare */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 3B3F01032FCAA00000588A05 /* XCLocalSwiftPackageReference "Packages/TurboFieldfareKit" */;
+			productName = TurboFieldfare;
+		};
+		3B5A00362FE1000000588A05 /* TurboFieldfareServerCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 3B3F01032FCAA00000588A05 /* XCLocalSwiftPackageReference "Packages/TurboFieldfareKit" */;
 			productName = TurboFieldfareServerCore;

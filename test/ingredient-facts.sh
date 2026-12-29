@@ -396,12 +396,12 @@ SWIFT
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
     Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/IngredientGraphPhysics.swift \
-    Utilities/AppPalette.swift Utilities/ThemeStore.swift \
+    Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Utilities/ThemeStore.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/IngredientGraphBuilder.swift \
     Services/IngredientContextArchive.swift Services/IngredientContextStore.swift Services/TypedIngredientFactsStore.swift \
     Services/RecipeGenerationLanguagePreferenceStore.swift Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift \
-    Views/IngredientModal.swift Views/IngredientIconView.swift Views/IngredientContextSection.swift \
+    ViewModels/IngredientUsage.swift Views/IngredientModal.swift Views/IngredientIconView.swift Views/IngredientContextSection.swift \
     Views/IngredientCategory+Style.swift Views/RecipeFramework+Style.swift \
-    Views/GhostButtonStyle.swift Views/ClickablePointer.swift Views/PopupMenu*.swift \
+    Views/GhostButtonStyle.swift Views/SolarIcon.swift Views/ClickablePointer.swift Views/PopupMenu*.swift \
     "$out/modal/main.swift" -o "$out/modal/test"
 "$out/modal/test" "$out/modal"

@@ -6,9 +6,49 @@
 
 import SwiftUI
 
+/// A lazy grid of chips that tells its card how tall it is from how many chips it holds.
+//! asked for its size, a lazy grid builds and measures its chips again for every width its card is offered
+struct ChipGrid<Chips: View>: View {
+    static var minimumChipWidth: CGFloat { 96 }
+    static var spacing: CGFloat { 7 }
+
+    let chipCount: Int
+    @ViewBuilder let chips: Chips
+
+    var body: some View {
+        ChipGridFrame(chipCount: chipCount, minimumChipWidth: Self.minimumChipWidth, spacing: Self.spacing) {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: Self.minimumChipWidth), spacing: Self.spacing)],
+                alignment: .leading,
+                spacing: Self.spacing
+            ) {
+                chips
+            }
+        }
+    }
+}
+
+private struct ChipGridFrame: UnalignedLayout {
+    let chipCount: Int
+    let minimumChipWidth: CGFloat
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let width = proposal.width, width.isFinite else {
+            return subviews.first?.sizeThatFits(proposal) ?? .zero
+        }
+        let columnCount = max(1, Int((width + spacing) / (minimumChipWidth + spacing)))
+        let rowCount = CGFloat((chipCount + columnCount - 1) / columnCount)
+        return CGSize(width: width, height: max(0, rowCount * (IngredientOptionChip.height + spacing) - spacing))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 struct IngredientCategorySection: View {
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let category: IngredientCategory
@@ -38,10 +78,6 @@ struct IngredientCategorySection: View {
     @State private var customDraft = ""
     @FocusState private var isCustomFieldFocused: Bool
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 96), spacing: 7)
-    ]
-
     private var isDimmedAtCap: Bool {
         isAtCategoryCap || isAtTotalCap
     }
@@ -67,7 +103,7 @@ struct IngredientCategorySection: View {
                             .font(.caption.weight(.medium))
                             .foregroundStyle(Color.appSecondaryText)
 
-                        LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                        ChipGrid(chipCount: group.options.count) {
                             ForEach(group.options, id: \.self) { option in
                                 IngredientOptionChip(
                                     option: option,
@@ -95,6 +131,7 @@ struct IngredientCategorySection: View {
                                         onToggleVariant(option, variant)
                                     }
                                 )
+                                .equatable()
                             }
                         }
                     }
@@ -106,25 +143,8 @@ struct IngredientCategorySection: View {
         .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background {
-            let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-            let tint = Color(nsColor: category.surfaceTint(isDark: colorScheme == .dark).nsColor)
-            ZStack {
-                shape.fill(Color.appSurface.opacity(0.45))
-                shape.fill(
-                    LinearGradient(
-                        colors: [
-                            tint.opacity(0.05),
-                            tint.opacity(0.02)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
+            UnevenRoundedRectangle.leaf(6, 22)
+                .fill(Color.appCard(for: category))
         }
         .onChange(of: customDraft) { _, newValue in
             if newValue.count > RecipeSelections.maxCustomItemLength {
@@ -140,28 +160,25 @@ struct IngredientCategorySection: View {
 
     private var header: some View {
         HStack(spacing: 7) {
-            Image(systemName: category.icon)
-                .font(.subheadline.weight(.semibold))
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(.primary, Color.appSecondaryText)
+            SolarIcon(category.icon, size: 17)
+                .foregroundStyle(category.signColor)
+                .accessibilityHidden(true)
 
-            Text(category.title)
-                .font(.headline)
-                .foregroundStyle(.primary)
+            Heading(category.title, size: 16)
 
             Spacer(minLength: 8)
 
             if selectionCount > 0 {
                 Text("\(selectionCount) / \(category.maxSelectionCount)")
                     .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(isAtCategoryCap ? Color.red.opacity(0.9) : Color.appSecondaryText)
+                    .foregroundStyle(isAtCategoryCap ? Color.appBad : Color.appText)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
                         isAtCategoryCap
-                            ? Color.red.opacity(0.14)
-                            : Color.primary.opacity(0.07),
-                        in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            ? Color.appBad.opacity(0.12)
+                            : Color.appFaint,
+                        in: .leafBadge
                     )
                     .accessibilityLabel("\(selectionCount) of \(category.maxSelectionCount) selected")
             }
@@ -174,7 +191,9 @@ struct IngredientCategorySection: View {
             + customItems.map { CustomChip(name: $0, isKept: false) }
 
         if !chips.isEmpty || isAddingCustom || canAddCustomItem {
-            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+            let chipCount = chips.count + (isAddingCustom || canAddCustomItem ? 1 : 0)
+
+            ChipGrid(chipCount: chipCount) {
                 ForEach(chips, id: \.self) { chip in
                     if chip.isKept {
                         keptItemChip(chip.name)
@@ -212,14 +231,11 @@ struct IngredientCategorySection: View {
     }
 
     private func customItemChip(_ item: String) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-
-        return HStack(spacing: 4) {
+        HStack(spacing: 4) {
             IngredientIconView(ingredient: item)
 
             Text(item)
                 .font(.caption.weight(.semibold))
-                .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .help(item)
@@ -229,6 +245,7 @@ struct IngredientCategorySection: View {
             ChipIconButton(
                 systemImage: "xmark",
                 label: "Remove \(item)",
+                tint: .appInk,
                 helpText: "Remove \(item) from this recipe."
             ) {
                 onRemoveCustomItem(item)
@@ -237,14 +254,12 @@ struct IngredientCategorySection: View {
         .padding(.leading, 8)
         .padding(.trailing, 5)
         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-        .background(category.accentColor.opacity(0.18), in: shape)
-        .overlay {
-            shape.strokeBorder(category.accentColor, lineWidth: 1.5)
-        }
+        .foregroundStyle(Color.appInk)
+        .background(category.accentColor, in: .leafChip)
     }
 
     private var addCustomButton: some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let shape = UnevenRoundedRectangle.leafChip
 
         return Button {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
@@ -254,25 +269,30 @@ struct IngredientCategorySection: View {
         } label: {
             Label("Custom", systemImage: "plus")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(Color.appSecondaryText)
                 .frame(maxWidth: .infinity, minHeight: 30)
                 .overlay {
                     shape.strokeBorder(
-                        Color.primary.opacity(0.20),
-                        style: StrokeStyle(lineWidth: 0.75, dash: [4, 3])
+                        Color.appText.opacity(0.38),
+                        style: StrokeStyle(lineWidth: 1, dash: [4, 3])
                     )
                 }
+                .contentShape(shape)
+                .modifier(HoverInk())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .clickablePointer()
-        .contentShape(shape)
+        .contentShape(.focusEffect, shape)
         .help("Add a custom \(category.title.lowercased()) ingredient (up to \(RecipeSelections.maxCustomItemLength) characters).")
     }
 
     private var customDraftField: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
 
-        return TextField("Add \(category.title.lowercased())", text: $customDraft)
+        return TextField(
+            "Add \(category.title.lowercased())",
+            text: $customDraft,
+            prompt: Text("Add \(category.title.lowercased())").foregroundStyle(Color.appSecondaryText)
+        )
             .textFieldStyle(.plain)
             .font(.caption)
             .focused($isCustomFieldFocused)
@@ -287,9 +307,9 @@ struct IngredientCategorySection: View {
             .contentShape(shape)
             .simultaneousGesture(TapGesture().onEnded { isCustomFieldFocused = true })
             .keepsTextFocus()
-            .background(Color.appInset.opacity(0.75), in: shape)
+            .background(Color.appInset, in: shape)
             .overlay {
-                shape.strokeBorder(category.accentColor, lineWidth: 1.5)
+                shape.strokeBorder(category.signColor, lineWidth: 1.5)
             }
     }
 

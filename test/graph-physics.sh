@@ -50,8 +50,21 @@ func rest(_ physics: inout IngredientGraphPhysics, rate: CGFloat = 60) {
     expect(physics.positions == final)
 }
 
+var smallestFit: CGFloat = 1, spill: CGFloat = 0, roomLeft = CGFloat.infinity
 func check(_ p: IngredientGraphPhysics, _ graph: IngredientGraphData, _ canvas: CGSize, _ seed: UInt64) {
     let s = p.scale
+    // the graph stays far from the edges of its space, and fits the view it opens in
+    if !graph.nodes.isEmpty {
+        let space = IngredientGraphPhysics.space(in: canvas), bounds = p.bounds
+        let left = min(bounds.minX - space.minX, space.maxX - bounds.maxX) / canvas.width
+        roomLeft = min(roomLeft, left, min(bounds.minY - space.minY, space.maxY - bounds.maxY) / canvas.height)
+        var view = IngredientGraphViewport(visible: CGRect(origin: .zero, size: canvas))
+        view.fit(bounds)
+        smallestFit = min(smallestFit, view.scale)
+        let shown = CGRect(origin: view.canvasPoint(for: bounds.origin), size: CGSize(width: bounds.width * view.scale, height: bounds.height * view.scale))
+        expect(IngredientGraphPhysics.area(in: canvas).insetBy(dx: -0.01, dy: -0.01).contains(shown), "outside the view \(seed), \(shown)")
+        spill = max(spill, -bounds.minX, bounds.maxX - canvas.width, -bounds.minY, bounds.maxY - canvas.height)
+    }
     let points = graph.nodes.map { p.position(of: $0.id)! }
     let frames = graph.nodes.enumerated().map { i, node in
         let r = graph.radius(for: node) * s
@@ -60,7 +73,6 @@ func check(_ p: IngredientGraphPhysics, _ graph: IngredientGraphData, _ canvas: 
     var total: CGFloat = 0
     for i in points.indices {
         let rect = frames[i]
-        expect(rect.minX >= 0 && rect.minY >= 70 && rect.maxX <= canvas.width && rect.maxY <= canvas.height, "outside \(seed)")
         var aligned = 0
         for j in (i + 1)..<points.count {
             let d = gap(points[i], points[j])
@@ -119,7 +131,8 @@ for seed in UInt64(1)...32 {
         expect(p.position(of: id) == point)
         if rendering && seed == 1 && [22,45].contains(step) { render(p, graph, size, "drag-\(step)", id) }
     }
-    expect(gap(original[foods[0]]!, p.position(of: foods[0])!) > 8, "neighbor stayed put")
+    let linked = graph.edges.filter { $0.sourceID == id || $0.targetID == id }.map { $0.sourceID == id ? $0.targetID : $0.sourceID }
+    expect(linked.map { gap(original[$0]!, p.position(of: $0)!) }.max()! > 8, "the linked nodes stayed put")
     p.release()
     for _ in 0..<15 { p.step(deltaTime: 1/60) }
     if rendering && seed == 1 { render(p, graph, size, "release") }
@@ -146,7 +159,8 @@ do {
     let target = p.position(of: "Tofu")!
     let start = CGPoint(x: target.x < size.width / 2 ? target.x + 260 : target.x - 260, y: target.y)
     let zone: CGFloat = 104
-    var deepest: CGFloat = 0, jump: CGFloat = 0, turn: CGFloat = 0
+    let circles: CGFloat = 44
+    var deepest: CGFloat = 0, circleOverlap: CGFloat = 0, jump: CGFloat = 0, turn: CGFloat = 0
     var last = target, lastMove = CGVector.zero
     func track() {
         let now = p.position(of: "Tofu")!
@@ -154,7 +168,9 @@ do {
         jump = max(jump, hypot(move.dx, move.dy))
         turn = max(turn, hypot(move.dx - lastMove.dx, move.dy - lastMove.dy))
         (last, lastMove) = (now, move)
-        deepest = max(deepest, zone - gap(now, p.position(of: "Rice")!))
+        let d = gap(now, p.position(of: "Rice")!)
+        deepest = max(deepest, zone - d)
+        circleOverlap = max(circleOverlap, circles - d)
     }
     for step in 1...40 {
         let t = CGFloat(step) / 40
@@ -164,13 +180,149 @@ do {
     }
     p.release()
     while !p.isSettled { p.step(deltaTime: 1 / 60); track() }
-    print("contact: sinks", deepest, "largest move in a frame", jump, "largest change between frames", turn)
-    expect(deepest > 12, "a dragged node can't sink into its neighbor")
+    print("contact: zone sink", deepest, "circle overlap", circleOverlap, "largest move in a frame", jump, "largest change between frames", turn)
+    expect(circleOverlap <= 0, "dragged node overlapped its neighbor")
+    expect(deepest < 12, "dragged node sank into its neighbor")
     expect(turn < 6, "contact is abrupt")
     expect(hypot(lastMove.dx, lastMove.dy) < 0.5, "stops with a snap")
 }
+
+// dragging a dense hub must not squeeze its neighbors' circles or labels together while held
+func hubGraph(_ linked: Int, _ extra: Int) -> IngredientGraphData {
+    let nodes = (0...(linked + extra)).map { i in
+        IngredientGraphNode(id: String(format: "n%03d", i), name: "Ingredient \(i)", amount: nil, category: nil, occurrenceCount: i == 0 ? 6 : i % 5 + 1)
+    }
+    var edges: [IngredientGraphEdge] = []
+    func link(_ a: Int, _ b: Int, _ c: Int) {
+        edges.append(IngredientGraphEdge(id: "\(a)-\(b)", sourceID: nodes[a].id, targetID: nodes[b].id, recipeCount: c))
+    }
+    for i in 1...linked {
+        link(0, i, i % 4 + 1)
+        if i > 1 { link(i - 1, i, 1) }
+        if i > 4 { link(i - 4, i, 1) }
+    }
+    for i in (linked + 1)..<(linked + extra + 1) {
+        link(i - 1, i, 1)
+        link(i - linked / 2, i, 1)
+    }
+    return IngredientGraphData(nodes: nodes, edges: edges)
+}
+
+func hubOverlap(_ p: IngredientGraphPhysics, _ g: IngredientGraphData) -> (circle: CGFloat, label: CGFloat) {
+    let s = p.scale
+    let q = g.nodes.map { p.position(of: $0.id)! }
+    let r = g.nodes.map { g.radius(for: $0) * s }
+    let labels = q.indices.map { i in CGRect(x: q[i].x - 50 * s, y: q[i].y + r[i] + 5 * s, width: 100 * s, height: 14 * s) }
+    var dc: CGFloat = 0, dl: CGFloat = 0
+    for i in q.indices {
+        for j in (i + 1)..<q.count {
+            let oc = (r[i] + r[j] - gap(q[i], q[j])) / s
+            if oc > 0 { dc = max(dc, oc) }
+            if labels[i].intersects(labels[j]) {
+                let inter = labels[i].intersection(labels[j])
+                dl = max(dl, min(inter.width, inter.height) / s)
+            }
+            let cx1 = min(max(q[i].x, labels[j].minX), labels[j].maxX)
+            let cy1 = min(max(q[i].y, labels[j].minY), labels[j].maxY)
+            dl = max(dl, (r[i] - hypot(q[i].x - cx1, q[i].y - cy1)) / s)
+            let cx2 = min(max(q[j].x, labels[i].minX), labels[i].maxX)
+            let cy2 = min(max(q[j].y, labels[i].minY), labels[i].maxY)
+            dl = max(dl, (r[j] - hypot(q[j].x - cx2, q[j].y - cy2)) / s)
+        }
+    }
+    return (dc, dl)
+}
+
+do {
+    let hub = hubGraph(26, 24)
+    let hubSize = CGSize(width: 1100, height: 800)
+    var worstCircle: CGFloat = 0, heldCircle: CGFloat = 0, heldLabel: CGFloat = 0, jitter: CGFloat = 0
+    for seed in UInt64(1)...4 {
+        var p = IngredientGraphPhysics(graph: hub, size: hubSize, seed: seed)
+        p.settle()
+        let s = p.scale
+        let origin = p.position(of: "n000")!
+        var last = p.positions
+        for frame in 1...180 {
+            let t = CGFloat(frame)
+            let at = frame <= 120
+                ? CGPoint(x: min(max(origin.x + 260 * sin(t / 19), 90), 1010), y: min(max(origin.y + 180 * sin(t / 13), 140), 700))
+                : p.position(of: "n000")!
+            p.hold("n000", at: at)
+            p.step(deltaTime: 1 / 60)
+            let now = p.positions
+            if frame > 165 {
+                for node in hub.nodes where node.id != "n000" {
+                    jitter = max(jitter, gap(now[node.id]!, last[node.id]!) / s)
+                }
+            }
+            last = now
+            let overlap = hubOverlap(p, hub)
+            worstCircle = max(worstCircle, overlap.circle)
+            if frame == 180 {
+                heldCircle = max(heldCircle, overlap.circle)
+                heldLabel = max(heldLabel, overlap.label)
+            }
+        }
+        p.release()
+        rest(&p)
+        check(p, hub, hubSize, seed)
+    }
+    print("hub drag: worst circle", worstCircle, "held circle", heldCircle, "held label", heldLabel, "jitter", jitter)
+    expect(worstCircle <= 2.0, "hub drag circles overlapped: \(worstCircle)")
+    expect(heldCircle <= 0.1, "held hub circles overlapped: \(heldCircle)")
+    expect(heldLabel <= 0.5, "held hub labels overlapped: \(heldLabel)")
+    expect(jitter < 4.0, "held hub jittered: \(jitter)")
+}
+// letting go keeps the spacing the graph had in hand, with no squeeze before it spreads again
+do {
+    func spacing(_ p: IngredientGraphPhysics, _ g: IngredientGraphData) -> CGFloat {
+        let q = g.nodes.map { p.position(of: $0.id)! }
+        let nearest = q.indices.map { i in q.indices.filter { $0 != i }.map { gap(q[i], q[$0]) }.min()! }
+        return nearest.reduce(0, +) / CGFloat(nearest.count) / p.scale
+    }
+    var squeeze: CGFloat = 0, worst: CGFloat = 0
+    for (g, id) in [(hubGraph(26, 24), "n000"), (hubGraph(26, 24), "n030"), (library(24), foods[2])] {
+        for seed in UInt64(1)...6 {
+            var p = IngredientGraphPhysics(graph: g, size: CGSize(width: 1100, height: 800), seed: seed)
+            p.settle()
+            let origin = p.position(of: id)!
+            let target = CGPoint(x: origin.x < 550 ? 900 : 200, y: 420)
+            for frame in 1...70 {
+                let t = min(1, CGFloat(frame) / 40)
+                p.hold(id, at: CGPoint(x: origin.x + (target.x - origin.x) * t, y: origin.y + (target.y - origin.y) * t))
+                p.step(deltaTime: 1 / 60)
+            }
+            let held = spacing(p, g)
+            p.release()
+            var tightest = held
+            while !p.isSettled {
+                p.step(deltaTime: 1 / 60)
+                tightest = min(tightest, spacing(p, g))
+                worst = max(worst, hubOverlap(p, g).circle)
+            }
+            squeeze = max(squeeze, 1 - tightest / min(held, spacing(p, g)))
+        }
+    }
+    print("release: tightest squeeze", squeeze, "circle overlap", worst)
+    expect(squeeze < 0.03, "nodes squeezed together after a release: \(squeeze)")
+    expect(worst <= 2, "circles overlapped after a release: \(worst)")
+}
 singleLinks /= CGFloat(graph.edges.filter { $0.recipeCount == 1 }.count * snapshots.count)
 sharedLinks /= CGFloat(graph.edges.filter { $0.recipeCount > 1 }.count * snapshots.count)
+for count in [80, 320] {
+    let p = IngredientGraphPhysics(graph: library(count), size: size, seed: 1)
+    print("looking ahead to rest,", count, "nodes", ContinuousClock().measure { _ = p.settled })
+    if rendering {
+        let wide = CGSize(width: 1212, height: 748), seen = IngredientGraphPhysics(graph: library(count), size: wide, seed: 1).settled
+        var view = IngredientGraphViewport(visible: CGRect(origin: .zero, size: wide))
+        view.fit(seen.bounds)
+        print("fit of", count, view.scale, seen.bounds)
+        render(seen, library(count), wide, "library-\(count)", hasHeader: true)
+    }
+}
+print("room left at the edges", roomLeft, "smallest fit", smallestFit, "furthest past the view unfitted", spill)
+expect(roomLeft > 0.15, "the graph came near the edge of its space: \(roomLeft)")
 print("mean distances", singleLinks, sharedLinks)
 expect(sharedLinks < singleLinks, "shared recipes did not bring nodes closer")
 for count in [0, 1, 3, 320] {
@@ -190,17 +342,28 @@ sed -n '7,14p' Views/FileSystemSection.swift > "$out/Graph.swift"
 cat Views/IngredientGraphView.swift >> "$out/Graph.swift"
 cat >> "$out/Graph.swift" <<'SWIFT'
 
-func render(_ physics: IngredientGraphPhysics, _ graph: IngredientGraphData, _ size: CGSize, _ name: String, _ held: String? = nil) {
-    let content = InteractiveIngredientGraphCanvas.snapshot(physics, graph, size, held)
+func render(_ physics: IngredientGraphPhysics, _ graph: IngredientGraphData, _ size: CGSize, _ name: String, _ held: String? = nil, hasHeader: Bool = false) {
+    let content = ZStack(alignment: .top) {
+        InteractiveIngredientGraphCanvas.snapshot(physics, graph, size, held)
+        if hasHeader { IngredientGraphView.header(graph) }
+    }
     let renderer = ImageRenderer(content: content.background(Color.appBackground).environment(\.colorScheme, .light))
     let image = renderer.nsImage!
     let png = NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
     try! png.write(to: URL(fileURLWithPath: "../graph-shots/\(name).png"))
 }
 
+extension IngredientGraphView {
+    static func header(_ graph: IngredientGraphData) -> some View {
+        var view = Self(recipes: [])
+        view._graph = State(initialValue: graph)
+        return view.graphHUD
+    }
+}
+
 extension InteractiveIngredientGraphCanvas {
     static func snapshot(_ p: IngredientGraphPhysics, _ graph: IngredientGraphData, _ size: CGSize, _ held: String?) -> some View {
-        var canvas = Self(graph: graph, highlightedNodeIDs: nil, coveredEdges: EdgeInsets(), focusedNodeID: .constant(nil), focusRequestID: 0, onNodeClick: nil)
+        var canvas = Self(graph: graph, highlightedNodeIDs: nil, coveredEdges: EdgeInsets(), focusedNodeID: .constant(nil), focusRequestID: 0, onNodeClick: nil, onNodeShake: { _ in nil })
         canvas._physics = State(initialValue: p)
         canvas._draggingNodeID = State(initialValue: held)
         return canvas.graphContent(visible: CGRect(origin: .zero, size: size))
@@ -210,7 +373,7 @@ SWIFT
 swiftc -O -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \
     Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/IngredientGraphPhysics.swift \
-    Utilities/IngredientGraphPress.swift Utilities/ThemeStore.swift Utilities/AppPalette.swift Views/IngredientCategory+Style.swift Views/ClickablePointer.swift "$out/Icons.swift" \
+    Services/RecipeGenerationLanguagePreferenceStore.swift Utilities/IngredientGraphPress.swift Utilities/ThemeStore.swift Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Views/IngredientCategory+Style.swift Views/ClickablePointer.swift "$out/Icons.swift" \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
     Services/IngredientGraphBuilder.swift "$out/Graph.swift" "$out/main.swift" -o "$out/test"
 "$out/test"

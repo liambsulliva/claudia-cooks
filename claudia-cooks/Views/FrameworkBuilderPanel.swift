@@ -56,25 +56,19 @@ struct FrameworkBuilderPanel: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 10) {
-            Image(systemName: framework.icon)
-                .font(.system(size: 16, weight: .semibold))
-                .symbolRenderingMode(.palette)
-                .foregroundStyle(.primary, Color.appSecondaryText)
+            SolarIcon(framework.icon, size: 20)
+                .foregroundStyle(Color.appInk)
                 .frame(width: 34, height: 34)
-                .background(
-                    framework.accentColor.opacity(0.14),
-                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                )
+                .background(framework.accentColor, in: .leafTile)
+                .accessibilityHidden(true)
 
             // both lines fit between the top and bottom edges of the icon tile
             VStack(alignment: .leading, spacing: 0) {
-                Text(framework.title)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
+                Heading(framework.title, size: 19)
 
                 Text(framework.dishExamples)
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.appSecondaryText)
             }
             .lineLimit(1)
             .frame(height: 34)
@@ -96,21 +90,14 @@ struct FrameworkBuilderPanel: View {
 
                 if viewModel.mlxSetup.modelAvailability != nil, !viewModel.mlxSetup.showModelSetupSheet {
                     Button("Choose Model…", action: viewModel.mlxSetup.presentModelSetup)
+                        .buttonStyle(.leaf)
                         .clickablePointer()
-                        .controlSize(.small)
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                Color.appSurface.opacity(0.6),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-            .overlay {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.5)
-            }
+            .background(Color.appSurface, in: .leafAction)
         }
     }
 }

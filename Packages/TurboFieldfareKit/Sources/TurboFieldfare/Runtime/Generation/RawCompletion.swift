@@ -461,7 +461,7 @@ private func sampleOnce(scratch: RawCompletionScratch, context: MetalContext,
     scratch.sampler.sample(commandBuffer: cb, logits: scratch.logits, probs: scratch.probs,
                            history: history, config: config, position: position,
                            outToken: scratch.outToken)
-    cb.commit(); cb.waitUntilCompleted()
+    GPUGate.shared.commit(cb); cb.waitUntilCompleted()
     try checkCommandBufferError(cb)
     return Int32(bitPattern: scratch.outToken.contents().load(as: UInt32.self))
 }

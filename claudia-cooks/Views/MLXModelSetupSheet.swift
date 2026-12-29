@@ -14,8 +14,8 @@ struct MLXModelSetupSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Download Gemma 4 26B")
-                .font(.title2.weight(.semibold))
+            Heading("Download Gemma 4 26B", size: 23)
+                .accessibilityAddTraits(.isHeader)
 
             Text("Claudia writes recipes on this Mac with Gemma 4 26B, which streams from the SSD in about 2 GB of RAM.")
                 .font(.body)
@@ -31,16 +31,18 @@ struct MLXModelSetupSheet: View {
             if let downloadError {
                 Label(downloadError, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.appWarning)
             }
 
             HStack {
                 Spacer()
                 Button(isDownloading ? "Pause & Close" : "Cancel", action: onCancel)
+                    .buttonStyle(.leaf)
                     .clickablePointer()
                     .keyboardShortcut(.cancelAction)
 
                 Button(downloadButtonTitle, action: onDownload)
+                    .buttonStyle(.leaf(.main))
                     .clickablePointer()
                     .keyboardShortcut(.defaultAction)
                     .disabled(isDownloading)
@@ -48,6 +50,13 @@ struct MLXModelSetupSheet: View {
         }
         .padding(28)
         .frame(width: 500)
+        .background {
+            UnevenRoundedRectangle.leafDialog
+                .fill(Color.appBackground)
+                .shadow(color: .black.opacity(0.25), radius: 30, y: 14)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
     }
 
     private var downloadButtonTitle: String {
@@ -66,11 +75,11 @@ struct MLXModelSetupSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(systemName: "clock.badge.exclamationmark")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.appWarning)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Color.appWarning.opacity(0.1), in: .leafAction)
     }
 
     @ViewBuilder
@@ -83,7 +92,7 @@ struct MLXModelSetupSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "arrow.down.circle")
-                    .foregroundStyle(.tint)
+                    .foregroundStyle(Color.appText)
             }
 
             if let downloadProgress {
@@ -114,7 +123,7 @@ struct MLXModelSetupSheet: View {
                     if downloadProgress.fraction == nil {
                         Text("Preparing...")
                             .font(.caption)
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(Color.appSecondaryText)
                     }
                 }
             } else {
@@ -124,7 +133,7 @@ struct MLXModelSetupSheet: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Color.appFaint, in: .leafAction)
     }
 
 }

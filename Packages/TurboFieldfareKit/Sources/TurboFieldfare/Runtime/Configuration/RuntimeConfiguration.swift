@@ -27,7 +27,7 @@ public enum RuntimeEarlyExpertRead: String, Codable, Sendable, CaseIterable {
 }
 
 public struct RuntimeConfiguration: Sendable, Equatable {
-    public static let allowedExpertCacheSlots = [8, 16, 24, 32]
+    public static let allowedExpertCacheSlots = [8, 16, 24, 32, 40]
     public static let allowedPrefillChunkTokens = PrefillRuntimeConfig.allowedChunkTokens
     public static let minimumExpertCacheSlotsForChunkedPrefill = 16
     /// The one rendering shared by every help text and every rejection that
@@ -62,6 +62,15 @@ public struct RuntimeConfiguration: Sendable, Equatable {
     public let prefillAttentionPath: RuntimePrefillAttentionPath
     public let headPath: RuntimeHeadPath
     public let earlyExpertRead: RuntimeEarlyExpertRead
+    //* reads prompts in batches, with the experts used where they lie in the model file
+    public let fastPrefill: Bool
+    //* with fast prefill, keeps every expert mapped while writing too, where the address space has room for them
+    public let mapsExpertsWhileWriting: Bool
+    //* reads experts into their slots past the file cache, which would keep a second copy of each
+    public let readsExpertsDirectly: Bool
+    //* with fast prefill, reads the next layer's experts while the GPU works on this one
+    public let readsLayersAhead: Bool
+    public let earlyReadsPerLayer: Int
 
     public init(expertCacheSlots: Int = 16,
                 expertCachePolicy: RuntimeExpertCachePolicy = .lfu,
@@ -70,7 +79,12 @@ public struct RuntimeConfiguration: Sendable, Equatable {
                 prefillChunkTokens: Int = 128,
                 prefillAttentionPath: RuntimePrefillAttentionPath = .fullTensorOps2DPreferred,
                 forceLogitsHead: Bool = false,
-                earlyExpertRead: RuntimeEarlyExpertRead = .off) {
+                earlyExpertRead: RuntimeEarlyExpertRead = .off,
+                fastPrefill: Bool = false,
+                mapsExpertsWhileWriting: Bool = true,
+                readsExpertsDirectly: Bool = false,
+                readsLayersAhead: Bool = false,
+                earlyReadsPerLayer: Int = 1) {
         precondition(Self.allowedExpertCacheSlots.contains(expertCacheSlots),
                      "unsupported expert-cache slot count")
         precondition(Self.allowedPrefillChunkTokens.contains(prefillChunkTokens),
@@ -83,6 +97,11 @@ public struct RuntimeConfiguration: Sendable, Equatable {
         self.prefillAttentionPath = prefillAttentionPath
         self.headPath = forceLogitsHead ? .logits : .fusedRows
         self.earlyExpertRead = earlyExpertRead
+        self.fastPrefill = fastPrefill
+        self.mapsExpertsWhileWriting = mapsExpertsWhileWriting
+        self.readsExpertsDirectly = readsExpertsDirectly
+        self.readsLayersAhead = readsLayersAhead
+        self.earlyReadsPerLayer = earlyReadsPerLayer
     }
 
     public static var production: RuntimeConfiguration {

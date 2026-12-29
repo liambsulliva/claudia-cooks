@@ -6,17 +6,20 @@ public struct RemoteDownloadSessionPolicy: Sendable, Equatable {
     public var waitsForConnectivity: Bool
     public var maximumConnectionsPerHost: Int
     public var maximumRedirects: Int
+    public var allowsCellularAccess: Bool
 
     public init(requestTimeoutSeconds: TimeInterval = 300,
                 resourceTimeoutSeconds: TimeInterval = 7 * 24 * 60 * 60,
                 waitsForConnectivity: Bool = true,
                 maximumConnectionsPerHost: Int = 1,
-                maximumRedirects: Int = 5) {
+                maximumRedirects: Int = 5,
+                allowsCellularAccess: Bool = true) {
         self.requestTimeoutSeconds = requestTimeoutSeconds
         self.resourceTimeoutSeconds = resourceTimeoutSeconds
         self.waitsForConnectivity = waitsForConnectivity
         self.maximumConnectionsPerHost = maximumConnectionsPerHost
         self.maximumRedirects = maximumRedirects
+        self.allowsCellularAccess = allowsCellularAccess
     }
 }
 
@@ -32,6 +35,7 @@ public final class RemoteDownloadSession: @unchecked Sendable {
         configuration.timeoutIntervalForRequest = policy.requestTimeoutSeconds
         configuration.timeoutIntervalForResource = policy.resourceTimeoutSeconds
         configuration.waitsForConnectivity = policy.waitsForConnectivity
+        configuration.allowsCellularAccess = policy.allowsCellularAccess
         configuration.httpMaximumConnectionsPerHost = policy.maximumConnectionsPerHost
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.urlCache = nil

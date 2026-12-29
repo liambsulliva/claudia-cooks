@@ -15,11 +15,11 @@ enum IngredientCatalog {
             [
                 IngredientOptionGroup(
                     subgroup: "Meat",
-                    options: ["Chicken", "Salmon", "Shrimp", "Beef", "Pork", "Turkey", "Lamb", "Duck", "Eggs"]
+                    options: ["Chicken", "Salmon", "Shrimp", "Beef", "Pork", "Turkey", "Lamb", "Duck", "White Fish", "Eggs"]
                 ),
                 IngredientOptionGroup(
                     subgroup: "Vegan",
-                    options: ["Tofu", "Tempeh", "Beans", "Lentils", "Chickpeas", "Seitan"]
+                    options: ["Tofu", "Tempeh", "Beans", "Lentils", "Chickpeas", "Seitan", "Nuts"]
                 ),
             ]
         case .carbs:
@@ -30,7 +30,7 @@ enum IngredientCatalog {
                 ),
                 IngredientOptionGroup(
                     subgroup: "Roots",
-                    options: ["Potatoes", "Sweet Potato", "Plantain", "Cassava", "Parsnips"]
+                    options: ["Potatoes", "Sweet Potato", "Plantain", "Parsnips"]
                 ),
             ]
         case .produce:
@@ -41,7 +41,10 @@ enum IngredientCatalog {
                 ),
                 IngredientOptionGroup(
                     subgroup: "Fruiting",
-                    options: ["Broccoli", "Bell Pepper", "Tomatoes", "Zucchini", "Eggplant", "Mushrooms", "Cucumber"]
+                    options: [
+                        "Broccoli", "Bell Pepper", "Tomatoes", "Zucchini", "Eggplant", "Mushrooms", "Cucumber", "Celery", "Corn", "Peas",
+                        "Avocado", "Green Beans",
+                    ]
                 ),
                 IngredientOptionGroup(
                     subgroup: "Roots",
@@ -58,6 +61,10 @@ enum IngredientCatalog {
                     subgroup: "Soft",
                     options: ["Feta", "Goat Cheese", "Mozzarella", "Ricotta", "Cream Cheese", "Blue Cheese"]
                 ),
+                IngredientOptionGroup(
+                    subgroup: "Milk & Cream",
+                    options: ["Milk", "Heavy Cream", "Sour Cream"]
+                ),
             ]
         case .fats:
             [
@@ -67,7 +74,7 @@ enum IngredientCatalog {
                 ),
                 IngredientOptionGroup(
                     subgroup: "Liquid/Solid Fats",
-                    options: ["Butter", "Ghee", "Bacon Fat", "Lard", "Shortening", "Duck Fat"]
+                    options: ["Butter", "Ghee", "Bacon Fat", "Lard", "Shortening"]
                 ),
             ]
         case .aromatics:
@@ -78,11 +85,11 @@ enum IngredientCatalog {
                 ),
                 IngredientOptionGroup(
                     subgroup: "Aromatic Roots",
-                    options: ["Ginger", "Galangal", "Lemongrass", "Turmeric Root"]
+                    options: ["Ginger", "Lemongrass"]
                 ),
                 IngredientOptionGroup(
                     subgroup: "Heat",
-                    options: ["Chiles", "Jalapeño", "Fresno", "Habanero"]
+                    options: ["Chiles", "Jalapeño", "Habanero"]
                 ),
             ]
         case .spices:
@@ -95,16 +102,20 @@ enum IngredientCatalog {
                     subgroup: "Dried Herbs",
                     options: ["Oregano", "Thyme", "Rosemary", "Bay Leaf", "Red Pepper Flakes", "Dried Basil"]
                 ),
+                IngredientOptionGroup(
+                    subgroup: "Fresh Herbs",
+                    options: ["Parsley", "Cilantro", "Basil", "Mint", "Dill"]
+                ),
             ]
         case .acids:
             [
                 IngredientOptionGroup(
                     subgroup: "Vinegar",
-                    options: ["Rice Vinegar", "Apple Cider Vinegar", "Balsamic", "White Wine Vinegar", "Sherry Vinegar"]
+                    options: ["Rice Vinegar", "Apple Cider Vinegar", "Balsamic", "White Wine Vinegar", "Red Wine Vinegar", "Sherry Vinegar"]
                 ),
                 IngredientOptionGroup(
                     subgroup: "Citrus",
-                    options: ["Lemon", "Lime", "Orange", "Yuzu", "Grapefruit"]
+                    options: ["Lemon", "Lime", "Orange", "Grapefruit"]
                 ),
             ]
         case .liquids:
@@ -126,11 +137,11 @@ enum IngredientCatalog {
             [
                 IngredientOptionGroup(
                     subgroup: "Condiments",
-                    options: ["Soy Sauce", "Mustard", "Hot Sauce", "Tahini", "Peanut Butter", "Tomato Paste"]
+                    options: ["Soy Sauce", "Mustard", "Hot Sauce", "Tahini", "Peanut Butter", "Tomato Paste", "Honey"]
                 ),
                 IngredientOptionGroup(
                     subgroup: "Umami Boosters",
-                    options: ["Fish Sauce", "Miso", "Worcestershire", "Anchovy Paste", "Nutritional Yeast", "Mushroom Powder"]
+                    options: ["Fish Sauce", "Miso", "Worcestershire", "Anchovy Paste", "Nutritional Yeast"]
                 ),
             ]
         }

@@ -26,6 +26,7 @@ struct FileSystemSection: View {
     let recipes: [SavedRecipe]
     let selectedRecipeID: UUID?
     let generatingRecipeIDs: Set<UUID>
+    var waitingRecipeIDs: Set<UUID> = []
     let accentColor: Color
     let activeModelDisplayName: String
     let isModelReady: Bool
@@ -42,10 +43,13 @@ struct FileSystemSection: View {
     let onDeleteRecipes: ([SavedRecipe]) -> Void
     let onAddMore: () -> Void
     let onOpenModelSetup: () -> Void
+    //* nil while the open recipe can't be sent
+    var onSendToMyFitnessPal: (() -> Void)? = nil
     var allowsKeyboardNavigation = true
     //* true while ⌘⌫ rejects the changes in review on the open recipe
     var reservesCommandDelete = false
     var recipeHover = RecipeHover()
+    @State private var pressedRecipeID: UUID?
     var onVisibleRecipesChange: ([UUID]) -> Void = { _ in }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -114,6 +118,7 @@ struct FileSystemSection: View {
                         .padding(.top, 2.5)
                         .padding(.bottom, 12)
                     }
+                    .modifier(PointerPress { isDown in pressedRecipeID = isDown ? recipeHover.recipeID : nil })
                     .onChange(of: selectedRecipeID) { _, recipeID in
                         // a clicked row stays under the pointer, so a second click lands on it too
                         guard let recipeID, recipeID != lastClickedRecipeID else {
@@ -178,14 +183,12 @@ struct FileSystemSection: View {
     private var sidebarTopBar: some View {
         VStack(spacing: 2) {
             HStack(spacing: 6) {
-                Text("Cabinet")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                Heading("Cabinet", size: 15)
 
                 if !recipes.isEmpty {
                     Text("\(recipes.count)")
                         .font(.caption2.weight(.medium).monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Color.appSecondaryText)
                 }
 
                 Spacer(minLength: 4)
@@ -214,9 +217,13 @@ struct FileSystemSection: View {
 
         return HStack(spacing: 7) {
             SolarIcon("solar-magnifer", size: 14)
-                .foregroundStyle(isSearchFocused ? Color.primary : Color.appSecondaryText)
+                .foregroundStyle(isSearchFocused ? Color.appText : Color.appSecondaryText)
 
-            TextField("Search recipes, ingredients…", text: $searchQuery)
+            TextField(
+                "Search recipes, ingredients…",
+                text: $searchQuery,
+                prompt: Text("Search recipes, ingredients…").foregroundStyle(Color.appSecondaryText)
+            )
                 .textFieldStyle(.plain)
                 .font(.callout)
                 .focused($isSearchFocused)
@@ -234,9 +241,9 @@ struct FileSystemSection: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(Color.appSecondaryText)
+                        .modifier(HoverInk())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .clickablePointer()
                 .accessibilityLabel("Clear search")
             }
@@ -246,11 +253,11 @@ struct FileSystemSection: View {
         .contentShape(shape)
         .simultaneousGesture(TapGesture().onEnded { isSearchFocused = true })
         .keepsTextFocus()
-        .background(Color.primary.opacity(isSearchFocused ? 0.09 : 0.055), in: shape)
+        .background(Color.appBackground.opacity(isSearchFocused ? 0.85 : 0.62), in: shape)
         .overlay {
             shape.strokeBorder(
-                isSearchFocused ? accentColor.opacity(0.85) : Color.primary.opacity(0.09),
-                lineWidth: isSearchFocused ? 1 : 0.5
+                isSearchFocused ? accentColor : Color.clear,
+                lineWidth: 1
             )
         }
         .background {
@@ -276,7 +283,7 @@ struct FileSystemSection: View {
             if !searchQuery.isEmpty {
                 Text("Try a different recipe name, framework, or ingredient.")
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Color.appSecondaryText)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 18)
             }
@@ -294,7 +301,8 @@ struct FileSystemSection: View {
         let isRenaming = renamingRecipeID == recipe.id
         let isDraggedInList = draggedRecipeID == recipe.id && dropPlacement != nil
         let rowDropEdge = dropPlacement?.recipeID == recipe.id ? dropPlacement?.edge : nil
-        let rowShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let rowShape = UnevenRoundedRectangle.leafRow
+        let secondary = isSelected ? Color.appInk : Color.appSecondaryText
         let thumbShape = RoundedRectangle(cornerRadius: 4, style: .continuous)
 
         return HStack(spacing: 10) {
@@ -304,29 +312,31 @@ struct FileSystemSection: View {
             )
             .frame(width: 28, height: 36)
             .clipShape(thumbShape)
-            .overlay {
-                thumbShape.strokeBorder(Color.black.opacity(0.14), lineWidth: 0.5)
-            }
-            .shadow(color: .black.opacity(0.14), radius: 2, x: 0, y: 1)
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 4) {
-                    Image(systemName: recipe.framework.icon)
-                        .font(.system(size: 10, weight: .semibold))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.primary, Color.appSecondaryText)
+                    // the model picks the framework, so a file that is still being read has none
+                    let kind = recipe.isImporting ? recipe.source?.kind : nil
+                    if kind != nil {
+                        SolarIcon("solar-document-text", size: 11)
+                    } else {
+                        SolarIcon(recipe.framework.icon, size: 11)
+                    }
 
-                    Text(recipe.framework.title)
+                    Text(kind?.title ?? recipe.framework.title)
                         .font(.caption2.weight(.medium))
-                        .foregroundStyle(Color.appSecondaryText)
+                        .foregroundStyle(secondary)
                         .lineLimit(1)
 
                     Spacer(minLength: 4)
 
                     RecipeRowCorner(
+                        isSelected: isSelected,
                         shortcutNumber: shortcutNumber,
                         commandKeyHold: commandKeyHold,
-                        isGenerating: generatingRecipeIDs.contains(recipe.id),
+                        isGenerating: generatingRecipeIDs.contains(recipe.id) && !waitingRecipeIDs.contains(recipe.id),
+                        isWaiting: waitingRecipeIDs.contains(recipe.id),
+                        reviewCount: recipe.review?.changes.count ?? 0,
                         date: relativeDate(for: recipe.createdAt)
                     )
                 }
@@ -344,20 +354,15 @@ struct FileSystemSection: View {
                     }
                 }
                 .font(.subheadline.weight(isSelected || isOpen ? .semibold : .medium))
-                .foregroundStyle(.primary)
             }
         }
+        .foregroundStyle(isSelected ? Color.appInk : Color.appText)
         .padding(.horizontal, 8)
         .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(rowFill(for: recipe, isSelected: isSelected, isHighlighted: isHovered || isOpen), in: rowShape)
-        .overlay {
-            rowShape.strokeBorder(
-                isSelected ? recipe.framework.accentColor.opacity(0.85) : Color.clear,
-                lineWidth: 1.25
-            )
-        }
         .opacity(isDraggedInList ? 0.45 : 1)
+        .modifier(PressScale(isPressed: pressedRecipeID == recipe.id, isResponsive: !isRenaming))
         .padding(.vertical, 1.5)
         .contentShape(Rectangle())
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -391,6 +396,7 @@ struct FileSystemSection: View {
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .onDrag {
             clearHover(for: recipe)
+            pressedRecipeID = nil
             draggedRecipeID = canDragToReorder ? recipe.id : nil
             dropPlacement = nil
             return dragProvider(for: recipe)
@@ -466,18 +472,31 @@ struct FileSystemSection: View {
                     .foregroundStyle(.primary)
                     .frame(width: 28, height: 28)
             }
-            .buttonStyle(GhostButtonStyle(activeTint: accentColor))
+            .buttonStyle(GhostButtonStyle())
             .help("Settings (⌘,)")
             .accessibilityLabel("Settings")
 
             SidebarIconButton(
                 iconName: "solar-cpu",
-                iconTint: .primary,
+                iconTint: .appText,
                 helpText: "Model: \(activeModelDisplayName)",
                 accessibilityLabel: "Model Setup",
-                statusDotColor: isModelReady ? .green : .orange,
+                statusDotColor: isModelReady ? .appGood : .appWarning,
                 action: onOpenModelSetup
             )
+
+            DonationButton()
+
+            SidebarIconButton(
+                iconName: "brand-myfitnesspal",
+                iconSize: 20,
+                iconTint: .appText,
+                helpText: "Send to MyFitnessPal",
+                accessibilityLabel: "Send to MyFitnessPal",
+                action: { onSendToMyFitnessPal?() }
+            )
+            .disabled(onSendToMyFitnessPal == nil)
+            .opacity(onSendToMyFitnessPal == nil ? 0.35 : 1)
 
             Spacer(minLength: 0)
         }
@@ -493,10 +512,10 @@ struct FileSystemSection: View {
 
     private func rowFill(for recipe: SavedRecipe, isSelected: Bool, isHighlighted: Bool) -> Color {
         if isSelected {
-            return recipe.framework.accentColor.opacity(0.15)
+            return .appSelectedRow
         }
         if isHighlighted {
-            return Color.primary.opacity(0.065)
+            return .appFaint
         }
         return .clear
     }
@@ -569,7 +588,8 @@ struct FileSystemSection: View {
 
     private var pasteButton: some View {
         Button("Paste Recipe", systemImage: "doc.on.clipboard") { _ = pasteRecipe() }
-            .disabled(Self.clipboard.contents?.change != NSPasteboard.general.changeCount)
+            // the clipboard is only asked once a recipe was copied, since each menu here asks on every redraw
+            .disabled(Self.clipboard.contents.map { $0.change != NSPasteboard.general.changeCount } ?? true)
     }
 
     private func handleRecipeCommand(_ key: String) -> Bool {
@@ -710,24 +730,37 @@ struct FileSystemSection: View {
 
 //* a row's age or progress, or its shortcut while ⌘ is held
 private struct RecipeRowCorner: View {
+    let isSelected: Bool
     let shortcutNumber: Int?
     let commandKeyHold: CommandKeyHold
     let isGenerating: Bool
+    let isWaiting: Bool
+    let reviewCount: Int
     let date: String
+
+    private var secondary: Color { isSelected ? .appInk : .appSecondaryText }
 
     var body: some View {
         if let shortcutNumber, commandKeyHold.isHeld {
             Text("⌘\(shortcutNumber)")
                 .font(.caption2.weight(.medium).monospacedDigit())
-                .foregroundStyle(Color.appSecondaryText)
+                .foregroundStyle(secondary)
         } else if isGenerating {
             Text("Working...")
                 .font(.caption2.weight(.medium))
-                .foregroundStyle(.blue)
+                .foregroundStyle(isSelected ? Color.appInk : .appWorking)
+        } else if isWaiting {
+            Text("Waiting")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(secondary)
+        } else if reviewCount > 0 {
+            Text("\(reviewCount) to review")
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(isSelected ? Color.appInk : .appWarning)
         } else {
             Text(date)
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(secondary)
         }
     }
 }
@@ -840,9 +873,10 @@ private struct SidebarRecipeDropDelegate: DropDelegate {
 
 struct SidebarIconButton: View {
     let iconName: String
+    var iconSize: CGFloat = 17
     var iconTint: Color = .appSecondaryText
     var isActive: Bool = false
-    var activeTint: Color = .accentColor
+    var activeTint: Color = .appOn
     let helpText: String
     let accessibilityLabel: String
     var statusDotColor: Color? = nil
@@ -851,7 +885,7 @@ struct SidebarIconButton: View {
     var body: some View {
         Button(action: action) {
             ZStack(alignment: .topTrailing) {
-                SolarIcon(iconName, size: 17)
+                SolarIcon(iconName, size: iconSize)
                     .foregroundStyle(iconTint)
                     .frame(width: 28, height: 28)
 
@@ -878,10 +912,17 @@ private struct RecipePageThumbnail: View {
         if isBlank {
             BlankPageView(framework: framework, style: .thumbnail)
         } else {
-            Image(systemName: framework.icon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(framework.accentColor)
+            SolarIcon(framework.icon, size: 14)
+                .foregroundStyle(framework.deepColor)
+                .padding(.bottom, 7)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background {
+                    Ellipse()
+                        .fill(framework.accentColor)
+                        .frame(width: 41, height: 24)
+                        .offset(y: 13)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
                 .background(.white)
         }
     }
@@ -909,4 +950,25 @@ private struct RecipePageThumbnail: View {
         onOpenModelSetup: {}
     )
     .frame(width: 248, height: 600)
+}
+
+//* watches the mouse button without taking the click, since a gesture on a row would hold up its drag
+private struct PointerPress: ViewModifier {
+    let onChange: (Bool) -> Void
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                guard monitor == nil else { return }
+                monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { event in
+                    onChange(event.type == .leftMouseDown)
+                    return event
+                }
+            }
+            .onDisappear {
+                monitor.map(NSEvent.removeMonitor)
+                monitor = nil
+            }
+    }
 }

@@ -537,7 +537,7 @@ func sidebar() async {
     precondition(kitchen.open.id == kitchen.store.recipes[3].id, "a click opened nothing")
 
     func fields(in view: NSView) -> [NSTextField] { (view as? NSTextField).map { [$0] } ?? view.subviews.flatMap(fields) }
-    func isSearch(_ field: NSTextField) -> Bool { field.placeholderString?.hasPrefix("Search") == true }
+    func isSearch(_ field: NSTextField) -> Bool { (field.placeholderAttributedString?.string ?? field.placeholderString)?.hasPrefix("Search") == true }
 
     // while a title is open for editing, its text selects by dragging and no row reorders
     await stage.click(title.x, top(0) + title.y)
@@ -582,9 +582,9 @@ SWIFT
 sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/")
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $sources Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeLibraryFileNaming.swift \
-    Utilities/HorizontalArrowKeyMonitor.swift Utilities/CommandKeyHold.swift Utilities/ClickAwayFocus.swift Utilities/AppPalette.swift Utilities/ThemeStore.swift \
+    Utilities/HorizontalArrowKeyMonitor.swift Utilities/CommandKeyHold.swift Utilities/ClickAwayFocus.swift Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Views/IngredientCategory+Style.swift Utilities/ThemeStore.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/MacroCalculationsPreferenceStore.swift \
     Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
-    Views/FileSystemSection.swift Views/SolarIcon.swift Views/BlankPageView.swift Views/GhostButtonStyle.swift \
+    Views/FileSystemSection.swift Views/DonationButton.swift Views/SolarIcon.swift Views/BlankPageView.swift Views/GhostButtonStyle.swift \
     Views/ClickablePointer.swift Views/RecipeFramework+Style.swift "$out/main.swift" -o "$out/test"
 "$out/test"

@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 import NIOCore
 
@@ -440,3 +441,4 @@ private struct JSONStringEscapeDecoder {
         }
     }
 }
+#endif

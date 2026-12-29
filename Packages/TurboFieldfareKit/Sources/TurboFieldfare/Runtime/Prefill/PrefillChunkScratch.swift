@@ -9,10 +9,12 @@ struct PrefillChunkScratchLayout: Sendable, Equatable {
     let routedIntermediate: Int
     let topK: Int
     let routedPairMicrobatchRows: Int
+    let batchesSharedExpert: Bool
 
     init(config: ArchConfig,
                 chunkTokens: Int,
                 routedPairMicrobatchRows: Int = 32,
+                batchesSharedExpert: Bool = false,
                 chunkTokenLimit: Int = PrefillRuntimeConfig.maxChunkTokens) {
         self.chunkTokens = max(1, min(chunkTokens, chunkTokenLimit))
         self.hiddenSize = config.hiddenSize
@@ -23,6 +25,7 @@ struct PrefillChunkScratchLayout: Sendable, Equatable {
         self.routedIntermediate = config.moeIntermediateSize
         self.topK = config.topKExperts
         self.routedPairMicrobatchRows = max(1, min(routedPairMicrobatchRows, 128))
+        self.batchesSharedExpert = batchesSharedExpert
     }
 
 
@@ -40,7 +43,7 @@ struct PrefillChunkScratchLayout: Sendable, Equatable {
     var routePartialElements: Int { chunkTokens * topK * hiddenSize }
     var routeIDElements: Int { chunkTokens * topK }
     var routeWeightElements: Int { routeIDElements }
-    var sharedExpertScratchElements: Int { sharedIntermediate }
+    var sharedExpertScratchElements: Int { sharedIntermediate * (batchesSharedExpert ? chunkTokens : 1) }
     var routedGateUpActElements: Int { 3 * routedPairMicrobatchRows * routedIntermediate }
     var routedDownOutputElements: Int { routedPairMicrobatchRows * hiddenSize }
 

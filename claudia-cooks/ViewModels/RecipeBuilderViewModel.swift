@@ -21,10 +21,22 @@ protocol RecipeIngredientPrewarmProviding: AnyObject {
     func prewarmIfNeeded(for framework: RecipeFramework, selections: RecipeSelections)
 }
 
+//* keeps the answer for the last input, for work a view asks for on every redraw
+private final class LastResult<Input: Equatable, Output> {
+    private var last: (input: Input, output: Output)?
+
+    func value(for input: Input, make: (Input) -> Output) -> Output {
+        if let last, last.input == input { return last.output }
+        let output = make(input)
+        last = (input, output)
+        return output
+    }
+}
+
 @MainActor
 @Observable
 final class RecipeBuilderViewModel {
-    let framework: RecipeFramework
+    private(set) var framework: RecipeFramework
     var selections: RecipeSelections {
         didSet {
             if selections.customPrompt != oldValue.customPrompt {
@@ -34,7 +46,16 @@ final class RecipeBuilderViewModel {
     }
     var recipeMarkdown: String
     var currentRecipe: GeneratedRecipe?
-    var pendingRecipeEdit: RecipeEditPendingDiff?
+    @ObservationIgnored private let unitSystem = LastResult<GeneratedRecipe, CookingMeasurementSystem?>()
+    @ObservationIgnored private let mixedUnits = LastResult<GeneratedRecipe, Bool>()
+    @ObservationIgnored private let pageLanguage = LastResult<GeneratedRecipe, RecipeGenerationLanguage?>()
+    var pendingRecipeEdit: RecipeEditPendingDiff? {
+        didSet { saveImportReview() }
+    }
+    //* the import this page is waiting for or streaming in
+    private(set) var recipeImport: RecipeImportProgress?
+    //* true until the window has opened the model setup
+    var asksForModel = false
     /// Bumped when undo, redo, a unit switch or a servings change replaces the recipe, so the preview reloads in place.
     private(set) var recipeEditReviewUndoRevision = 0
     //* bumped when a generation finishes, which is the one time the paper's scene plays its intro
@@ -43,7 +64,10 @@ final class RecipeBuilderViewModel {
     //* true from the moment a request is sent until its result is in
     var isGenerating = false {
         didSet {
-            if !isGenerating { hasFirstText = false }
+            if !isGenerating {
+                hasFirstText = false
+                saveImportReview()
+            }
         }
     }
     private var hasFirstText = false
@@ -106,12 +130,12 @@ final class RecipeBuilderViewModel {
     //* the units the paper's amounts are in, or nil when it has none to tell by or mixes both
     var recipeMeasurementSystem: CookingMeasurementSystem? {
         if let system = adjustmentOnPaper?.system { return system }
-        return isRecipeInMixedUnits ? nil : currentRecipe.flatMap { RecipeUnitConverter.system(of: $0) }
+        return isRecipeInMixedUnits ? nil : currentRecipe.flatMap { unitSystem.value(for: $0, make: RecipeUnitConverter.system) }
     }
 
     //* true while the paper has amounts or temperatures in both systems, so neither side of the toggle is on
     var isRecipeInMixedUnits: Bool {
-        !isGenerating && adjustmentOnPaper?.system == nil && currentRecipe.map { RecipeUnitConverter.isMixed($0) } == true
+        !isGenerating && adjustmentOnPaper?.system == nil && currentRecipe.map { mixedUnits.value(for: $0, make: RecipeUnitConverter.isMixed) } == true
     }
 
     var recipeServings: Int? {
@@ -143,6 +167,16 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored var onRecipeTextRestored: ((String) -> Void)?
     @ObservationIgnored var onRecipeDocumentCleared: (() -> Void)?
     @ObservationIgnored var onSelectionsChanged: ((RecipeSelections) -> Void)?
+    @ObservationIgnored var onImportReviewChanged: ((RecipeEditPendingDiff?) -> Void)?
+    //* gives nil when the import was stopped
+    @ObservationIgnored var onImportFailed: ((RecipeImportError?) -> Void)?
+    //* true once the page has changes from an import, which are saved until each one is decided
+    @ObservationIgnored private var savesReview = false
+    @ObservationIgnored private var savedReview: RecipeEditPendingDiff?
+    //* the page from before a translation, which a stop or a failure puts back
+    @ObservationIgnored private var translationStart: RecipeEditUndoSnapshot?
+    //* the framework of the page before an import, which the model can change
+    @ObservationIgnored private var frameworkBeforeImport: RecipeFramework?
     var mlxSetup: MLXSetupViewModel
     @ObservationIgnored private let generationService: RecipeGenerationService
     @ObservationIgnored private var debounceTask: Task<Void, Never>?
@@ -258,11 +292,11 @@ final class RecipeBuilderViewModel {
     }
 
     var isBusy: Bool {
-        isGenerating || isEditSessionActive
+        isGenerating || isEditSessionActive || recipeImport != nil
     }
 
     func modelDidBecomeReady() {
-        guard !isGenerating, !generationService.usesExplicitGenerateTrigger, !selections.ingredientMakeup.isEmpty else {
+        guard !isGenerating, recipeImport == nil, !generationService.usesExplicitGenerateTrigger, !selections.ingredientMakeup.isEmpty else {
             return
         }
         scheduleGenerationIfMakeupChanged()
@@ -288,6 +322,9 @@ final class RecipeBuilderViewModel {
         onRecipeTextRestored = nil
         onRecipeDocumentCleared = nil
         onSelectionsChanged = nil
+        onImportReviewChanged = nil
+        onImportFailed = nil
+        recipeImport = nil
         isOpen = false
         cancelActiveGeneration()
         noChangesNoticeTask?.cancel()
@@ -412,9 +449,14 @@ final class RecipeBuilderViewModel {
     /// A stopped edit prompt goes back to the draft, and the changes from earlier prompts stay pending.
     @discardableResult
     func stopGeneration() -> String? {
+        if recipeImport != nil {
+            endImport(with: nil)
+            return nil
+        }
         guard isGenerating else { return nil }
-        let stoppedEditPrompt = activeEditPrompt
+        let stoppedEditPrompt = translationStart == nil ? activeEditPrompt : nil
         cancelActiveGeneration()
+        if let start = translationStart { restoreTranslationStart(start) }
         if let generationRestorePoint {
             restoreRecipeEditSnapshot(generationRestorePoint)
         }
@@ -488,7 +530,7 @@ final class RecipeBuilderViewModel {
     }
 
     func submitRecipePrompt(_ prompt: String) {
-        guard !isGenerating else { return }
+        guard !isGenerating, recipeImport == nil else { return }
         let capped = String(prompt.prefix(RecipeSelections.maxGenerationPromptLength))
         let trimmed = capped.trimmingCharacters(in: .whitespacesAndNewlines)
         guard acceptsPrompt(trimmed) else { return }
@@ -934,7 +976,7 @@ final class RecipeBuilderViewModel {
         onSelectionsChanged?(acceptedSelections)
 
         // ingredient changes wait for Regenerate while edit prompts run or their changes are in review
-        guard !isEditSessionActive else {
+        guard !isEditSessionActive, recipeImport == nil else {
             return
         }
 
@@ -991,7 +1033,7 @@ final class RecipeBuilderViewModel {
     }
 
     private func scheduleGenerationIfMakeupChanged(debounced: Bool = false) {
-        guard !generationService.usesExplicitGenerateTrigger else {
+        guard !generationService.usesExplicitGenerateTrigger, recipeImport == nil else {
             return
         }
 
@@ -1180,7 +1222,8 @@ final class RecipeBuilderViewModel {
 
         guard mlxSetup.modelAvailability == nil, let recipe = currentRecipe else {
             syncPreviewMessage()
-            returnEditPromptToDraft(editPrompt)
+            if translationStart == nil { returnEditPromptToDraft(editPrompt) }
+            translationStart = nil
             runNextQueuedEdit()
             followEditWithChips()
             return
@@ -1223,11 +1266,15 @@ final class RecipeBuilderViewModel {
             hasEditRestorePendingDiff = false
 
             if patch.changes.isEmpty {
+                if let start = translationStart { restoreTranslationStart(start) }
                 pendingRecipeEdit = baselinePendingEdit
                 showNoChangesNotice()
+            } else if let start = translationStart {
+                finishTranslation(patch.changes, of: baseReview, from: start)
             } else {
                 var review = baseReview
                 review.merge(patch.changes)
+                review.merge(patch.fixes)
                 pendingRecipeEdit = review.hasChanges ? review : nil
             }
             runNextQueuedEdit()
@@ -1249,10 +1296,195 @@ final class RecipeBuilderViewModel {
             }
 
             errorMessage = Self.userFacingGenerationError(error)
-            returnEditPromptToDraft(editPrompt)
+            if let start = translationStart {
+                restoreTranslationStart(start)
+            } else {
+                returnEditPromptToDraft(editPrompt)
+            }
             runNextQueuedEdit()
             followEditWithChips()
         }
+    }
+
+    // MARK: - Translating
+
+    var canTranslateRecipe: Bool {
+        !isGenerating && recipeImport == nil && editQueue.isEmpty && promptError == nil && currentRecipe?.hasMinimumRecipeContent == true
+    }
+
+    //* the language the page is written in, or nil when its text doesn't tell
+    var recipeLanguage: RecipeGenerationLanguage? {
+        guard recipeImport == nil, let recipe = pendingRecipeEdit?.acceptedRecipe ?? currentRecipe else { return nil }
+        return pageLanguage.value(for: recipe) { $0.writtenLanguage() }
+    }
+
+    //* rewrites the whole page at once, and leaves changes that were waiting for a review waiting
+    func translateRecipe(to language: RecipeGenerationLanguage) {
+        guard canTranslateRecipe else { return }
+        syncPreviewMessage()
+        guard mlxSetup.modelAvailability == nil else {
+            asksForModel = true
+            return
+        }
+        let start = captureReviewSnapshot()
+        startRecipeEdit("Translate the whole recipe to \(language.promptLanguageName).")
+        translationStart = start
+    }
+
+    private func finishTranslation(_ changes: [RecipeEditAppliedChange], of base: RecipeEditPendingDiff, from start: RecipeEditUndoSnapshot) {
+        var review = base
+        review.merge(changes)
+        review.acceptAll(except: Set(base.changes.map(\.id)))
+        translationStart = nil
+        registerRecipeEditUndo(restoring: start, named: "Translate Recipe")
+        commitRecipeEdit(review.acceptedRecipe)
+        pendingRecipeEdit = review.hasChanges ? review : nil
+        recipeEditReviewUndoRevision += 1
+    }
+
+    private func restoreTranslationStart(_ start: RecipeEditUndoSnapshot) {
+        translationStart = nil
+        recipeMarkdown = start.recipeMarkdown
+        recipeEditReviewUndoRevision += 1
+    }
+
+    // MARK: - Importing
+
+    //* shows the page as waiting, before anyone knows whether its file is a recipe of its own
+    func holdImport(_ progress: RecipeImportProgress) {
+        recipeImport = progress
+        frameworkBeforeImport = framework
+        errorMessage = nil
+        promptError = nil
+    }
+
+    //* reads the held file once a model is ready, and fills the page with it
+    func runImport(_ text: @escaping () async throws -> RecipeImportText) {
+        guard recipeImport != nil else { return }
+        debounceTask?.cancel()
+        generationRequestID += 1
+        let requestID = generationRequestID
+        debounceTask = Task { [weak self] in
+            await self?.performImport(requestID: requestID, text: text)
+        }
+    }
+
+    private func performImport(requestID: Int, text: () async throws -> RecipeImportText) async {
+        if generationService.lastAvailability == nil {
+            await mlxSetup.refreshAvailability()
+        }
+        if mlxSetup.modelAvailability != nil, isOpen {
+            asksForModel = true
+        }
+        while mlxSetup.modelAvailability != nil {
+            guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+        }
+        guard requestID == generationRequestID else { return }
+
+        isGenerating = true
+        lastStreamRenderInstant = nil
+        dropRecipeHistory()
+        do {
+            guard let model = generationService as? any RecipeTextProviding else { throw RecipeImportError.modelStopped }
+            let source = try await text()
+            let result = try await ModelTextSignal.$onFirstText.withValue(firstTextHandler(for: requestID)) {
+                try await RecipeImporter(model: model).read(
+                    source,
+                    includeMacros: MacroCalculationsPreferenceStore.isEnabled,
+                    onStart: { [weak self] in
+                        guard let self, requestID == self.generationRequestID else { return }
+                        self.recipeImport?.isWaiting = false
+                    }
+                ) { [weak self] partialText in
+                    Task { @MainActor [weak self] in
+                        self?.renderImport(partialText, requestID: requestID)
+                    }
+                }
+            }
+            guard requestID == generationRequestID else { return }
+            finishImport(result)
+        } catch {
+            guard requestID == generationRequestID, !(error is CancellationError) else { return }
+            endImport(with: error as? RecipeImportError ?? .modelStopped)
+        }
+    }
+
+    private func renderImport(_ text: String, requestID: Int) {
+        guard requestID == generationRequestID, isGenerating, recipeImport != nil else { return }
+        let reply = RecipeImportReply(text, isComplete: false)
+        if let picked = reply.framework { framework = picked }
+        guard let recipe = reply.recipe else { return }
+        renderStreamingPreview(partialRecipe: recipe, requestID: requestID, framework: framework)
+    }
+
+    private func finishImport(_ result: RecipeImportResult) {
+        framework = result.framework ?? framework
+        recipeImport = nil
+        hasTypedNutrition = result.recipe.macros?.hasNutrition == true
+        recipeIntroRevision += 1
+        let markdown = RecipeMarkdownRenderer.render(recipe: result.recipe, framework: framework)
+        let recipe = settle(result.recipe, as: markdown)
+
+        // these picks describe the recipe, so they never ask for a new one
+        selections = IngredientChipChange.apply(
+            to: selections, from: [], to: recipe.ingredientEntries, categories: framework.applicableCategories
+        )
+        lastGeneratedSelections = selections
+        onRecipeGenerated?(recipe, markdown)
+        savesReview = true
+        holdEditChips(for: recipe)
+        pendingRecipeEdit = result.review
+        runNextQueuedEdit()
+        followEditWithChips()
+    }
+
+    private func endImport(with error: RecipeImportError?) {
+        cancelActiveGeneration()
+        recipeImport = nil
+        recipeMarkdown = ""
+        framework = frameworkBeforeImport ?? framework
+        onImportFailed?(error)
+    }
+
+    //* puts the undecided changes of an import back on the page, unless its text has moved on since
+    func restoreImportReview(_ review: RecipeEditPendingDiff) {
+        let accepted = review.acceptedRecipe
+        guard let recipe = currentRecipe, review.hasChanges, accepted.title == recipe.title, accepted.steps == recipe.steps,
+              accepted.ingredients == recipe.ingredients else {
+            return
+        }
+        savedReview = review
+        savesReview = true
+        holdEditChips(for: recipe)
+        pendingRecipeEdit = review
+        followEditWithChips()
+    }
+
+    //* a review that is still streaming in is saved once it settles
+    private func saveImportReview() {
+        guard savesReview, !isGenerating else { return }
+        let review = pendingRecipeEdit?.hasChanges == true ? pendingRecipeEdit : nil
+        guard review != savedReview else { return }
+        savedReview = review
+        onImportReviewChanged?(review)
+    }
+
+    var canChangeFramework: Bool {
+        !isGenerating && recipeImport == nil && !recipeMarkdown.isEmpty
+    }
+
+    //* moves the recipe to another framework, with its text as it is but for the label and the title's color
+    func changeFramework(to next: RecipeFramework) {
+        guard canChangeFramework, next != framework else { return }
+        let labels = [(framework.title.uppercased(), next.title.uppercased()), (framework.htmlAccentHex, next.htmlAccentHex)]
+        var lines = recipeMarkdown.components(separatedBy: "\n")
+        for index in lines.indices where lines[index].contains("framework-label") || lines[index].contains("recipe-title") {
+            for (old, new) in labels { lines[index] = lines[index].replacingOccurrences(of: old, with: new) }
+        }
+        dropRecipeHistory()
+        framework = next
+        recipeMarkdown = lines.joined(separator: "\n")
+        if let currentRecipe { onRecipeGenerated?(currentRecipe, recipeMarkdown) }
     }
 
     //* text typed on the paper, which one undo takes back
@@ -1458,6 +1690,13 @@ final class RecipeBuilderViewModel {
 
         var streamingReview = baseReview
         streamingReview.merge(partialPatch.changes)
+        // a translation rewrites every line, so the page shows it as text and not as changes
+        if translationStart != nil {
+            if pendingRecipeEdit == nil {
+                recipeMarkdown = RecipeMarkdownRenderer.render(recipe: streamingReview.proposedRecipe, framework: framework)
+            }
+            return
+        }
         if streamingReview.hasChanges {
             let shown = (pendingRecipeEdit ?? baseReview).proposedRecipe.ingredientEntries
             pendingRecipeEdit = streamingReview

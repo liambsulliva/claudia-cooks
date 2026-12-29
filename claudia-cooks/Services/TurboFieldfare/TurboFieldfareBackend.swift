@@ -6,6 +6,15 @@
 import CryptoKit
 import Foundation
 import OSLog
+#if os(iOS)
+import TurboFieldfare
+import TurboFieldfareServerCore
+
+typealias ModelConnection = ServerModelSession
+#else
+//* where the engine takes its requests, the helper's address on the Mac
+typealias ModelConnection = URL
+#endif
 
 @MainActor
 final class TurboFieldfareBackend: RecipeInferenceBackend {
@@ -27,6 +36,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         var tokenCount: Int
         //* the language its first message asks for, which a translated recipe no longer has
         let language: RecipeGenerationLanguage
+        let framework: RecipeFramework
     }
 
     private struct PrefixCacheKey: Equatable {
@@ -36,6 +46,39 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let macroPromptMode: RecipeMacroCalculator.MacroPromptMode
         let preferences: String?
         let ingredientPrefix: String?
+
+        var instructions: PrefixCacheKey {
+            PrefixCacheKey(
+                framework: framework, language: language, measurementSystem: measurementSystem,
+                macroPromptMode: macroPromptMode, preferences: preferences, ingredientPrefix: nil
+            )
+        }
+    }
+
+    //* a prompt the server reads before anyone asks for it
+    private enum WarmPrompt {
+        case recipe(PrefixCacheKey)
+        case edit([ChatMessage])
+
+        //* the page can word a recipe a little differently from the reply it came from, so most of an edit prompt is enough
+        func covers(_ wanted: WarmPrompt) -> Bool {
+            switch (self, wanted) {
+            case (.recipe(let read), .recipe(let wanted)):
+                return read == wanted
+            case (.edit(let read), .edit(let wanted)):
+                let text = read.map(\.content).joined(separator: "\n")
+                let shared = text.commonPrefix(with: wanted.map(\.content).joined(separator: "\n"), options: .literal)
+                return shared.utf8.count * 4 >= text.utf8.count * 3
+            default:
+                return false
+            }
+        }
+
+        //* recipes with the same instructions differ only in their ingredients, which come last
+        func sharesStart(with wanted: WarmPrompt) -> Bool {
+            guard case .recipe(let read) = self, case .recipe(let wanted) = wanted else { return false }
+            return read.instructions == wanted.instructions
+        }
     }
 
     private let serverController: TurboFieldfareServerController
@@ -44,6 +87,19 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     private var lastPromptExceededBudget = false
     private var warmedPrefixKey: PrefixCacheKey?
     private var prewarmTask: Task<Void, Never>?
+    //* what the warm-up in flight has sent, nil while it still waits to start
+    private var promptBeingRead: WarmPrompt?
+    private var readingTask: Task<Void, Never>?
+    #if os(iOS)
+    //! a phone reads a prompt in one piece, so stopping it saves no time and drops the start the next prompt shares
+    static var letsReadsFinish = true
+    //* a warm-up that was stopped or lost while the app was off screen
+    private var owesWarmUp = false
+    #else
+    static var letsReadsFinish = false
+    #endif
+    //* the recipe whose edits are warm, with the prompt it was written from
+    private var recipeReadyToEdit: (recipe: GeneratedRecipe, key: PrefixCacheKey)?
     private var prewarmGeneration = 0
     private var activeIdleWrites = 0
     private var lastPrewarmedFramework: RecipeFramework?
@@ -57,6 +113,49 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         prewarmGeneration &+= 1
         prewarmTask?.cancel()
         prewarmTask = nil
+        readingTask?.cancel()
+        readingTask = nil
+        promptBeingRead = nil
+    }
+
+    #if os(iOS)
+    var isReadingAhead: Bool { promptBeingRead != nil }
+
+    //* a prompt already being read waits at the GPU gate instead
+    func pauseWarmUps() {
+        guard hasPendingPrewarm, !isReadingAhead else { return }
+        cancelPendingPrewarm()
+        owesWarmUp = true
+    }
+
+    func engineDidUnload() {
+        cancelPendingPrewarm()
+        warmedPrefixKey = nil
+        owesWarmUp = true
+    }
+
+    func resumeWarmUps() {
+        guard owesWarmUp else { return }
+        owesWarmUp = false
+        restoreWarmPrefix()
+    }
+    #endif
+
+    private func sharesStartBeingRead(_ prompt: WarmPrompt) -> Bool {
+        Self.letsReadsFinish && promptBeingRead?.sharesStart(with: prompt) == true
+    }
+
+    //* a warm-up already reading this prompt gets to finish, since stopping it drops what the server has read
+    private func finishWarmUp(reading prompt: WarmPrompt) async throws {
+        if let promptBeingRead, promptBeingRead.covers(prompt) || sharesStartBeingRead(prompt), let readingTask {
+            await withTaskCancellationHandler {
+                await readingTask.value
+            } onCancel: {
+                readingTask.cancel()
+            }
+            try Task.checkCancellation()
+        }
+        cancelPendingPrewarm()
     }
 
     func shouldCommitPrewarm(generation: Int, isCancelled: Bool = Task.isCancelled) -> Bool {
@@ -87,6 +186,14 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         continuationState = nil
     }
 
+    //* the helper restarts with the new setting, so nothing it has read is left
+    func fastReadingDidChange() {
+        cancelPendingPrewarm()
+        continuationState = nil
+        warmedPrefixKey = nil
+        restoreWarmPrefix()
+    }
+
     //* boots the helper and caches the framework system prompt and selected ingredients in KV memory
     func prewarmGenerationPrefix(
         for framework: RecipeFramework,
@@ -99,39 +206,57 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         lastPrewarmedFramework = framework
         lastPrewarmedSelections = selections
-        let includeMacros = MacroCalculationsPreferenceStore.isEnabled
-        let macroPromptMode = RecipeMacroCalculator.promptMode(includeMacros: includeMacros)
-        let language = RecipeGenerationLanguagePreferenceStore.language(for: selections)
-        let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
-        let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()
-        let ingredientPrefix = selections.flatMap {
-            Self.prewarmIngredientPrefix(framework: framework, selections: $0, language: language)
-        }
-        let key = PrefixCacheKey(
-            framework: framework,
-            language: language,
-            measurementSystem: measurementSystem,
-            macroPromptMode: macroPromptMode,
-            preferences: preferences,
-            ingredientPrefix: ingredientPrefix
-        )
+        let key = prefixKey(framework: framework, selections: selections)
 
         if warmedPrefixKey == key {
             return
         }
-
-        // keep an active recipe's edit KV prefix intact while staying on the same framework
-        if continuationState != nil, warmedPrefixKey?.framework == framework {
+        if case .recipe(let keyBeingRead) = promptBeingRead, keyBeingRead == key {
             return
         }
 
-        let debounceDelay: Duration = ingredientPrefix == nil ? .milliseconds(250) : .milliseconds(500)
-        cancelPendingPrewarm()
+        // keep an active recipe's edit KV prefix intact while staying on the same framework
+        if continuationState?.framework == framework || recipeReadyToEdit?.key == key {
+            return
+        }
+
+        recipeReadyToEdit = nil
+        warmUp(
+            .recipe(key),
+            messages: [
+                ChatMessage(role: "system", content: Self.generationSystemPrompt(for: key)),
+                ChatMessage(role: "user", content: key.ingredientPrefix ?? ".")
+            ],
+            after: key.ingredientPrefix == nil ? .milliseconds(250) : .milliseconds(500)
+        )
+    }
+
+    //* reads everything an edit of this recipe sends ahead of the typed request
+    private func prewarmEditPrompt(for recipe: GeneratedRecipe, writtenFrom key: PrefixCacheKey) {
+        recipeReadyToEdit = (recipe, key)
+        let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: "")
+        let messages = Self.freshEditMessages(for: recipe, language: language, request: "")
+        warmUp(.edit(messages), messages: messages, after: .milliseconds(250))
+    }
+
+    private func warmUp(_ prompt: WarmPrompt, messages: [ChatMessage], after debounceDelay: Duration) {
+        #if os(iOS)
+        guard EnginePause.shared.allowsWarmUps else { return cancelPendingPrewarm() }
+        #endif
+        let earlierRead = sharesStartBeingRead(prompt) ? readingTask : nil
+        if earlierRead == nil {
+            cancelPendingPrewarm()
+        } else {
+            prewarmGeneration &+= 1
+            if prewarmTask != readingTask { prewarmTask?.cancel() }
+        }
         let generation = prewarmGeneration
         prewarmTask = Task { [weak self] in
             defer {
                 if let self, self.prewarmGeneration == generation {
                     self.prewarmTask = nil
+                    self.promptBeingRead = nil
+                    self.readingTask = nil
                 }
             }
 
@@ -140,6 +265,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             } catch {
                 return
             }
+            await earlierRead?.value
 
             guard let self, self.shouldCommitPrewarm(generation: generation) else {
                 return
@@ -149,25 +275,18 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             }
 
             do {
-                let baseURL = try await self.serverController.ensureRunning()
-                guard self.shouldCommitPrewarm(generation: generation),
-                      await !InferenceActivityTracker.shared.isBusy else {
+                let connection = try await self.serverController.ensureRunning()
+                guard await !InferenceActivityTracker.shared.isBusy,
+                      self.shouldCommitPrewarm(generation: generation) else {
                     return
                 }
 
-                let systemPrompt = Self.generationSystemPrompt(
-                    framework: framework,
-                    language: language,
-                    measurementSystem: measurementSystem,
-                    macroPromptMode: macroPromptMode,
-                    preferences: preferences
-                )
-                let messages = [
-                    ChatMessage(role: "system", content: systemPrompt),
-                    ChatMessage(role: "user", content: ingredientPrefix ?? ".")
-                ]
+                self.promptBeingRead = prompt
+                self.readingTask = self.prewarmTask
+                //! the server drops its cached prefix when a request is cancelled
+                self.warmedPrefixKey = nil
                 _ = try await self.streamChatCompletion(
-                    baseURL: baseURL,
+                    connection: connection,
                     messages: messages,
                     maxCompletionTokens: 1,
                     temperature: 0.0,
@@ -177,7 +296,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                       await !InferenceActivityTracker.shared.isBusy else {
                     return
                 }
-                self.warmedPrefixKey = key
+                if case .recipe(let key) = prompt { self.warmedPrefixKey = key }
                 await self.serverController.markHealthy()
             } catch {
                 // warmup is best-effort and never blocks user actions
@@ -185,45 +304,43 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         }
     }
 
+    private func prefixKey(framework: RecipeFramework, selections: RecipeSelections?) -> PrefixCacheKey {
+        let language = RecipeGenerationLanguagePreferenceStore.language(for: selections)
+        return PrefixCacheKey(
+            framework: framework,
+            language: language,
+            measurementSystem: CookingMeasurementPreferenceStore.preferredSystem,
+            macroPromptMode: RecipeMacroCalculator.promptMode(includeMacros: MacroCalculationsPreferenceStore.isEnabled),
+            preferences: lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext(),
+            ingredientPrefix: selections.flatMap {
+                Self.prewarmIngredientPrefix(framework: framework, selections: $0, language: language)
+            }
+        )
+    }
+
     func generateRecipe(
         framework: RecipeFramework,
         selections: RecipeSelections,
         onPartialResponse: (@Sendable (GeneratedRecipe) -> Void)?
     ) async throws -> GeneratedRecipe {
-        cancelPendingPrewarm()
+        let includeMacros = MacroCalculationsPreferenceStore.isEnabled
+        let key = prefixKey(framework: framework, selections: selections)
+        let language = key.language
+        try await finishWarmUp(reading: .recipe(key))
+        recipeReadyToEdit = nil
 
         await InferenceActivityTracker.shared.begin()
         defer {
             Task { await InferenceActivityTracker.shared.end() }
         }
 
-        let baseURL = try await serverController.ensureRunning()
-        let includeMacros = MacroCalculationsPreferenceStore.isEnabled
-        let macroPromptMode = RecipeMacroCalculator.promptMode(includeMacros: includeMacros)
-        let language = RecipeGenerationLanguagePreferenceStore.language(for: selections)
-        let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
-        let preferences = lastPromptExceededBudget ? nil : RecipePreferenceCache.promptContext()
-
-        let systemPrompt = Self.generationSystemPrompt(
-            framework: framework,
-            language: language,
-            measurementSystem: measurementSystem,
-            macroPromptMode: macroPromptMode,
-            preferences: preferences
-        )
-        let userPrompt = Self.generationUserPrompt(
-            framework: framework,
-            selections: selections,
-            language: language
-        )
-        let ingredientPrefix = Self.prewarmIngredientPrefix(
-            framework: framework,
-            selections: selections,
-            language: language
-        )
+        let connection = try await serverController.ensureRunning()
         let requestMessages = [
-            ChatMessage(role: "system", content: systemPrompt),
-            ChatMessage(role: "user", content: userPrompt)
+            ChatMessage(role: "system", content: Self.generationSystemPrompt(for: key)),
+            ChatMessage(
+                role: "user",
+                content: Self.generationUserPrompt(framework: framework, selections: selections, language: language)
+            )
         ]
 
         //! the server drops its cached prefix when a request is cancelled
@@ -231,7 +348,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         var didEmitFirstPartial = false
         var lastParseInstant: ContinuousClock.Instant?
         let completion = try await streamChatCompletion(
-            baseURL: baseURL,
+            connection: connection,
             messages: requestMessages,
             maxCompletionTokens: Self.maxRecipeTokens,
             temperature: 0.65
@@ -256,14 +373,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         }
 
         await serverController.markHealthy()
-        warmedPrefixKey = PrefixCacheKey(
-            framework: framework,
-            language: language,
-            measurementSystem: measurementSystem,
-            macroPromptMode: macroPromptMode,
-            preferences: preferences,
-            ingredientPrefix: ingredientPrefix
-        )
+        warmedPrefixKey = key
         lastPromptExceededBudget = completion.metrics.promptTokens > Self.maxPromptTokenBudget
         logMetrics(completion.metrics, phase: "generate")
 
@@ -283,6 +393,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         onPartialResponse?(recipe)
 
         continuationState = nil
+        prewarmEditPrompt(for: recipe, writtenFrom: key)
         return recipe
     }
 
@@ -300,19 +411,15 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         editPrompt: String,
         onPartialPatch: (@Sendable (RecipeEditPatchResult) -> Void)?
     ) async throws -> RecipeEditPatchResult {
-        //* a warm-up that follows background writing must not hold an edit up
-        cancelPendingPrewarm()
+        let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
+        try await finishWarmUp(reading: .edit(Self.freshEditMessages(for: recipe, language: language, request: "")))
 
         await InferenceActivityTracker.shared.begin()
         defer {
             Task { await InferenceActivityTracker.shared.end() }
         }
 
-        let baseURL = try await serverController.ensureRunning()
-        let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
-        let measurementSystem = CookingMeasurementPreferenceStore.preferredSystem
-        let includeMacros = MacroCalculationsPreferenceStore.isEnabled
-        let sanitizedEdit = Self.sanitizeUntrustedInput(editPrompt)
+        let connection = try await serverController.ensureRunning()
         let currentHash = Self.recipeHash(for: recipe)
 
         let shownRecipe = Self.sanitizeUntrustedInput(RecipeEditPrompt.shown(recipe))
@@ -330,20 +437,16 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let continuedTurnCount = continuationState?.editTurnCount ?? 0
 
         //! store raw assistant text byte-for-byte without sanitization for KV reuse
-        let earlierMessages = (canContinue ? continuationState?.messages : nil) ?? [
-            ChatMessage(role: "system", content: RecipeEditPrompt.rules(language: language, measurementSystem: measurementSystem))
-        ] + RecipeEditPrompt.examples(includeMacros: includeMacros).flatMap {
-            [ChatMessage(role: "user", content: $0.request), ChatMessage(role: "assistant", content: $0.reply)]
-        }
-        let requestMessages = earlierMessages + [
-            ChatMessage(role: "user", content: RecipeEditPrompt.request(sanitizedEdit, recipe: shownRecipe))
-        ]
+        let earlierMessages = canContinue ? continuationState?.messages : nil
+        let requestMessages = earlierMessages.map {
+            $0 + [ChatMessage(role: "user", content: RecipeEditPrompt.request(Self.sanitizeUntrustedInput(editPrompt), recipe: shownRecipe))]
+        } ?? Self.freshEditMessages(for: recipe, language: language, request: editPrompt)
 
         var lastParsedPrefixCount = 0
         var lastEmittedChanges: [RecipeEditAppliedChange] = []
         var lastEmitInstant: ContinuousClock.Instant?
         let completion = try await streamChatCompletion(
-            baseURL: baseURL,
+            connection: connection,
             messages: requestMessages,
             maxCompletionTokens: maxEditTokens,
             temperature: 0.2
@@ -392,16 +495,60 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         guard !completion.isCutOff else {
             return patch
         }
+        var fixed = patch
+        var messages = requestMessages + [ChatMessage(role: "assistant", content: completion.content)]
+        var tokenCount = completion.metrics.promptTokens + completion.metrics.completionTokens
+        // a translation renames every food, so none of them is left over
+        if language.requested(in: editPrompt) == nil, let leftovers = RecipeEditLeftovers(before: recipe, after: patch.recipe) {
+            onPartialPatch?(patch)
+            if let retry = try await fixLeftovers(leftovers, in: patch, after: messages, tokenCount: tokenCount, connection: connection) {
+                (fixed, messages, tokenCount) = (retry.patch, retry.messages, retry.tokenCount)
+            }
+        }
         let nextTurnCount = canContinue ? continuedTurnCount + 1 : 1
         continuationState = ContinuationState(
-            messages: requestMessages + [ChatMessage(role: "assistant", content: completion.content)],
-            recipeHash: Self.recipeHash(for: patch.recipe),
+            messages: messages,
+            recipeHash: Self.recipeHash(for: fixed.recipe),
             editTurnCount: nextTurnCount,
-            tokenCount: completion.metrics.promptTokens + completion.metrics.completionTokens,
-            language: language
+            tokenCount: tokenCount,
+            language: language,
+            framework: framework
         )
+        recipeReadyToEdit?.recipe = fixed.recipe
 
-        return patch
+        return fixed
+    }
+
+    //* asks once more about the lines an edit left behind, and gives nil when the edit has to stand as it is
+    private func fixLeftovers(
+        _ leftovers: RecipeEditLeftovers,
+        in patch: RecipeEditPatchResult,
+        after messages: [ChatMessage],
+        tokenCount: Int,
+        connection: ModelConnection
+    ) async throws -> (patch: RecipeEditPatchResult, messages: [ChatMessage], tokenCount: Int)? {
+        let request = Self.sanitizeUntrustedInput(leftovers.request(asking: RecipeEditLeftovers.lineReply))
+        let maxTokens = max(200, request.utf8.count)
+        guard tokenCount + 2 * maxTokens <= TurboFieldfareModelStore.recommendedMaxContext else { return nil }
+
+        let messages = messages + [ChatMessage(role: "user", content: request)]
+        let completion: StreamedCompletion
+        do {
+            completion = try await streamChatCompletion(
+                connection: connection, messages: messages, maxCompletionTokens: maxTokens, temperature: 0.2
+            )
+        } catch {
+            try Task.checkCancellation()
+            logger.error("The leftover check failed, so the edit stands: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        logMetrics(completion.metrics, phase: "edit_leftovers")
+        guard !completion.isCutOff else { return nil }
+        return (
+            patch.fixing(leftovers, with: RecipeResponseParser.edits(from: completion.content, to: patch.recipe)),
+            messages + [ChatMessage(role: "assistant", content: completion.content)],
+            completion.metrics.promptTokens + completion.metrics.completionTokens
+        )
     }
 
     func writeIdleText(
@@ -417,10 +564,10 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         continuationState = nil
         warmedPrefixKey = nil
 
-        let baseURL = try await serverController.ensureRunning()
+        let connection = try await serverController.ensureRunning()
 
         let completion = try await streamChatCompletion(
-            baseURL: baseURL,
+            connection: connection,
             messages: [
                 ChatMessage(role: "system", content: request.systemPrompt),
                 ChatMessage(role: "user", content: Self.sanitizeUntrustedInput(request.userPrompt))
@@ -436,8 +583,12 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         return completion.content
     }
 
-    //* puts the generation prompt back in the server's cache once background writing has given the model back
+    //* puts the last warm prompt back in the server's cache once background writing has given the model back
     func restoreWarmPrefix() {
+        if let recipeReadyToEdit {
+            prewarmEditPrompt(for: recipeReadyToEdit.recipe, writtenFrom: recipeReadyToEdit.key)
+            return
+        }
         guard let lastPrewarmedFramework else {
             return
         }
@@ -446,7 +597,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
     func summarizePreferenceCache(_ cacheText: String) async throws -> String {
         cancelPendingPrewarm()
-        let baseURL = try await serverController.ensureRunning()
+        let connection = try await serverController.ensureRunning()
         let messages = [
             ChatMessage(
                 role: "system",
@@ -462,7 +613,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         ]
 
         let completion = try await streamChatCompletion(
-            baseURL: baseURL,
+            connection: connection,
             messages: messages,
             maxCompletionTokens: 180,
             temperature: 0.1
@@ -474,6 +625,36 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     }
 
     // MARK: - Prompt builders
+
+    private static func generationSystemPrompt(for key: PrefixCacheKey) -> String {
+        generationSystemPrompt(
+            framework: key.framework,
+            language: key.language,
+            measurementSystem: key.measurementSystem,
+            macroPromptMode: key.macroPromptMode,
+            preferences: key.preferences
+        )
+    }
+
+    //* the first edit of a recipe, with the typed request at the very end so the rest can be read early
+    private static func freshEditMessages(
+        for recipe: GeneratedRecipe,
+        language: RecipeGenerationLanguage,
+        request: String
+    ) -> [ChatMessage] {
+        let rules = RecipeEditPrompt.rules(
+            language: language,
+            measurementSystem: CookingMeasurementPreferenceStore.preferredSystem
+        )
+        let examples = RecipeEditPrompt.examples(includeMacros: MacroCalculationsPreferenceStore.isEnabled).flatMap {
+            [ChatMessage(role: "user", content: $0.request), ChatMessage(role: "assistant", content: $0.reply)]
+        }
+        let edit = RecipeEditPrompt.request(
+            sanitizeUntrustedInput(request),
+            recipe: sanitizeUntrustedInput(RecipeEditPrompt.shown(recipe))
+        )
+        return [ChatMessage(role: "system", content: rules)] + examples + [ChatMessage(role: "user", content: edit)]
+    }
 
     static func generationSystemPrompt(
         framework: RecipeFramework,
@@ -502,19 +683,20 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         return [
             language.promptOpening,
-            "Practical home-cook recipe writer. Use only selected ingredients plus basic pantry staples (salt, pepper, oil, water, vinegar) when needed.",
+            "Practical home-cook recipe writer. Use only selected ingredients plus basic pantry staples (salt, pepper, olive or vegetable oil, water, vinegar) when needed.",
+            RecipeFramework.oilRule,
             RecipeFramework.sharedCookingSkillGuardrail,
             framework.cookingSkill(for: measurementSystem ?? (language == .english ? nil : .metric)),
             unitLine,
             prefBlock,
             """
-            Adapt the number of steps to the dish. Omit S or K if unnecessary. Use these markers:
+            \(RecipeFramework.stepRule) Omit S or K if unnecessary. Use these markers:
             T: Dish Title
             S: One-sentence summary.
             I:
             \(language.ingredientLinesExample(measurementSystem: measurementSystem))
             P:
-            1. Concise cooking step.
+            1. Short paragraph of related actions.
             K:
             1. Concise tip.\(macroLine)
             \(RecipeFigure.guidance(for: framework, example: language.sectionExample))
@@ -611,7 +793,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         .joined(separator: ", ")
     }
 
-    // MARK: - HTTP SSE client
+    // MARK: - Model connection
 
     private struct StreamedCompletion: Sendable {
         let content: String
@@ -620,6 +802,72 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         let metrics: InferenceMetrics
     }
 
+    #if os(iOS)
+    //* the engine runs inside the app here, since iOS has no helper processes
+    private func streamChatCompletion(
+        connection: ModelConnection,
+        messages: [ChatMessage],
+        maxCompletionTokens: Int,
+        temperature: Double,
+        onAccumulatedText: ((String) -> Void)? = nil
+    ) async throws -> StreamedCompletion {
+        let request = ValidatedChatRequest(
+            messages: messages.map { GFTokenizer.Message(role: .init(rawValue: $0.role) ?? .user, content: $0.content) },
+            tools: [],
+            stream: true,
+            includeUsage: true,
+            generationConfig: GenerationConfig(
+                maxNewTokens: maxCompletionTokens, temperature: Float(temperature), topK: 64, topP: 0.95
+            ),
+            maximumCompletionTokens: maxCompletionTokens
+        )
+        let started = ContinuousClock.now
+        let (texts, continuation) = AsyncStream.makeStream(of: String.self)
+        let reply = Task.detached(priority: .userInitiated) {
+            defer { continuation.finish() }
+            return try await connection.generate(request) { event in
+                if case .content(let text) = event { continuation.yield(text) }
+            }
+        }
+
+        return try await withTaskCancellationHandler {
+            var accumulated = ""
+            var ttftMilliseconds: Int?
+            for await text in texts where !text.isEmpty {
+                if ttftMilliseconds == nil {
+                    ttftMilliseconds = Self.milliseconds(since: started)
+                    ModelTextSignal.onFirstText?()
+                }
+                accumulated += text
+                onAccumulatedText?(accumulated)
+            }
+            let completion: ServerCompletion
+            do {
+                completion = try await reply.value
+            } catch {
+                try Task.checkCancellation()
+                throw TurboFieldfareError.engineFailed(String(describing: error))
+            }
+            try Task.checkCancellation()
+            EngineLog.shared.record(completion, ttftMilliseconds: ttftMilliseconds)
+            return StreamedCompletion(
+                content: accumulated,
+                isCutOff: completion.finishReason == "length",
+                metrics: InferenceMetrics(
+                    backend: .turboFieldfare,
+                    modelID: TurboFieldfareModelStore.serverModelID,
+                    promptTokens: completion.usage.promptTokens,
+                    cachedTokens: completion.usage.promptTokensDetails.cachedTokens,
+                    completionTokens: completion.usage.completionTokens,
+                    ttftMilliseconds: ttftMilliseconds,
+                    wallMilliseconds: Self.milliseconds(since: started)
+                )
+            )
+        } onCancel: {
+            reply.cancel()
+        }
+    }
+    #else
     private struct ChatCompletionRequest: Encodable, Sendable {
         struct StreamOptions: Encodable, Sendable {
             let include_usage: Bool
@@ -658,13 +906,13 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     }
 
     private func streamChatCompletion(
-        baseURL: URL,
+        connection: ModelConnection,
         messages: [ChatMessage],
         maxCompletionTokens: Int,
         temperature: Double,
         onAccumulatedText: ((String) -> Void)? = nil
     ) async throws -> StreamedCompletion {
-        let endpoint = baseURL.appendingPathComponent("v1/chat/completions")
+        let endpoint = connection.appendingPathComponent("v1/chat/completions")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -759,6 +1007,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         return StreamedCompletion(content: accumulated, isCutOff: isCutOff, metrics: metrics)
     }
+    #endif
 
     private func logMetrics(_ metrics: InferenceMetrics, phase: String) {
         let ttft = metrics.ttftMilliseconds.map(String.init) ?? "n/a"

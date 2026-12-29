@@ -18,6 +18,7 @@ struct FrameworkDetailView: View {
     @State private var dockWidth: CGFloat = IngredientTagRows.baseWidth + 20
     @State private var editorSize = CGSize.zero
     @State private var showFrameworkPicker = false
+    @State private var diaryExport = DiaryExport()
     //* the sidebar's recipes in the order it shows them, nil until the sidebar first reports
     @State private var visibleRecipeIDs: [UUID]?
     @State private var recipeHover = RecipeHover()
@@ -27,6 +28,10 @@ struct FrameworkDetailView: View {
     private var preferredMeasurementSystem: CookingMeasurementSystem?
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
     @State private var nutritionFiller: RecipeNutritionFiller?
+    @State private var isChoosingFiles = false
+    @State private var showsOriginal = false
+    @AppStorage(RecipeGenerationLanguagePreferenceStore.userDefaultsKey)
+    private var languageChoice = RecipeGenerationLanguagePreferenceStore.defaultChoice
 
     private var viewModel: RecipeBuilderViewModel {
         session.activeBuilder
@@ -37,19 +42,30 @@ struct FrameworkDetailView: View {
     }
 
     var body: some View {
-        @Bindable var mlxSetup = session.mlxSetup
-
         NavigationSplitView(columnVisibility: $columnVisibility) {
             fileSystemSection
                 .background { Color.appSidebarTint.ignoresSafeArea() }
+                .toolbar(removing: .sidebarToggle)
+                .toolbar {
+                    if columnVisibility != .detailOnly {
+                        ToolbarSpacer(.flexible, placement: .primaryAction)
+                        ToolbarItem(placement: .primaryAction) {
+                            //* lines up with the search field below it
+                            sidebarToggle.padding(.trailing, FrameworkBuildScreenLayout.sidebarToggleTrailing)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                    }
+                }
+                .disabled(showFrameworkPicker)
+                //! stays last, since the split view ignores the width once a toolbar modifier follows it
                 .navigationSplitViewColumnWidth(
                     min: FrameworkBuildScreenLayout.sidebarMinWidth,
                     ideal: FrameworkBuildScreenLayout.sidebarIdealWidth,
                     max: FrameworkBuildScreenLayout.sidebarMaxWidth
                 )
-                .disabled(showFrameworkPicker)
         } detail: {
             detailContent
+                .recipeDropZone(isEnabled: !showFrameworkPicker, onDrop: importFiles)
                 .background { Color.appBackground.ignoresSafeArea() }
                 .overlay(alignment: .top) {
                     Color.appBackground
@@ -58,9 +74,27 @@ struct FrameworkDetailView: View {
                         .allowsHitTesting(false)
                 }
                 .navigationTitle(isLibraryEmpty ? "" : activeFramework.title)
+                .toolbar(removing: .title)
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 .toolbar {
+                    if columnVisibility == .detailOnly {
+                        ToolbarItem(placement: .navigation) { sidebarToggle }
+                            .sharedBackgroundVisibility(.hidden)
+                    }
                     if !isLibraryEmpty {
+                        ToolbarItem(placement: .navigation) {
+                            Heading(activeFramework.title, size: 16)
+                                .fixedSize()
+                                //* lines up with the heading below it, or stands clear of the sidebar button
+                                .padding(.leading, columnVisibility == .detailOnly ? 10 : 24)
+                                .padding(.trailing, 12)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+
+                        // the system title would push the switch to the far side
+                        ToolbarSpacer(.flexible, placement: .primaryAction)
+
                         ToolbarItem(placement: .primaryAction) {
                             ScreenModePicker(selection: $screenMode)
                                 .padding(.trailing, ScreenModePicker.trailingInset)
@@ -95,25 +129,48 @@ struct FrameworkDetailView: View {
         )
         .chipModalHost(timerClearHeight: timerClearHeight)
         .environment(\.ingredientContextRecipeID, editingRecipeID)
+        .diaryExportHost(diaryExport, tint: activeFramework.accentColor)
         .overlay {
             if showFrameworkPicker {
                 FrameworkPickerOverlay(
                     onSelect: selectFrameworkFromOverlay,
-                    onClose: closeFrameworkPicker
+                    onClose: closeFrameworkPicker,
+                    onChooseFile: { isChoosingFiles = true }
                 )
+                .recipeDropZone(onDrop: importFiles)
                 .transition(.opacity)
             }
         }
-        .sheet(isPresented: $mlxSetup.showModelSetupSheet) {
-            MLXModelSetupSheet(
-                isDownloading: mlxSetup.isPullingModel,
-                downloadProgress: mlxSetup.modelPullProgress,
-                downloadError: mlxSetup.modelPullError,
-                onDownload: mlxSetup.downloadModel,
-                onCancel: mlxSetup.cancelModelSetup
-            )
+        .disabled(mlxSetup.showModelSetupSheet)
+        .overlay {
+            if mlxSetup.showModelSetupSheet {
+                ModelSetupOverlay {
+                    MLXModelSetupSheet(
+                        isDownloading: mlxSetup.isPullingModel,
+                        downloadProgress: mlxSetup.modelPullProgress,
+                        downloadError: mlxSetup.modelPullError,
+                        onDownload: mlxSetup.downloadModel,
+                        onCancel: mlxSetup.cancelModelSetup
+                    )
+                }
+                .transition(.opacity)
+            }
         }
-        .interactiveDismissDisabled(mlxSetup.isPullingModel)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: mlxSetup.showModelSetupSheet)
+        .focusedSceneValue(\.chooseRecipeFiles) { isChoosingFiles = true }
+        .fileImporter(
+            isPresented: $isChoosingFiles,
+            allowedContentTypes: RecipeSourceKind.contentTypes,
+            allowsMultipleSelection: true
+        ) { result in
+            if let files = try? result.get(), !files.isEmpty { importFiles(files) }
+        }
+        .onChange(of: session.activeRecipeID) { showsOriginal = false }
+        .onChange(of: viewModel.asksForModel, initial: true) { _, asks in
+            guard asks else { return }
+            viewModel.asksForModel = false
+            mlxSetup.presentModelSetup()
+        }
         .onDisappear(perform: libraryStore.flushPendingMarkdownSave)
         .onChange(of: libraryStore.recipes) { previousRecipes, _ in
             session.libraryDidChange(from: previousRecipes)
@@ -135,6 +192,25 @@ struct FrameworkDetailView: View {
                 convertShownRecipe(to: system)
             }
         }
+    }
+
+    private var sidebarToggle: some View {
+        let title = columnVisibility == .detailOnly ? "Show Sidebar" : "Hide Sidebar"
+
+        return Button {
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                columnVisibility = columnVisibility == .detailOnly ? .all : .detailOnly
+            }
+        } label: {
+            Image(systemName: "sidebar.leading")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Color.appText)
+                .frame(width: 36, height: 36)
+                .background(Color.appSurface, in: .sidebarButton)
+        }
+        .buttonStyle(GhostButtonStyle(shape: .sidebarButton))
+        .help(title)
+        .accessibilityLabel(title)
     }
 
     private var timerClearHeight: CGFloat {
@@ -169,7 +245,11 @@ struct FrameworkDetailView: View {
 
     //* the frameworks to start the first recipe from, once the last one is deleted
     private var starterScreen: some View {
-        RecipeFrameworksSection(onSelect: startRecipe)
+        RecipeFrameworksSection(
+            onChooseFile: { isChoosingFiles = true },
+            importFailure: session.importFailures.first.map { "\($0.title). \($0.error.localizedDescription)" },
+            onSelect: startRecipe
+        )
             .frame(maxWidth: 900)
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -189,6 +269,9 @@ struct FrameworkDetailView: View {
             )
             .frame(width: layout.builder.width, height: layout.builder.height)
             .position(x: layout.builder.midX, y: layout.builder.midY)
+            .opacity(showsOriginal ? 0 : 1)
+            .disabled(showsOriginal)
+            .accessibilityHidden(showsOriginal)
         }
         .background(Color.appBackground)
         .backgroundExtensionEffect(isEnabled: columnVisibility != .detailOnly)
@@ -196,6 +279,15 @@ struct FrameworkDetailView: View {
         .overlay {
             GeometryReader { editor in
                 let layout = FrameworkBuildScreenLayout(size: editor.size, dockHeight: dockHeight)
+
+                if showsOriginal {
+                    let clearance = FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: dockHeight)
+                    let height = max(layout.builder.height - clearance, 0)
+                    RecipeOriginalView(files: originals)
+                        .frame(width: max(layout.builder.width - 32, 0), height: height)
+                        .position(x: layout.builder.midX, y: layout.builder.minY + height / 2)
+                        .transition(.opacity)
+                }
 
                 EditorPanelsLayout {
                     previewPanel(
@@ -222,6 +314,9 @@ struct FrameworkDetailView: View {
             selectionState: { option, category in
                 viewModel.selections.selectionState(for: option, in: category)
             },
+            canToggleVariant: { base, variant, category in
+                viewModel.selections.canToggle(base: base, variant: variant, in: category)
+            },
             onToggleVariant: { base, variant, category in
                 viewModel.toggleVariant(variant, for: base, in: category)
             },
@@ -241,7 +336,7 @@ struct FrameworkDetailView: View {
             selectedSheetID: session.activeRecipeID,
             isGenerating: viewModel.isGenerating,
             promptError: viewModel.promptError,
-            pendingDiff: viewModel.promptError == nil ? viewModel.pendingRecipeEdit : nil,
+            pendingDiff: viewModel.promptError == nil && session.importFailures.isEmpty ? viewModel.pendingRecipeEdit : nil,
             onMarkdownChange: { recipeID, markdown in
                 session.updateMarkdown(markdown, for: recipeID)
             },
@@ -270,9 +365,41 @@ struct FrameworkDetailView: View {
             onConsumeSceneIntro: {
                 viewModel.consumeRecipeIntro()
             },
-            formattingBarLeadingClearance: formattingBarLeadingClearance
+            formattingBarLeadingClearance: formattingBarLeadingClearance,
+            importedFile: viewModel.recipeImport?.preview,
+            importFailure: session.importFailures.first,
+            onDismissImportFailure: session.dismissImportFailure,
+            translationLanguage: translationLanguage,
+            onTranslate: translateShownRecipe,
+            isShowingOriginal: viewModel.recipeImport == nil && !originals.isEmpty ? showsOriginal : nil,
+            onToggleOriginal: {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { showsOriginal.toggle() }
+            },
+            onPickFramework: session.changeFramework
         )
         .background(Color.appBackground)
+    }
+
+    private var originals: [URL] {
+        libraryStore.recipe(for: editingRecipeID).map(libraryStore.originals) ?? []
+    }
+
+    private func importFiles(_ files: [URL]) {
+        closeFrameworkPicker()
+        showEditor { session.importFiles(files) }
+    }
+
+    //* the app's language, while the open recipe is written in another one
+    private var translationLanguage: RecipeGenerationLanguage? {
+        guard viewModel.canTranslateRecipe, let written = viewModel.recipeLanguage, written != languageChoice.language else {
+            return nil
+        }
+        return languageChoice.language
+    }
+
+    private func translateShownRecipe(to language: RecipeGenerationLanguage) {
+        libraryStore.flushPendingMarkdownSave()
+        viewModel.translateRecipe(to: language)
     }
 
     //* the units the paper is in, then the stored setting, then the ones the Mac's region uses
@@ -306,6 +433,7 @@ struct FrameworkDetailView: View {
             recipes: libraryStore.recipes,
             selectedRecipeID: editingRecipeID,
             generatingRecipeIDs: session.generatingRecipeIDs,
+            waitingRecipeIDs: session.waitingRecipeIDs,
             accentColor: activeFramework.accentColor,
             activeModelDisplayName: viewModel.activeModelDisplayName,
             isModelReady: mlxSetup.modelAvailability == nil,
@@ -344,7 +472,11 @@ struct FrameworkDetailView: View {
             onOpenModelSetup: {
                 mlxSetup.presentModelSetup()
             },
-            allowsKeyboardNavigation: !showFrameworkPicker && !mlxSetup.showModelSetupSheet,
+            onSendToMyFitnessPal: isLibraryEmpty || !viewModel.canSendToDiary ? nil : {
+                libraryStore.flushPendingMarkdownSave()
+                if let recipe = viewModel.currentRecipe { diaryExport.open(recipe) }
+            },
+            allowsKeyboardNavigation: !showFrameworkPicker && !mlxSetup.showModelSetupSheet && !diaryExport.isOpen,
             reservesCommandDelete: viewModel.hasPendingRecipeEdit,
             recipeHover: recipeHover,
             onVisibleRecipesChange: { visibleRecipeIDs = $0 }
@@ -359,7 +491,7 @@ struct FrameworkDetailView: View {
             }
             .keyboardShortcut(KeyEquivalent(Character("\(number)")), modifiers: .command)
         }
-        .disabled(showFrameworkPicker || mlxSetup.showModelSetupSheet)
+        .disabled(showFrameworkPicker || mlxSetup.showModelSetupSheet || diaryExport.isOpen)
         .hidden()
     }
 
@@ -516,6 +648,27 @@ struct FrameworkDetailView: View {
     private func closeFrameworkPicker() {
         withAnimation(.easeInOut(duration: 0.18)) {
             showFrameworkPicker = false
+        }
+    }
+}
+
+//* holds the window until the download is started or put off, so a click outside does nothing
+private struct ModelSetupOverlay<Card: View>: View {
+    @ViewBuilder let card: Card
+
+    var body: some View {
+        ZStack {
+            ZStack {
+                Rectangle().fill(.ultraThinMaterial).opacity(0.55)
+                Rectangle().fill(.black.opacity(0.22))
+            }
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture {}
+            .accessibilityHidden(true)
+
+            card
+                .padding(24)
         }
     }
 }

@@ -51,6 +51,7 @@ public struct Model {
     final class StreamersBox: @unchecked Sendable {
         var streamers: [PreadExpertStreamer?]
         var layerVerified: [Bool]
+        var readsDirectly = false
         init(numLayers: Int) {
             self.streamers = Array(repeating: nil, count: numLayers)
             self.layerVerified = Array(repeating: false, count: numLayers)
@@ -317,6 +318,7 @@ public struct Model {
             slotCount: slotCount,
             cachePolicy: expertCachePolicy,
             fileDescriptor: layerFD)
+        if streamersBox.readsDirectly { streamersBox.streamers[L]?.readDirectly() }
         streamersBox.layerVerified[L] = true
     }
 

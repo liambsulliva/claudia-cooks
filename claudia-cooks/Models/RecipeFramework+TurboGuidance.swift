@@ -7,6 +7,13 @@
 import Foundation
 
 extension RecipeFramework {
+    //! a plain "oil" among the pantry staples gets copied into the recipe as it is
+    nonisolated static let oilRule =
+        "Name one type for every oil in the ingredient list, never just \"oil\". Use the oil that was selected or requested. Otherwise pick one that suits the dish, such as olive oil for dressings and Mediterranean dishes, or vegetable oil for high heat and baking."
+
+    nonisolated static let stepRule =
+        "Write 3 to 6 steps, and use 5 or 6 for baking and long braises. Group the actions that belong together into one step, as a short paragraph of 2 to 4 sentences on one line. Keep every action in cooking order, including mixing, shaping, rising and resting. Name every listed ingredient in the step that uses it, without its amount unless only part of it goes in, and say when anything set aside goes back in."
+
     nonisolated static let sharedCookingSkillGuardrail =
         "The craft notes cover several styles. Commit to the one that fits the request and selection, and apply only its notes. Foods named in the notes are examples. Beyond the pantry staples above, never add one that was not selected or requested, and skip any role the selection cannot fill."
 

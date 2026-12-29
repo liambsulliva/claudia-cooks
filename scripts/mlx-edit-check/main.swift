@@ -3,6 +3,7 @@ import Foundation
 // MARK: - What the MLX client needs from the rest of the app
 
 nonisolated enum TurboFieldfareModelStore {
+    static let allowsCellularDownloads = true
     static let modelIdentifier = "turbofieldfare/gemma-4-26b-a4b-it"
     static let displayName = "Gemma 4 26B"
     static func isTurboFieldfareModel(_ modelName: String) -> Bool { modelName == modelIdentifier }
@@ -138,11 +139,12 @@ for request in requests {
     )
     do {
         let patch = try await client.editRecipe(sent, framework: prompt.framework, editPrompt: request)
-        run.changes = patch.changes.map(describe)
+        run.changes = (patch.changes + patch.fixes).map(describe)
         if patch.changes.isEmpty {
             run.outcome = "no changes"
         } else {
             review.merge(patch.changes)
+            review.merge(patch.fixes)
             run.outcome = review.proposedRecipe == sent ? "merged to nothing" : "applied"
         }
     } catch {

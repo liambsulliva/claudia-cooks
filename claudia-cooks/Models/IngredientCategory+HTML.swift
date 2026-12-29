@@ -6,18 +6,19 @@
 import Foundation
 
 extension IngredientCategory {
+    //* protein, carbs and fats are a shade stronger here, for the macro ring on white
     var htmlAccentHex: String {
         switch self {
-        case .protein: "#E06B61"
-        case .carbs: "#EDB847"
-        case .produce: "#5CB875"
-        case .dairy: "#F5C757"
-        case .fats: "#FA9E38"
-        case .aromatics: "#947ADB"
-        case .spices: "#85AD52"
-        case .acids: "#F28C2E"
-        case .liquids: "#479EC7"
-        case .enhancers: "#B8617A"
+        case .protein: "#E08D80"
+        case .carbs: "#E6BD5A"
+        case .produce: "#AFC587"
+        case .dairy: "#A9C9D2"
+        case .fats: "#EC9C55"
+        case .aromatics: "#C6ADD6"
+        case .spices: "#D9966F"
+        case .acids: "#CCD766"
+        case .liquids: "#92C5B6"
+        case .enhancers: "#D99CB3"
         }
     }
 }

@@ -20,8 +20,9 @@ struct SettingsMenuPicker<Value: Hashable>: View {
         LabeledContent(title) {
             PopupMenuButton(items: items, selection: $selection, isPresented: $isMenuOpen) {
                 SettingsMenuLabel(title: selectedTitle)
+                    .foregroundStyle(isMenuOpen ? Color.appInk : Color.appText)
             }
-            .buttonStyle(GhostButtonStyle(isActive: isMenuOpen, activeTint: .primary))
+            .buttonStyle(GhostButtonStyle(isActive: isMenuOpen))
             .opacity(isEnabled ? 1 : 0.5)
             .accessibilityLabel(title)
             .accessibilityValue(selectedTitle)
@@ -40,7 +41,6 @@ struct SettingsMenuLabel: View {
 
             Image(systemName: "chevron.up.chevron.down")
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(Color.appSecondaryText)
         }
         .padding(.leading, 8)
         .padding(.trailing, 6)

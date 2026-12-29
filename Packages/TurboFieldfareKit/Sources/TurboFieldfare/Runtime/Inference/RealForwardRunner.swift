@@ -211,6 +211,15 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     /// allocation per layer. ~168 KB total at 30 layers × 2816 BF16 — bounded
     /// host work done once at init.
     private let effectiveScaleBuffers: [MTLBuffer]
+    //* fast prefill, where every kernel falls back to the usual path when the GPU can't build it
+    private let usesFastPrefill: Bool
+    //* otherwise a layer is mapped only while a prompt passes through it, and writing copies experts into slots
+    private let keepsExpertsMapped: Bool
+    private let readsLayersAhead: Bool
+    private let readAheadQueue = DispatchQueue(label: "turbo-fieldfare.layer-read-ahead", qos: .userInitiated)
+    private let batchedRouted: PrefillBatchedRoutedExperts?
+    private let batchedRoutedScratch: PrefillBatchedRoutedExperts.Scratch?
+    private let batchedProjections: MPPPrefillAffineQMM?
     private let sharedExpertProjections: [LayerSharedExpertProjections]
     /// Next-layer early read; nil when `RuntimeConfiguration.earlyExpertRead`
     /// is off. See `NextLayerExpertPrefetcher`.
@@ -261,7 +270,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                      fp16RingEnabled: useFP16Ring,
                                      slidingWindow: cfg.slidingWindow,
                                      maxPrefillChunkTokens: max(
-                                        PrefillRuntimeConfig.maxChunkTokens,
+                                        runtimeConfiguration.prefillChunkTokens,
                                         VisionConfig().maximumPooledTokens))
 
         self.embedInt4 = try EmbedLookupInt4(context: context)
@@ -281,14 +290,29 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
         self.prefillEmbed = try PrefillEmbedLookupInt4(context: context)
         self.prefillRMS = try PrefillRMSNorm(context: context)
         self.prefillQMM = try PrefillInt4QMM(context: context)
+        let isFast = runtimeConfiguration.fastPrefill
+        let batchedRouted = isFast
+            ? PrefillBatchedRoutedExperts(context: context, groupSize: Quantization.groupSize, siluActivation: false)
+            : nil
+        let runsBatchedRouted = batchedRouted?.supports(d: cfg.hiddenSize, f: cfg.moeIntermediateSize) == true
+        self.usesFastPrefill = isFast
+        self.keepsExpertsMapped = isFast && runtimeConfiguration.mapsExpertsWhileWriting && model.hasAddressesForEveryExpert
+        if runtimeConfiguration.readsExpertsDirectly { model.readRoutedExpertsDirectly() }
+        self.readsLayersAhead = isFast && runtimeConfiguration.readsLayersAhead
+        self.batchedRouted = runsBatchedRouted ? batchedRouted : nil
+        self.batchedRoutedScratch = runsBatchedRouted
+            ? try PrefillBatchedRoutedExperts.makeScratch(device: context.device, d: cfg.hiddenSize, f: cfg.moeIntermediateSize)
+            : nil
+        self.batchedProjections = isFast ? MPPPrefillAffineQMM(context: context, bits: 4, groupSize: Quantization.groupSize) : nil
         self.prefillMPPAffineInt4 = MPPPrefillInt4QMM(context: context)
         self.prefillQKVEpilogue = try PrefillQKVEpilogue(context: context)
-        self.prefillAttention = try PrefillAttention(context: context)
+        self.prefillAttention = try PrefillAttention(context: context, usesTiledTensorOps: isFast)
         self.prefillPostAttention = try PrefillPostAttentionSetup(context: context)
-        self.prefillRouter = try PrefillRouter(context: context)
+        self.prefillRouter = try PrefillRouter(context: context, isTiled: isFast)
         self.prefillSharedExpert = try PrefillSharedExpert(
             context: context,
-            weightBits: model.sharedExpertWeightBits)
+            weightBits: model.sharedExpertWeightBits,
+            isBatched: isFast)
         self.prefillGroupedMoE = try PrefillGroupedRoutedMoE(context: context)
         self.prefillMoE = try PrefillMoE(context: context)
         self.prefillLayerTail = try PrefillLayerTail(context: context)
@@ -392,7 +416,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
         self.effectiveScaleBuffers = perLayer
         self.earlyExpertReads = runtimeConfiguration.earlyExpertRead == .off
             ? nil
-            : try NextLayerExpertPrefetcher(model: model)
+            : try NextLayerExpertPrefetcher(model: model, readsPerLayer: runtimeConfiguration.earlyReadsPerLayer)
     }
 
     public func reset() {
@@ -459,6 +483,11 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     }
 
     public private(set) var totalIoNanos: UInt64 = 0
+    //* what the engine test prints, summed since the runner was made
+    public private(set) var totalPromptReadNanos: UInt64 = 0
+    public private(set) var totalGPUWaitNanos: UInt64 = 0
+    public private(set) var totalExpertHits = 0
+    public private(set) var totalExpertMisses = 0
     public private(set) var totalCb1Nanos: UInt64 = 0
     public private(set) var totalCb2Nanos: UInt64 = 0
     public private(set) var totalHeadNanos: UInt64 = 0
@@ -687,6 +716,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     ) throws -> PrefillChunkScratchBuffers {
         let layout = PrefillChunkScratchLayout(config: cfg,
                                                chunkTokens: config.chunkTokens,
+                                               batchesSharedExpert: usesFastPrefill,
                                                chunkTokenLimit: chunkTokenLimit)
         if let scratch = prefillScratch, scratch.layout == layout {
             return scratch
@@ -793,6 +823,16 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                   tokenCount: Int,
                                   xStrideElements: Int,
                                   yStrideElements: Int) {
+            if let batchedProjections,
+               family == .q || family == .kv || family == .o,
+               xStrideElements == columns, yStrideElements == rows, tokenCount >= 2,
+               batchedProjections.encode(commandBuffer: commandBuffer,
+                                         weights: weights.buffer, weightsOffset: Int(weights.offset),
+                                         scales: weights.buffer, scalesOffset: Int(weights.scaleOffset),
+                                         biases: weights.buffer, biasesOffset: Int(weights.biasOffset),
+                                         x: x, y: y, m: tokenCount, n: rows, k: columns) {
+                return
+            }
             if tokenCount >= 32,
                family == .q || family == .kv || family == .o,
                let candidate = prefillMPPAffineInt4 {
@@ -946,8 +986,17 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                             outScale: sqrtHidden)
         }
 
+        //* mapped experts need no slot freed, so a layer's buffers are only waited for with the next layer's routing
+        var unwaited: [MTLCommandBuffer] = []
+        let readingAhead = DispatchGroup()
+        defer {
+            waitUntilRead(readingAhead)
+            for buffer in unwaited { waitUntilCompleted(buffer) }
+            if usesFastPrefill && !keepsExpertsMapped { (0..<cfg.numLayers).forEach(model.unmapRoutedExperts) }
+        }
         for L in 0..<cfg.numLayers {
             model.beginOpeningRoutedExpertStreamer(layer: L)
+            let mapsExperts = usesFastPrefill && model.canMapRoutedExperts(layer: L)
             let views = layerViews[L]
             let isFull = cfg.fullAttentionLayerMask[L] != 0
             let headDim = isFull ? cfg.fullHeadDim : cfg.headDim
@@ -1113,8 +1162,12 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                         topK: UInt32(cfg.topKExperts),
                         hiddenStrideElements: UInt32(D))
 
-                    cb.commit()
+                    GPUGate.shared.commit(cb)
                     try waitForCompletion(cb)
+                    // the queue runs in order, so everything sent before this buffer has finished too
+                    for finished in unwaited { try waitForCompletion(finished) }
+                    unwaited.removeAll()
+                    if mapsExperts && !keepsExpertsMapped && L > 0 { model.unmapRoutedExperts(layer: L - 1) }
 
                     let routeCount = t * cfg.topKExperts
                     let idPtr = scratch.routeIDs.contents()
@@ -1180,8 +1233,12 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                            t: UInt32(t),
                                            d: UInt32(D),
                                            eps: eps)
-                    sharedCB.commit()
-                    try waitForCompletion(sharedCB)
+                    GPUGate.shared.commit(sharedCB)
+                    if mapsExperts {
+                        unwaited.append(sharedCB)
+                    } else {
+                        try waitForCompletion(sharedCB)
+                    }
 
                     let metadata = try prefillGroupedMoE.makeStreamedMetadataBuffers(
                         device: ctx.device,
@@ -1206,13 +1263,41 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                         }
                     }
 
+                    var runsBatched = false
+                    if mapsExperts, let batchedRouted, let batchedRoutedScratch {
+                        runsBatched = true
+                        let tReadAhead = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                        waitUntilRead(readingAhead)
+                        totalPromptReadNanos &+= clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tReadAhead
+                        for first in stride(from: 0, to: routes.groups.count, by: 32) {
+                            let part = Array(routes.groups[first..<min(first + 32, routes.groups.count)])
+                            let tRead = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
+                            let experts = try model.mappedRoutedExperts(layer: L, experts: part.map { Int($0.expert) })
+                            totalPromptReadNanos &+= clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tRead
+                            guard let tileCB = ctx.queue.makeCommandBuffer() else { throw ModelError.residentBufferWrapFailed }
+                            tileCB.label = "prefill start=\(startPosition) count=\(t) layer=\(L) phase=routed_tile"
+                            try batchedRouted.encodeTile(commandBuffer: tileCB, hidden: scratch.routedX, hiddenStrideElements: D,
+                                                         sortedPairs: metadata.sortedPairs, groups: part, views: experts,
+                                                         offsets: routedOffsets, routePartials: scratch.routePartials,
+                                                         scratch: batchedRoutedScratch, d: D, f: cfg.moeIntermediateSize, topK: cfg.topKExperts)
+                            GPUGate.shared.commit(tileCB)
+                            unwaited.append(tileCB)
+                        }
+                        // a short prompt uses too few experts to read a whole layer for it
+                        if readsLayersAhead, L + 1 < cfg.numLayers, routes.groups.count * 4 > cfg.numExperts * 3 {
+                            nonisolated(unsafe) let model = model
+                            readAheadQueue.async(group: readingAhead) { try? model.readRoutedExpertsAhead(layer: L + 1) }
+                        }
+                    }
                     let routedTileScheduler = PrefillRoutedTileScheduler(config: schedulerConfig)
-                    for (tileIndex, tile) in routes.tiles.enumerated() {
+                    for (tileIndex, tile) in runsBatched ? [] : Array(routes.tiles.enumerated()) {
                         let expertIDs = try PrefillStreamedTileBinding.expertIDs(
                             forTile: tileIndex,
                             routes: routes)
                         var plannedFetch: RoutedExpertFetchPlan?
-                        if !pendingTiles.isEmpty {
+                        if mapsExperts {
+                            // nothing to plan, since no expert is copied into a slot
+                        } else if !pendingTiles.isEmpty {
                             let pendingAssignedSlots = pendingTiles.flatMap(\.fetch.plannedAssignedSlots)
                             if !pendingAssignedSlots.isEmpty {
                                 let pendingSlots = Set(pendingAssignedSlots)
@@ -1268,7 +1353,11 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                     detail: "routed tile scheduler requested pending action without pending tile")
                             }
                         }
-                        let fetch = try await PrefillStreamedTileBinding.fetchBindingForTile(
+                        let fetch = mapsExperts ? PrefillStreamedTileFetchResult(
+                            expertIDs: expertIDs,
+                            binding: try PrefillStreamedTileBinding(expertIDs: expertIDs, views: try model.mappedRoutedExperts(layer: L, experts: expertIDs)),
+                            usedPlannedFetch: false, plannedHits: 0, plannedMissIndices: [], plannedAssignedSlots: [], plannedMissSlots: []
+                        ) : try await PrefillStreamedTileBinding.fetchBindingForTile(
                             model: model,
                             layer: L,
                             tileIndex: tileIndex,
@@ -1310,7 +1399,11 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                             binding: fetch.binding,
                             params: streamedParams,
                             pairMicrobatchRows: scratch.layout.routedPairMicrobatchRows)
-                        tileCB.commit()
+                        GPUGate.shared.commit(tileCB)
+                        if mapsExperts {
+                            unwaited.append(tileCB)
+                            continue
+                        }
                         pendingTiles.append(PendingPrefillTile(tileIndex: tileIndex,
                                                                commandBuffer: tileCB,
                                                                fetch: fetch,
@@ -1350,9 +1443,13 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                             hiddenStrideElements: UInt32(D),
                                             eps: eps,
                                             layerScalar: Quantization.bf16ToFloat(scalarBits))
-                    tailCB.commit()
-                    try withExtendedLifetime(metadata) {
-                        try waitForCompletion(tailCB)
+                    GPUGate.shared.commit(tailCB)
+                    if mapsExperts {
+                        unwaited.append(tailCB)
+                    } else {
+                        try withExtendedLifetime(metadata) {
+                            try waitForCompletion(tailCB)
+                        }
                     }
                     if L + 1 < cfg.numLayers {
                         guard let nextCB = ctx.queue.makeCommandBuffer() else {
@@ -1365,6 +1462,8 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                     continue
         }
 
+        for finished in unwaited { try waitForCompletion(finished) }
+        unwaited.removeAll()
         if writeFinalHead {
             let finalNorm = model.finalNorm
             let lm = model.lmHead
@@ -1407,7 +1506,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                                  vocab: UInt32(cfg.vocabSize),
                                                  rmsEps: eps)
             }
-            finalCB.commit()
+            GPUGate.shared.commit(finalCB)
             try waitForCompletion(finalCB)
             if outputMode == .greedyIfAvailable, useFusedGreedyHead {
                 lastGreedyToken = greedyTokenBuf.contents().load(as: UInt32.self)
@@ -1665,10 +1764,11 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                     outLogits: nextLayerScores,
                     numExperts: UInt32(cfg.numExperts), d: D)
             }
-            cb.commit()
+            GPUGate.shared.commit(cb)
             let tWait = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
             waitUntilCompleted(cb)
             let waitNanos = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - tWait
+            totalGPUWaitNanos &+= waitNanos
             if let pending = pendingRoutedCommand {
                 try finishPendingRoutedCommand(pending, waitIfNeeded: false)
                 pendingRoutedCommand = nil
@@ -1695,8 +1795,9 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
 
             let routedOffsets = model.routedExpertOffsets(layer: L)
             let topK = UInt32(cfg.topKExperts)
+            let mapsExperts = keepsExpertsMapped && model.canMapRoutedExperts(layer: L)
             let canPlanPhase1HitSplit =
-                cfg.topKExperts <= MoE.maxStreamedExperts
+                cfg.topKExperts <= MoE.maxStreamedExperts && !mapsExperts
             let plannedFetch = canPlanPhase1HitSplit
                 ? try model.planRoutedExperts(layer: L, experts: experts)
                 : nil
@@ -1713,6 +1814,8 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             var phase1MissSlots: [UInt32] = []
 
             if let plan = plannedFetch {
+                totalExpertHits += plan.hits
+                totalExpertMisses += plan.misses.count
                 let missSet = Set(plan.misses)
                 phase1HitSlots = (0..<cfg.topKExperts)
                     .filter { !missSet.contains($0) }
@@ -1804,11 +1907,11 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             let sharedCB = ctx.queue.makeCommandBuffer()!
             gSharedFFN(sharedCB)
             gSharedNorm(sharedCB)
-            sharedCB.commit()
+            GPUGate.shared.commit(sharedCB)
             if let cb = phase1HitCB {
-                cb.commit()
+                GPUGate.shared.commit(cb)
             }
-            if rdadviseEnabled && rdadvisePolicyMode != .off {
+            if rdadviseEnabled && rdadvisePolicyMode != .off && !mapsExperts {
                 let requestedMisses = plannedFetch?.misses.count ?? experts.count
                 let estimatedAdviceBytes = try model.routedExpertAdviceByteEstimate(
                     layer: L,
@@ -1835,7 +1938,9 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             // Routed-expert pread — overlaps the shared MLP GPU work above.
             let tIoStart = clock_gettime_nsec_np(CLOCK_UPTIME_RAW)
             let blobs: [TensorView]
-            if let plannedFetch, let early = earlyExpertReads, !adoptedEarlyMisses.isEmpty {
+            if mapsExperts {
+                blobs = try model.mappedRoutedExperts(layer: L, experts: experts)
+            } else if let plannedFetch, let early = earlyExpertReads, !adoptedEarlyMisses.isEmpty {
                 blobs = try await model.fetchRoutedExperts(
                     plan: plannedFetch,
                     skippingMisses: adoptedEarlyMisses,
@@ -1907,7 +2012,7 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
                                                    f: FmoE,
                                                    topK: topK)
             gTail(routedCB)
-            routedCB.commit()
+            GPUGate.shared.commit(routedCB)
             precondition(pendingRoutedCommand == nil,
                          "routed command-buffer pipeline drained before queuing the next layer")
             pendingRoutedCommand = PendingRoutedCommand(
@@ -1972,13 +2077,17 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
     private func runSync(_ body: (MTLCommandBuffer) -> Void) throws {
         let cb = ctx.queue.makeCommandBuffer()!
         body(cb)
-        cb.commit()
+        GPUGate.shared.commit(cb)
         try waitForCompletion(cb)
     }
 
     private nonisolated func waitForCompletion(_ cb: MTLCommandBuffer) throws {
         waitUntilCompleted(cb)
         try checkCommandBufferError(cb)
+    }
+
+    private nonisolated func waitUntilRead(_ group: DispatchGroup) {
+        group.wait()
     }
 
     private nonisolated func waitUntilCompleted(_ cb: MTLCommandBuffer) {

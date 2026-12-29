@@ -174,6 +174,36 @@ extension Model {
         }
     }
 
+    func canMapRoutedExperts(layer: Int) -> Bool {
+        (try? routedExpertStreamer(layer: layer).canMapExperts) == true
+    }
+
+    //! call before any expert is read, since a read ahead can already be using a layer's file
+    func readRoutedExpertsDirectly() {
+        streamersQueue.sync {
+            streamersBox.readsDirectly = true
+            streamersBox.streamers.forEach { $0?.readDirectly() }
+        }
+    }
+
+    func readRoutedExpertsAhead(layer: Int) throws {
+        try routedExpertStreamer(layer: layer).readAhead()
+    }
+
+    func unmapRoutedExperts(layer: Int) {
+        streamersQueue.sync { streamersBox.streamers[layer] }?.unmapExperts()
+    }
+
+    //* a free Apple account can't sign the wider address space an iPhone needs for this
+    var hasAddressesForEveryExpert: Bool {
+        let bytes = packedExpertsLayout.numLayers * packedExpertsLayout.expertsPerLayer * Int(packedExpertsLayout.expertStride)
+        return MappedExperts.hasAddresses(for: bytes + 4 * MappedExperts.spareAddressBytes)
+    }
+
+    func mappedRoutedExperts(layer: Int, experts: [Int]) throws -> [TensorView] {
+        Self.makeExpertViews(try routedExpertStreamer(layer: layer).mappedBuffers(experts: experts), layer: layer, experts: experts)
+    }
+
     private static func makeExpertViews(
         _ buffers: [(buffer: MTLBuffer, offset: UInt64, size: UInt64)],
         layer: Int,

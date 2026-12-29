@@ -5,6 +5,7 @@ let package = Package(
     name: "TurboFieldfareKit",
     platforms: [
         .macOS(.v26),
+        .iOS(.v26),
     ],
     products: [
         .library(name: "TurboFieldfare", targets: ["TurboFieldfare"]),
@@ -41,9 +42,9 @@ let package = Package(
             name: "TurboFieldfareServerCore",
             dependencies: [
                 "TurboFieldfare",
-                .product(name: "NIOCore", package: "swift-nio"),
-                .product(name: "NIOPosix", package: "swift-nio"),
-                .product(name: "NIOHTTP1", package: "swift-nio"),
+                .product(name: "NIOCore", package: "swift-nio", condition: .when(platforms: [.macOS])),
+                .product(name: "NIOPosix", package: "swift-nio", condition: .when(platforms: [.macOS])),
+                .product(name: "NIOHTTP1", package: "swift-nio", condition: .when(platforms: [.macOS])),
             ],
             path: "Sources/TurboFieldfareServer/Core"
         ),

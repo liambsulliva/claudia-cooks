@@ -73,6 +73,7 @@ struct IngredientVariantMenuHost: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let selectionState: (String, IngredientCategory) -> IngredientOptionSelectionState
+    let canToggleVariant: (String, String, IngredientCategory) -> Bool
     let onToggleVariant: (String, String, IngredientCategory) -> Void
     let onDismiss: () -> Void
 
@@ -133,10 +134,11 @@ struct IngredientVariantMenuHost: ViewModifier {
         if let variants = ingredientCatalog.variants(for: presentation.option) {
             let selection = selectionState(presentation.option, presentation.category)
 
-            let menuShape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            let menuShape = UnevenRoundedRectangle.leafMenu
 
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(variants, id: \.self) { variant in
+                    let canToggle = canToggleVariant(presentation.option, variant, presentation.category)
                     Button {
                         onToggleVariant(presentation.option, variant, presentation.category)
                         onDismiss()
@@ -144,7 +146,7 @@ struct IngredientVariantMenuHost: ViewModifier {
                         variantRow(
                             variant,
                             category: presentation.category,
-                            isPointerHighlighted: isPointerHighlighted(
+                            isPointerHighlighted: canToggle && isPointerHighlighted(
                                 variant,
                                 presentation: presentation
                             ),
@@ -161,6 +163,7 @@ struct IngredientVariantMenuHost: ViewModifier {
                     }
                     .buttonStyle(.plain)
                     .clickablePointer()
+                    .disabled(!canToggle)
                     .accessibilityAddTraits(selection.isVariantSelected(variant) ? [.isButton, .isSelected] : .isButton)
                 }
             }
@@ -169,7 +172,7 @@ struct IngredientVariantMenuHost: ViewModifier {
             .glassEffect(.regular, in: menuShape)
             .overlay {
                 menuShape
-                    .strokeBorder(Color.primary.opacity(0.14), lineWidth: 0.5)
+                    .strokeBorder(Color.appText.opacity(0.14), lineWidth: 0.5)
                     .allowsHitTesting(false)
             }
             .shadow(color: .black.opacity(0.22), radius: 18, x: 0, y: 10)
@@ -245,7 +248,7 @@ struct IngredientVariantMenuHost: ViewModifier {
 
             if isSelected {
                 Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(category.accentColor)
+                    .foregroundStyle(Color.appText)
             }
         }
         .padding(.horizontal, 12)
@@ -253,10 +256,10 @@ struct IngredientVariantMenuHost: ViewModifier {
         .contentShape(Rectangle())
         .background {
             if isEmphasized {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                UnevenRoundedRectangle.leafMenuRow
                     .fill(
                         category.accentColor.opacity(
-                            isPointerHighlighted && usesStrongHighlight ? 0.28 : 0.20
+                            isPointerHighlighted && usesStrongHighlight ? 0.42 : 0.30
                         )
                     )
                     .padding(.horizontal, 4)
@@ -269,12 +272,14 @@ struct IngredientVariantMenuHost: ViewModifier {
 extension View {
     func ingredientVariantMenuHost(
         selectionState: @escaping (String, IngredientCategory) -> IngredientOptionSelectionState,
+        canToggleVariant: @escaping (String, String, IngredientCategory) -> Bool,
         onToggleVariant: @escaping (String, String, IngredientCategory) -> Void,
         onDismiss: @escaping () -> Void
     ) -> some View {
         modifier(
             IngredientVariantMenuHost(
                 selectionState: selectionState,
+                canToggleVariant: canToggleVariant,
                 onToggleVariant: onToggleVariant,
                 onDismiss: onDismiss
             )

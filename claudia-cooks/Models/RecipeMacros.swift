@@ -5,7 +5,7 @@
 
 import Foundation
 
-struct RecipeMacros: Codable, Equatable, Sendable {
+struct RecipeMacros: Codable, Hashable, Sendable {
     var servings: Int?
     var calories: Int?
     var proteinGrams: Int?

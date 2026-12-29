@@ -96,6 +96,12 @@ struct RecipeSelections: Equatable {
         !isAtTotalCap && !isAtCategoryCap(category)
     }
 
+    //* a full category still lets a type go, or take the place of its plain ingredient
+    func canToggle(base: String, variant: String, in category: IngredientCategory) -> Bool {
+        let state = selectionState(for: base, in: category)
+        return state.isVariantSelected(variant) || state.isBaseSelected || canSelectMore(in: category)
+    }
+
     //* picked ingredients that are kept on this Mac don't use up a custom slot
     func canAddCustomItem(in category: IngredientCategory, keeping kept: [String] = []) -> Bool {
         canSelectMore(in: category)
@@ -219,9 +225,7 @@ struct RecipeSelections: Equatable {
             return
         }
 
-        // swapping a selected base option for its variant keeps total count unchanged
-        let replacesExistingBase = options.contains(base)
-        guard replacesExistingBase || canSelectMore(in: category) else {
+        guard canToggle(base: base, variant: variant, in: category) else {
             return
         }
 
@@ -318,6 +322,27 @@ struct RecipeSelections: Equatable {
             otherText.removeValue(forKey: category)
         } else {
             otherText[category] = text
+        }
+    }
+
+    //* makes picks the catalogue doesn't list custom chips, and typed items it does list picks, so each has one chip
+    mutating func matchCatalogue() {
+        for category in IngredientCategory.allCases {
+            let listed = IngredientCatalog.defaultOptionGroups(for: category).flatMap(\.options)
+            let listedKeys = Set(listed.map(Self.customItemKey))
+            let options = selectedOptions[category, default: []]
+            let unlisted = options.filter { !listedKeys.contains(Self.customItemKey(IngredientSelectionLabel.baseOption(from: $0))) }
+            let typed = customItems(for: category)
+            let typedOptions = listed.filter { option in typed.contains { Self.customItemKey($0) == Self.customItemKey(option) } }
+            guard !unlisted.isEmpty || !typedOptions.isEmpty else { continue }
+
+            let bases = Set(options.map { Self.customItemKey(IngredientSelectionLabel.baseOption(from: $0)) })
+            storeOptions(options.subtracting(unlisted).union(typedOptions.filter { !bases.contains(Self.customItemKey($0)) }), for: category)
+            let typedKeys = Set(typedOptions.map(Self.customItemKey))
+            let names = unlisted.sorted().map {
+                Self.customItemName($0.replacingOccurrences(of: IngredientSelectionLabel.variantSeparator, with: " "))
+            }
+            storeCustomItems(typed.filter { !typedKeys.contains(Self.customItemKey($0)) } + names, for: category)
         }
     }
 

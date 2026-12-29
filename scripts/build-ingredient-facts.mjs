@@ -240,6 +240,15 @@ const CURATED = {
     storage: "Store chilled on the lowest shelf and cook within two days of purchase.",
     prep: "Score the skin in a crosshatch without cutting the meat and start in a cold pan.",
   },
+  "White Fish": {
+    fdcId: 171955,
+    cupMod: null,
+    fk: { name: "Lean fish", subtitle: "cod, flounder, haddock, halibut, sole, etc." },
+    unsure: "generic category mapped to raw Atlantic cod; tilapia and halibut differ slightly",
+    flavour: "Mild, clean fish that flakes easily and takes on butter, citrus, and herbs.",
+    storage: "Keep in the coldest part of the fridge and cook within two days.",
+    prep: "Pat very dry, season just before cooking, and stop when the flesh turns opaque and flakes.",
+  },
   Eggs: {
     fdcId: 171287,
     cupMod: "cup",
@@ -300,6 +309,15 @@ const CURATED = {
     flavour: "Chewy, savoury wheat protein that browns well and absorbs bold glazes.",
     storage: "Keep refrigerated in its broth or airtight container and use within a week.",
     prep: "Blot dry before searing or slice thin so sauces cling to the edges.",
+  },
+  Nuts: {
+    fdcId: 170585,
+    cupMod: "cup",
+    fk: { name: "Roasted nuts (peanuts, cashews, almonds)", subtitle: "" },
+    unsure: "generic category mapped to unsalted dry-roasted mixed nuts with peanuts",
+    flavour: "Rich, toasty crunch that adds body to salads, sauces, and grain bowls.",
+    storage: "Keep sealed away from heat and light, and chill or freeze them so the oils stay fresh.",
+    prep: "Toast in a dry pan over medium heat until fragrant, then chop once cool.",
   },
 
   // Carbs - Grains
@@ -407,14 +425,6 @@ const CURATED = {
     flavour: "Starchy and savoury when green, turning sweet and caramel-like as the peel blackens.",
     storage: "Ripen at room temperature on the counter, then refrigerate ripe fruit up to five days.",
     prep: "Trim both ends, slit the thick skin lengthwise, peel off in strips, and slice diagonally.",
-  },
-  Cassava: {
-    fdcId: 169985,
-    cupMod: "cup",
-    fk: { name: "Yuca/cassava", subtitle: "" },
-    flavour: "Mild, nutty, dense root with a creamy texture once boiled or fried.",
-    storage: "Store waxed roots in a cool dark spot for a few days or chill peeled pieces in water.",
-    prep: "Peel off both the brown bark and pink inner layer, remove the woody core, and cook fully.",
   },
   Parsnips: {
     fdcId: 170417,
@@ -534,6 +544,47 @@ const CURATED = {
     flavour: "Cool, crisp, watery crunch with a clean melon-like finish.",
     storage: "Store dry in the crisper drawer and use within four to six days.",
     prep: "Wash, peel waxed skins if thick, scoop watery seeds for salads, and slice thin.",
+  },
+  Celery: {
+    fdcId: 169988,
+    cupMod: "cup chopped",
+    fk: { name: "Celery", subtitle: "" },
+    flavour: "Crisp, watery stalks with a clean, savoury, lightly salty taste.",
+    storage: "Wrap in foil or a damp towel in the crisper for up to two weeks.",
+    prep: "Trim the base, rinse grit from between the stalks, and slice across the strings.",
+  },
+  Corn: {
+    fdcId: 169998,
+    cupMod: "cup",
+    fk: { name: "Corn on the cob", subtitle: "" },
+    unsure: "FoodKeeper fridge days apply to fresh corn on the cob",
+    flavour: "Sweet, juicy kernels that turn nutty and smoky when charred.",
+    storage: "Keep ears chilled in their husks and cook within two days, or use frozen kernels.",
+    prep: "Shuck, stand the ear in a wide bowl, and slice the kernels off downwards.",
+  },
+  Peas: {
+    fdcId: 170419,
+    cupMod: "cup",
+    fk: { name: "Beans and peas", subtitle: "green, fava, lima, soybean, wax, snow, sugar snap" },
+    flavour: "Sweet, tender, and grassy, with a gentle pop that brightens rich dishes.",
+    storage: "Chill fresh peas in their pods for up to five days, or keep frozen peas sealed.",
+    prep: "Shell fresh peas and add them for the last few minutes so they stay bright.",
+  },
+  Avocado: {
+    fdcId: 171705,
+    cupMod: "cup, cubes",
+    fk: { name: "Avocados", subtitle: "" },
+    flavour: "Buttery, mild, faintly nutty flesh that cools spicy food.",
+    storage: "Ripen on the counter, then refrigerate ripe fruit for up to four days.",
+    prep: "Halve around the stone, scoop out the flesh, and toss with citrus to slow browning.",
+  },
+  "Green Beans": {
+    fdcId: 169961,
+    cupMod: "cup 1/2\" pieces",
+    fk: { name: "Beans and peas", subtitle: "green, fava, lima, soybean, wax, snow, sugar snap" },
+    flavour: "Fresh, grassy snap that turns sweeter and nutty when blistered.",
+    storage: "Store dry and unwashed in a bag in the crisper for up to five days.",
+    prep: "Trim the stem ends, then blanch briefly or cook hot and fast so they keep their bite.",
   },
 
   // Produce - Roots
@@ -675,6 +726,34 @@ const CURATED = {
     prep: "Crumble cold straight from the fridge so the pieces hold their shape.",
   },
 
+  // Dairy - Milk & Cream
+  Milk: {
+    fdcId: 171265,
+    cupMod: "cup",
+    fk: { name: "Milk", subtitle: "lactose-free" },
+    unsure: "mapped to whole milk; FoodKeeper gives plain milk no day count, so fridge days come from opened lactose-free milk",
+    flavour: "Mild, lightly sweet, and creamy enough to soften sauces, soups, and batters.",
+    storage: "Keep on an interior fridge shelf rather than the door and use within a week of opening.",
+    prep: "Warm gently and stir in gradually, since a hard boil can make it split.",
+  },
+  "Heavy Cream": {
+    fdcId: 170859,
+    cupMod: "cup, fluid",
+    fk: { name: "Cream", subtitle: "heavy" },
+    flavour: "Rich, silky, faintly sweet cream that rounds out sharp and salty sauces.",
+    storage: "Keep cold in its carton at the back of the fridge and use within ten days.",
+    prep: "Pour in over low heat near the end and simmer gently until it coats a spoon.",
+  },
+  "Sour Cream": {
+    fdcId: 171257,
+    cupMod: "cup",
+    fk: null,
+    unsure: "FoodKeeper only says to go by the package date, so there is no fridge day count",
+    flavour: "Cool, thick, tangy cream that balances spicy, smoky, and starchy dishes.",
+    storage: "Keep cold in its tub, scoop with a clean spoon, and use by the package date.",
+    prep: "Stir in off the heat, since boiling makes it curdle, or spoon on cold to finish.",
+  },
+
   // Fats - Oils
   "Olive Oil": {
     fdcId: 171413,
@@ -767,15 +846,6 @@ const CURATED = {
     storage: "Keep tightly lidded at room temperature away from heat.",
     prep: "Chill before cutting into pastry dough or scoop directly into a hot pan.",
   },
-  "Duck Fat": {
-    fdcId: null,
-    cupMod: null,
-    fk: { name: "Duck fat", subtitle: "" },
-    unsure: "no duck fat entry in USDA SR Legacy or Foundation Foods",
-    flavour: "Silky, rich poultry fat that roasts potatoes deeply crisp and golden.",
-    storage: "Strain clean and refrigerate in a sealed jar for up to 30 days, or freeze longer.",
-    prep: "Melt a spoonful over medium heat or toss warm with parboiled potatoes before roasting.",
-  },
 
   // Aromatics - Alliums
   Garlic: {
@@ -828,15 +898,6 @@ const CURATED = {
     storage: "Keep unpeeled root in a sealed bag in the crisper for up to three weeks or freeze whole.",
     prep: "Scrape off the thin skin with a spoon edge, then grate fine or slice into coins.",
   },
-  Galangal: {
-    fdcId: null,
-    cupMod: null,
-    fk: null,
-    unsure: "no galangal entry in USDA SR Legacy, Foundation Foods, or FoodKeeper",
-    flavour: "Sharp, piney, citrus-forward rhizome with firmer flesh and cleaner heat than ginger.",
-    storage: "Wrap tightly in the crisper for a week or slice and freeze for later broths.",
-    prep: "Slice thinly against the grain with a sharp knife to steep in broths and curry pastes.",
-  },
   Lemongrass: {
     fdcId: 168573,
     cupMod: "cup",
@@ -844,15 +905,6 @@ const CURATED = {
     flavour: "Clean, floral lemon aroma without sourness, suited to broths and marinades.",
     storage: "Wrap stalks tightly in plastic in the crisper for about a week or freeze whole.",
     prep: "Trim woody ends, peel outer tough layers, and bruise stalks or mince only the pale tender core.",
-  },
-  "Turmeric Root": {
-    fdcId: null,
-    cupMod: null,
-    fk: null,
-    unsure: "no fresh turmeric root entry in USDA SR Legacy, Foundation Foods, or FoodKeeper; only ground spice exists",
-    flavour: "Earthy, peppery, lightly bitter fresh root with bright golden pigment.",
-    storage: "Store wrapped in a paper towel inside a sealed bag in the crisper or freeze whole.",
-    prep: "Scrape the thin skin with a spoon and grate fine, guarding boards and hands from stains.",
   },
 
   // Aromatics - Heat
@@ -872,15 +924,6 @@ const CURATED = {
     flavour: "Crisp, grassy green pepper with bright, approachable medium heat.",
     storage: "Keep dry in a breathable bag in the crisper drawer for up to a week.",
     prep: "Halve lengthwise, scoop out ribs and seeds if you want less heat, and slice or mince.",
-  },
-  Fresno: {
-    fdcId: null,
-    cupMod: null,
-    fk: { name: "Hot peppers", subtitle: "" },
-    unsure: "no Fresno-specific entry in USDA SR Legacy or Foundation Foods",
-    flavour: "Fruity, slightly smoky red chile with thin walls and medium heat similar to jalapeño.",
-    storage: "Keep dry in a paper bag in the crisper for up to a week.",
-    prep: "Slice into thin rings for raw toppings or mince into sauces and marinades.",
   },
   Habanero: {
     fdcId: null,
@@ -1001,6 +1044,50 @@ const CURATED = {
     prep: "Crumble into tomato sauces and soups early so the leaves soften during simmering.",
   },
 
+  // Spices - Fresh Herbs
+  Parsley: {
+    fdcId: 170416,
+    cupMod: "cup chopped",
+    fk: { name: "Parsley", subtitle: "fresh" },
+    flavour: "Clean, peppery, grassy herb that lifts rich and buttery dishes.",
+    storage: "Wrap in a damp towel inside a bag in the fridge and use within a few days.",
+    prep: "Rinse, dry well, and chop the leaves with the tender stems just before serving.",
+  },
+  Cilantro: {
+    fdcId: 169997,
+    cupMod: "cup",
+    fk: { name: "Cilantro", subtitle: "" },
+    flavour: "Bright, citrusy herb that some people find soapy.",
+    storage: "Stand the stems in a jar of water in the fridge, loosely covered with a bag.",
+    prep: "Rinse well, chop leaves and tender stems together, and add off the heat.",
+  },
+  Basil: {
+    fdcId: 172232,
+    cupMod: "cup leaves, whole",
+    fk: { name: "Basil", subtitle: "fresh" },
+    flavour: "Sweet, peppery herb with a light anise scent that suits tomatoes and soft cheese.",
+    storage: "Keep stems in water at room temperature, because cold fridges blacken the leaves.",
+    prep: "Tear or slice at the last minute and stir in once the heat is off.",
+  },
+  Mint: {
+    fdcId: 173474,
+    cupMod: null,
+    fk: { name: "Mint", subtitle: "" },
+    unsure: "mapped to fresh peppermint; spearmint is slightly lower in calories",
+    flavour: "Cool, sweet, refreshing herb that suits lamb, peas, and yogurt.",
+    storage: "Roll in a damp towel and keep in a bag in the fridge.",
+    prep: "Strip the leaves from the stems and slice gently so they do not bruise.",
+  },
+  Dill: {
+    fdcId: 172233,
+    cupMod: "cup sprigs",
+    fk: { name: "Herbs", subtitle: "" },
+    unsure: "FoodKeeper fridge days come from its generic fresh herbs row",
+    flavour: "Feathery, fresh herb with a gentle anise and citrus taste.",
+    storage: "Wrap loosely in a damp towel in the crisper and use within ten days.",
+    prep: "Snip the soft fronds off the thick stems and add them at the end.",
+  },
+
   // Acids - Vinegar
   "Rice Vinegar": {
     fdcId: null,
@@ -1035,6 +1122,15 @@ const CURATED = {
     flavour: "Crisp, bright, clean acidity without dark colour, ideal for pan sauces and salads.",
     storage: "Keep capped in a cool dark pantry.",
     prep: "Whisk with olive oil and mustard for a quick dressing or deglaze a skillet.",
+  },
+  "Red Wine Vinegar": {
+    fdcId: 172240,
+    cupMod: "cup",
+    fk: null,
+    unsure: "FoodKeeper lists vinegar for the pantry only, so there is no fridge day count",
+    flavour: "Sharp, fruity, robust acidity that holds up to olive oil, onions, and red meat.",
+    storage: "Keep tightly capped in a cool dark cupboard.",
+    prep: "Whisk into vinaigrettes, splash into stews at the end, or soak sliced onions in it.",
   },
   "Sherry Vinegar": {
     fdcId: null,
@@ -1072,15 +1168,6 @@ const CURATED = {
     flavour: "Sweet, fragrant citrus with gentler acidity than lemon and aromatic zest.",
     storage: "Store whole oranges in the crisper drawer for up to three weeks.",
     prep: "Zest only the bright orange outer peel and avoid the bitter white pith underneath.",
-  },
-  Yuzu: {
-    fdcId: null,
-    cupMod: null,
-    fk: { name: "Yuzu", subtitle: "fruit, fresh" },
-    unsure: "no yuzu entry in USDA SR Legacy or Foundation Foods",
-    flavour: "Intensely aromatic, tart citrus blending notes of grapefruit, mandarin, and lemon.",
-    storage: "Refrigerate fresh fruit for up to a week and keep bottled yuzu juice chilled after opening.",
-    prep: "Use a few drops of juice or grated zest off heat so its delicate fragrance stays sharp.",
   },
   Grapefruit: {
     fdcId: 174676,
@@ -1259,6 +1346,15 @@ const CURATED = {
     storage: "Chill leftover paste in a small sealed container for up to five days or freeze by the tablespoon.",
     prep: "Cook in hot oil for a minute until brick-red and fragrant before adding liquid.",
   },
+  Honey: {
+    fdcId: 169640,
+    cupMod: "cup",
+    fk: null,
+    unsure: "FoodKeeper lists honey for the pantry only, so there is no fridge day count",
+    flavour: "Floral, thick sweetness that softens acid and heat and browns quickly in a hot pan.",
+    storage: "Keep sealed at room temperature, and warm the jar gently in water if it crystallises.",
+    prep: "Whisk into dressings and marinades, or brush on near the end of roasting so it doesn't burn.",
+  },
 
   // Enhancers - Umami Boosters
   "Fish Sauce": {
@@ -1302,15 +1398,6 @@ const CURATED = {
     flavour: "Nutty, savoury, mildly cheesy yellow flakes that season vegetables, pasta, and soups.",
     storage: "Keep tightly sealed in a cool, dark cupboard away from light and moisture.",
     prep: "Sprinkle directly over finished bowls or stir into sauces right before serving.",
-  },
-  "Mushroom Powder": {
-    fdcId: null,
-    cupMod: null,
-    fk: null,
-    unsure: "no pure mushroom powder entry in USDA SR Legacy, Foundation Foods, or FoodKeeper; only whole dried shiitake exists",
-    flavour: "Earthy, concentrated savoury dust that deepens soups, rubs, and pan sauces fast.",
-    storage: "Keep tightly sealed in a dry jar so moisture does not clump the powder.",
-    prep: "Dust onto meats before searing or whisk a teaspoon straight into simmering stocks.",
   },
 };
 

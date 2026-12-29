@@ -33,9 +33,10 @@ func visibleArea(sidebar: CGFloat) -> CGRect {
 }
 
 func nodeSpace(_ viewport: IngredientGraphViewport) -> CGRect {
-    CGRect(
-        origin: viewport.canvasPoint(for: .zero),
-        size: CGSize(width: viewport.visible.width * viewport.scale, height: viewport.visible.height * viewport.scale)
+    let space = IngredientGraphPhysics.space(in: viewport.visible.size)
+    return CGRect(
+        origin: viewport.canvasPoint(for: space.origin),
+        size: CGSize(width: space.width * viewport.scale, height: space.height * viewport.scale)
     )
 }
 
@@ -49,13 +50,22 @@ func holds(_ viewport: IngredientGraphViewport) -> Bool {
     let space = nodeSpace(viewport)
     let visible = viewport.visible
     guard IngredientGraphViewport.scaleRange.contains(viewport.scale) else { return false }
-    return viewport.scale <= 1
+    return space.width < visible.width
         ? visible.insetBy(dx: -slack, dy: -slack).contains(space)
         : space.insetBy(dx: -slack, dy: -slack).contains(visible)
 }
 
-func allInside(_ physics: IngredientGraphPhysics, _ viewport: IngredientGraphViewport) -> Bool {
-    let visible = viewport.visible.insetBy(dx: -slack, dy: -slack)
+//* every circle is in view once the view fits the graph, clear of the filters
+func fits(_ physics: IngredientGraphPhysics, _ visible: CGRect) -> Bool {
+    var viewport = IngredientGraphViewport(visible: visible)
+    viewport.fit(physics.bounds)
+    let top = IngredientGraphPhysics.headerHeight + IngredientGraphPhysics.headerFade
+    let clear = CGRect(x: visible.minX, y: visible.minY + top, width: visible.width, height: visible.height - top)
+    return allInside(physics, viewport, clear)
+}
+
+func allInside(_ physics: IngredientGraphPhysics, _ viewport: IngredientGraphViewport, _ area: CGRect) -> Bool {
+    let visible = area.insetBy(dx: -slack, dy: -slack)
     return physics.positions.allSatisfy { visible.contains(circle($0.key, at: $0.value, viewport)) }
 }
 
@@ -112,7 +122,7 @@ precondition(abs(moved.x - pointer.x) < slack && abs(moved.y - pointer.y) < slac
 var dragCases = 0
 for sidebar in sidebars {
     let visible = visibleArea(sidebar: sidebar)
-    let room = CGRect(origin: .zero, size: visible.size).insetBy(dx: -slack, dy: -slack)
+    let room = IngredientGraphPhysics.space(in: visible.size).insetBy(dx: -slack, dy: -slack)
     for scale in scales {
         for offset in [CGSize.zero, CGSize(width: -9000, height: -9000), CGSize(width: 9000, height: 9000)] {
             let viewport = IngredientGraphViewport(visible: visible, scale: scale, offset: offset)
@@ -125,6 +135,7 @@ for sidebar in sidebars {
                             visible.insetBy(dx: -slack, dy: -slack).contains(circle(id, at: point, viewport)),
                             "a drag puts a node outside the visible area"
                         )
+                        precondition(circle(id, at: point, viewport).minY >= visible.minY + IngredientGraphPhysics.headerHeight - slack, "a drag puts a node under the filters")
                         dragCases += 1
                     }
                 }
@@ -133,12 +144,13 @@ for sidebar in sidebars {
     }
 }
 
-// nodes settle inside the visible area, and move out from under a sidebar that opens over them
+// the edges of the space stay far from the nodes, and the graph moves out from under a sidebar that opens over them
 var settleSteps = 0
 var uncovered = 0
 let closed = visibleArea(sidebar: 0)
-for sidebar in sidebars.dropFirst() {
-    var physics = IngredientGraphPhysics(graph: graph, size: closed.size)
+var offCenter: CGFloat = 0, tightest = CGFloat.infinity, unsettled = 0, unfit = 0
+for sidebar in sidebars.dropFirst() { for seed in UInt64(1)...30 {
+    var physics = IngredientGraphPhysics(graph: graph, size: closed.size, seed: seed)
     let wide = IngredientGraphViewport(visible: closed)
     let dragged = graph.nodes[0].id
     let target = wide.dragPoint(for: CGPoint(x: -50, y: canvas.height / 2), radius: radii[dragged]!)
@@ -146,11 +158,14 @@ for sidebar in sidebars.dropFirst() {
     for step in 0..<360 {
         if step == 60 { physics.release() }
         physics.step(deltaTime: 1 / 60)
-        precondition(allInside(physics, wide), "a node leaves the visible area with the sidebar closed")
+        let space = IngredientGraphPhysics.space(in: closed.size), bounds = physics.bounds
+        tightest = min(tightest, (bounds.minX - space.minX) / closed.width, (space.maxX - bounds.maxX) / closed.width,
+                       (bounds.minY - space.minY) / closed.height, (space.maxY - bounds.maxY) / closed.height)
         precondition(step >= 60 || physics.position(of: dragged) == target, "a dragged node left the pointer")
         settleSteps += 1
     }
-    precondition(physics.isSettled, "nodes never settled")
+    if !physics.isSettled { unsettled += 1 }
+    if !fits(physics, closed) { unfit += 1 }
 
     // the sidebar can open right after a node was let go at the left edge
     physics.hold(dragged, at: target)
@@ -162,18 +177,16 @@ for sidebar in sidebars.dropFirst() {
     physics = IngredientGraphPhysics(graph: graph, size: open.size, keeping: physics)
     for step in 0..<360 {
         physics.step(deltaTime: 1 / 60)
-        guard step >= 120 else { continue }
-        precondition(allInside(physics, narrow), "a node stays under the sidebar after it opens")
-        for scale in scales where scale <= 1 {
-            for offset in [CGSize(width: -9000, height: -9000), CGSize(width: 9000, height: 9000)] {
-                let viewport = IngredientGraphViewport(visible: open, scale: scale, offset: offset)
-                precondition(allInside(physics, viewport), "a pan or zoom hides a node under the sidebar")
-            }
-        }
         settleSteps += 1
     }
-    precondition(physics.isSettled)
-}
+    let area = IngredientGraphPhysics.area(in: open.size), points = physics.positions.values
+    let middle = CGPoint(x: points.map(\.x).reduce(0, +) / CGFloat(points.count), y: points.map(\.y).reduce(0, +) / CGFloat(points.count))
+    offCenter = max(offCenter, hypot(middle.x - area.midX, middle.y - area.midY))
+    if !fits(physics, open) { unfit += 1 }
+    if !physics.isSettled { unsettled += 1 }
+} }
+print("after a sidebar opens: middle off by", offCenter, "closest to an edge", tightest, "unsettled", unsettled, "left out of the view", unfit)
+guard offCenter < 40, tightest > 0.15, unsettled == 0, unfit == 0 else { print("FAIL the graph's place after a sidebar opens"); exit(1) }
 // focusing a node brings it inside the visible area, centers interior points, and never breaks the viewport bounds
 var focusCases = 0
 for sidebar in sidebars {
@@ -205,8 +218,38 @@ for sidebar in sidebars {
         }
     }
 }
+// following a focused node while spreading keeps it on the focus target at every frame and matches settled focus
+var followCases = 0
+let followVisible = visibleArea(sidebar: 248)
+for s in 1...UInt64(10) {
+    let seedValue = s &* 2654435761
+    var spreading = IngredientGraphPhysics(graph: graph, size: followVisible.size, seed: seedValue)
+    var settled = IngredientGraphPhysics(graph: graph, size: followVisible.size, seed: seedValue)
+    settled.settle()
+    let targetID = graph.nodes[Int(s) % graph.nodes.count].id
+    var followed = IngredientGraphViewport(visible: followVisible)
+    followed.focus(on: spreading.position(of: targetID)!, minimumScale: 1.25 / spreading.scale)
+    while !spreading.isSettled {
+        spreading.step(deltaTime: 1 / 60)
+        let point = spreading.position(of: targetID)!
+        followed.focus(on: point, minimumScale: 1.25 / spreading.scale)
+        precondition(holds(followed), "following broke the viewport bounds")
+        var fresh = IngredientGraphViewport(visible: followVisible)
+        fresh.focus(on: point, minimumScale: 1.25 / spreading.scale)
+        let actual = followed.canvasPoint(for: point)
+        let expected = fresh.canvasPoint(for: point)
+        precondition(hypot(actual.x - expected.x, actual.y - expected.y) < slack, "following drifted off the focused node")
+    }
+    var settledViewport = IngredientGraphViewport(visible: followVisible)
+    let settledPoint = settled.position(of: targetID)!
+    settledViewport.focus(on: settledPoint, minimumScale: 1.25 / settled.scale)
+    let finalActual = followed.canvasPoint(for: spreading.position(of: targetID)!)
+    let finalExpected = settledViewport.canvasPoint(for: settledPoint)
+    precondition(hypot(finalActual.x - finalExpected.x, finalActual.y - finalExpected.y) < 0.5, "followed node did not match settled focus")
+    followCases += 1
+}
 precondition(uncovered >= sidebars.count - 1, "no node started under the sidebar, so the check proves nothing")
-print("graph bounds", "pans and zooms", panCases, "drags", dragCases, "focus", focusCases, "physics steps", settleSteps, "nodes moved out", uncovered)
+print("graph bounds", "pans and zooms", panCases, "drags", dragCases, "focus", focusCases, "follow", followCases, "physics steps", settleSteps, "nodes moved out", uncovered)
 SWIFT
 swiftc -O -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/") \

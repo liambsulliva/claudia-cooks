@@ -12,3 +12,10 @@ Modifications:
   app, CLI, and test targets.
 - TurboFieldfareHelper/main.swift is copied from
   Sources/TurboFieldfareServer/Command/main.swift to build the bundled helper.
+- `--fast-prefill` reads prompts in batches and uses experts in place. The
+  tensorops, attention, router and mapped-expert code behind it (tuffops.metal,
+  MPPPrefillAffineQMM.swift, PrefillBatchedRoutedExperts.swift, and parts of
+  prefill.metal, PrefillAttention.swift, PrefillRouter.swift,
+  PrefillSharedExpert.swift and PreadExpertStreamer.swift) comes from TUFF by
+  Rex Hall, commit b61df62, licensed under the Apache License, Version 2.0
+  (see TUFF-LICENSE).

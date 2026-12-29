@@ -13,7 +13,6 @@ struct MiseEnPlaceDock: View {
     var isModelInUse = false
     var heightLimit: CGFloat = .infinity
 
-    @Environment(\.colorScheme) private var colorScheme
     @Environment(IngredientInspector.self) private var inspector: IngredientInspector?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
@@ -22,17 +21,18 @@ struct MiseEnPlaceDock: View {
     @State private var presses = PressDebounce()
     @State private var baseHeight: CGFloat = 108
     @State private var isModelMenuHovered = false
+    @State private var isRejectHovered = false
     @State private var isModelMenuOpen = false
     @FocusState private var isPromptFocused: Bool
 
     var body: some View {
         let shouldReduceMotion = reduceMotion
-        let dockShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let dockShape = UnevenRoundedRectangle.leaf(8, 24)
 
         let ingredients = viewModel.selections.activeIngredients(for: framework.applicableCategories)
         let isModelMenuDisabled = isModelInUse || viewModel.isGenerating || models.isBusy || models.modelItems.isEmpty
         let showsModelMenuHover = (isModelMenuHovered || isModelMenuOpen) && !isModelMenuDisabled
-        let modelMenuShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let modelMenuShape = UnevenRoundedRectangle.leafChip
         let queuedPrompts = viewModel.editQueue.items
         let queueHeight = FrameworkBuildScreenLayout.queueHeight(
             rows: queuedPrompts.count,
@@ -56,21 +56,30 @@ struct MiseEnPlaceDock: View {
             }
 
             HStack(alignment: .top, spacing: 6) {
-                TextField(promptPlaceholder, text: promptBinding, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .font(.body)
-                    .lineLimit(1...4)
-                    .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
-                    .padding(.horizontal, 7)
-                    .padding(.top, ingredients.isEmpty ? 6 : 0)
-                    .contentShape(Rectangle())
-                    .focused($isPromptFocused)
-                    .simultaneousGesture(TapGesture().onEnded { isPromptFocused = true })
-                    .pointerStyle(.horizontalText)
-                    .onKeyPress(.return, phases: .down) { _ in
-                        submitPrompt()
-                        return .handled
-                    }
+                if let progress = viewModel.recipeImport {
+                    importTag(progress)
+                } else {
+                    TextField(
+                        promptPlaceholder,
+                        text: promptBinding,
+                        prompt: Text(promptPlaceholder).foregroundStyle(Color.appSecondaryText),
+                        axis: .vertical
+                    )
+                        .textFieldStyle(.plain)
+                        .font(.body)
+                        .lineLimit(1...4)
+                        .frame(maxWidth: .infinity, minHeight: 26, alignment: .topLeading)
+                        .padding(.horizontal, 7)
+                        .padding(.top, ingredients.isEmpty ? 6 : 0)
+                        .contentShape(Rectangle())
+                        .focused($isPromptFocused)
+                        .simultaneousGesture(TapGesture().onEnded { isPromptFocused = true })
+                        .pointerStyle(.horizontalText)
+                        .onKeyPress(.return, phases: .down) { _ in
+                            submitPrompt()
+                            return .handled
+                        }
+                }
 
                 if ingredients.isEmpty, showsResetSelections {
                     resetSelectionsButton
@@ -95,15 +104,15 @@ struct MiseEnPlaceDock: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .font(.callout.weight(.medium))
-                        .foregroundStyle(showsModelMenuHover ? Color.primary : Color.appSecondaryText)
+                        .foregroundStyle(showsModelMenuHover ? Color.appText : Color.appSecondaryText)
                         .padding(.horizontal, 12)
                         .frame(height: 32)
                         .contentShape(modelMenuShape)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .clickablePointer()
                 .fixedSize(horizontal: false, vertical: true)
-                .background(Color.primary.opacity(showsModelMenuHover ? 0.08 : 0), in: modelMenuShape)
+                .background(showsModelMenuHover ? Color.appFaint : .clear, in: modelMenuShape)
                 .onHover { isModelMenuHovered = $0 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: showsModelMenuHover)
                 .frame(maxWidth: 240, alignment: .trailing)
@@ -122,12 +131,12 @@ struct MiseEnPlaceDock: View {
         }
         .padding(10)
         .background {
-            dockShape.fill(Self.fill(for: colorScheme))
+            dockShape.fill(Color.appDock)
                 .onTapGesture { isPromptFocused = true }
         }
         .background {
             // ⌘. works in every state, also while the button shows the spinner
-            if viewModel.isGenerating {
+            if viewModel.isGenerating || viewModel.recipeImport != nil {
                 Button("Stop") { viewModel.stopGeneration() }
                     .keyboardShortcut(".", modifiers: .command)
                     .opacity(0)
@@ -144,9 +153,10 @@ struct MiseEnPlaceDock: View {
         }
         .overlay {
             dockShape
-                .strokeBorder(Color.primary.opacity(0.17), lineWidth: 1)
+                // only a dock with prompts stacked on it needs an edge
+                .strokeBorder(Color.appText.opacity(queuedPrompts.isEmpty ? 0 : 0.17), lineWidth: 1)
                 .overlay {
-                    dockShape.strokeBorder(Color.red, lineWidth: 1)
+                    dockShape.strokeBorder(Color.appBad, lineWidth: 1)
                         .keyframeAnimator(initialValue: 0.0, trigger: rejectionCount) { border, opacity in
                             border.opacity(opacity)
                         } keyframes: { _ in
@@ -163,7 +173,7 @@ struct MiseEnPlaceDock: View {
             if !queuedPrompts.isEmpty {
                 PromptQueueStack(
                     prompts: queuedPrompts,
-                    fill: Self.fill(for: colorScheme),
+                    fill: .appDock,
                     onEdit: { id in
                         viewModel.editQueuedEditPrompt(id)
                         isPromptFocused = true
@@ -183,10 +193,7 @@ struct MiseEnPlaceDock: View {
                     .foregroundStyle(Color.appSecondaryText)
                     .padding(.horizontal, 12)
                     .frame(height: 28)
-                    .background(Self.fill(for: colorScheme), in: Capsule())
-                    .overlay {
-                        Capsule().strokeBorder(Color.primary.opacity(0.17), lineWidth: 1)
-                    }
+                    .background(Color.appDock, in: .leafMenu)
                     .offset(y: -36)
                     .transition(.opacity)
                     .allowsHitTesting(false)
@@ -242,11 +249,6 @@ struct MiseEnPlaceDock: View {
         Current(builder: ObjectIdentifier(viewModel), value: value)
     }
 
-    static func fill(for colorScheme: ColorScheme) -> Color {
-        let theme = ThemeStore.shared.selection.active
-        return Color(nsColor: (colorScheme == .dark ? theme.dark : theme.light).dock.nsColor)
-    }
-
     private enum PrimaryAction {
         case send
         case wait
@@ -257,6 +259,9 @@ struct MiseEnPlaceDock: View {
     private var primaryAction: PrimaryAction {
         if hasEditText {
             return .send
+        }
+        if viewModel.recipeImport != nil {
+            return .stop
         }
         if viewModel.isGenerating {
             return viewModel.isWaitingForText ? .wait : .stop
@@ -275,10 +280,9 @@ struct MiseEnPlaceDock: View {
         case .wait:
             ProgressView()
                 .controlSize(.small)
-                .tint(.gray)
-                .opacity(0.65)
+                .tint(.appSecondaryText)
                 .frame(width: 32, height: 32)
-                .background(Color.primary.opacity(0.1), in: Circle())
+                .background(Color.appFaint, in: .circle)
                 .accessibilityLabel("Waiting for the model")
                 .help("Waiting for the model (⌘. to stop)")
         case .stop:
@@ -287,10 +291,10 @@ struct MiseEnPlaceDock: View {
                     .fill(.white)
                     .frame(width: 8, height: 8)
                     .frame(width: 32, height: 32)
-                    .background(Color(red: 0.824, green: 0.29, blue: 0.294), in: Circle())
-                    .contentShape(Circle())
+                    .background(Color(red: 0.824, green: 0.29, blue: 0.294), in: .circle)
+                    .contentShape(.circle)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressFilled)
             .clickablePointer()
             .accessibilityLabel("Stop")
             .help("Stop (⌘.)")
@@ -298,12 +302,12 @@ struct MiseEnPlaceDock: View {
             Button(action: { press(viewModel.acceptAllPendingRecipeEditChanges) }) {
                 Image(systemName: "checkmark")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.appInk)
                     .frame(width: 32, height: 32)
-                    .background(framework.accentColor, in: Circle())
+                    .background(framework.accentColor, in: .circle)
                     .opacity(viewModel.canReviewPendingRecipeEdit ? 1 : 0.45)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressFilled)
             .clickablePointer()
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!viewModel.canReviewPendingRecipeEdit)
@@ -313,12 +317,12 @@ struct MiseEnPlaceDock: View {
             Button(action: submitPrompt) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.appInk)
                     .frame(width: 32, height: 32)
-                    .background(framework.accentColor, in: Circle())
+                    .background(framework.accentColor, in: .circle)
                     .opacity(canSubmitPrompt ? 1 : 0.45)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressFilled)
             .clickablePointer()
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(!canSubmitPrompt)
@@ -333,7 +337,7 @@ struct MiseEnPlaceDock: View {
 
         return SidebarIconButton(
             iconName: "solar-fire",
-            iconTint: macroCalculationsEnabled ? .primary : .appSecondaryText,
+            iconTint: macroCalculationsEnabled ? .appInk : .appSecondaryText,
             isActive: macroCalculationsEnabled,
             activeTint: framework.accentColor,
             helpText: isLocked
@@ -353,14 +357,16 @@ struct MiseEnPlaceDock: View {
         Button(action: viewModel.rejectAllPendingRecipeEditChanges) {
             Image(systemName: "xmark")
                 .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(.primary.opacity(0.7))
+                .foregroundStyle(Color.appText)
                 .frame(width: 32, height: 32)
-                .background(Color.primary.opacity(0.1), in: Circle())
-                .contentShape(Circle())
+                .background(isRejectHovered ? Color.appText.opacity(0.2) : .appFaint, in: .leafAction)
+                .contentShape(.leafAction)
                 .opacity(viewModel.canReviewPendingRecipeEdit ? 1 : 0.45)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.press)
         .clickablePointer()
+        .onHover { isRejectHovered = $0 }
+        .onDisappear { isRejectHovered = false }
         .keyboardShortcut(.delete, modifiers: .command)
         .disabled(!viewModel.canReviewPendingRecipeEdit)
         .accessibilityLabel("Reject All Changes")
@@ -385,53 +391,33 @@ struct MiseEnPlaceDock: View {
         .transition(.opacity.combined(with: .scale(scale: 0.96)))
     }
 
+    //* the file being read takes the prompt's place until it is a recipe
+    private func importTag(_ progress: RecipeImportProgress) -> some View {
+        HStack(spacing: 6) {
+            SolarIcon("solar-document-text", size: 13)
+            Text(progress.fileName)
+                .font(.callout.weight(.medium))
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 11)
+        .frame(height: 26)
+        .background(Color.appFaint, in: .capsule)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(progress.fileName)
+    }
+
     private func ingredientTags(_ ingredients: [ActiveIngredientItem]) -> some View {
         IngredientTagLayout {
             ForEach(ingredients) { item in
-                activeIngredientPill(item)
-                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                ActiveIngredientPill(
+                    item: item,
+                    onInspect: { inspector?.inspect(item.rawValue, category: item.category) },
+                    onRemove: { viewModel.removeActiveIngredient(item) }
+                )
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
             }
-        }
-    }
-
-    private func activeIngredientPill(_ item: ActiveIngredientItem) -> some View {
-        HStack(spacing: 4) {
-            Button {
-                inspector?.inspect(item.rawValue, category: item.category)
-            } label: {
-                HStack(spacing: 4) {
-                    IngredientIconView(ingredient: item.rawValue)
-
-                    Text(item.label)
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .clickablePointer()
-            .accessibilityHint("Opens its details.")
-
-            Button {
-                viewModel.removeActiveIngredient(item)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(Color.appSecondaryText)
-            }
-            .buttonStyle(.plain)
-            .clickablePointer()
-            .accessibilityLabel("Remove \(item.label)")
-        }
-        .help(item.label)
-        .padding(.leading, 7)
-        .padding(.trailing, 6)
-        .padding(.vertical, 4)
-        .background(item.category.accentColor.opacity(0.16), in: Capsule())
-        .overlay {
-            Capsule()
-                .strokeBorder(item.category.accentColor.opacity(0.45), lineWidth: 0.5)
         }
     }
 
@@ -494,7 +480,7 @@ struct MiseEnPlaceDock: View {
     }
 }
 
-private struct PromptDockLayout: Layout {
+private struct PromptDockLayout: UnalignedLayout {
     let hasTags: Bool
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -522,7 +508,7 @@ private struct PromptDockLayout: Layout {
     }
 }
 
-private struct IngredientTagLayout: Layout {
+private struct IngredientTagLayout: UnalignedLayout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         arrange(subviews, width: proposal.width)
     }
@@ -550,5 +536,45 @@ private struct IngredientTagLayout: Layout {
             }
         }
         return CGSize(width: plan.width, height: plan.rows.count == 2 ? height * 2 + spacing : height)
+    }
+}
+
+private struct ActiveIngredientPill: View {
+    let item: ActiveIngredientItem
+    let onInspect: () -> Void
+    let onRemove: () -> Void
+    @State private var isPressed = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: onInspect) {
+                HStack(spacing: 4) {
+                    IngredientIconView(ingredient: item.rawValue)
+
+                    Text(item.label)
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressReportingStyle(isPressed: $isPressed))
+            .clickablePointer()
+            .accessibilityHint("Opens its details.")
+
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .buttonStyle(.press)
+            .clickablePointer()
+            .accessibilityLabel("Remove \(item.label)")
+        }
+        .help(item.label)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .foregroundStyle(Color.appInk)
+        .background(item.category.accentColor, in: .capsule)
+        .modifier(HoverBrightness())
+        .modifier(PressScale(isPressed: isPressed))
     }
 }

@@ -163,6 +163,22 @@ precondition(expandedArgs.contains("--rdadvise") && expandedArgs.contains("bound
 precondition(expandedArgs.contains("--expert-cache-slots") && expandedArgs.contains("32"))
 precondition(expandedArgs.contains("--early-expert-read") && expandedArgs.contains("router"))
 
+// fast reading is the same on every Mac, in large chunks with few slots
+for gigabytes: UInt64 in [8, 16] {
+    let fastArgs = TurboFieldfareServerController.serverArguments(
+        modelPath: "/models/gemma4.gturbo",
+        port: 18080,
+        maxContext: 4096,
+        physicalMemoryBytes: gigabytes * 1024 * 1024 * 1024,
+        readsFast: true
+    )
+    for (flag, value) in [("--fast-prefill", "on"), ("--prefill-chunk-tokens", "1024"), ("--expert-cache-slots", "16")] {
+        let index = fastArgs.firstIndex(of: flag)!
+        precondition(fastArgs[index + 1] == value, flag)
+    }
+    precondition(!fastArgs.contains("--early-expert-read"))
+}
+
 // generation prompt places ingredients and variants before the typed request, and prewarm matches the exact prefix
 var selections = RecipeSelections()
 selections.toggle("Chicken", in: .protein)
@@ -341,6 +357,7 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Services/RecipeMarkdownRenderer.swift \
     Services/Inference/RecipeInferenceBackend.swift \
     Services/Inference/RecipeLineFormatParser.swift \
+    Services/TurboFieldfare/FastReadingPreferenceStore.swift \
     Services/TurboFieldfare/TurboFieldfareServerController.swift \
     Services/TurboFieldfare/TurboFieldfareBackend.swift \
     ViewModels/RecipeBuilderViewModel.swift \

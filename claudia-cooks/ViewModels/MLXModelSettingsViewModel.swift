@@ -133,7 +133,9 @@ final class MLXModelSettingsViewModel {
         MLXModelPreferenceStore.addCustomModelName(normalized)
 
         customModelDraft = ""
+        #if os(macOS)
         selectModel(named: normalized)
+        #endif
 
         Task {
             await refreshAvailability()
@@ -229,7 +231,12 @@ final class MLXModelSettingsViewModel {
             return false
         }
 
+        #if os(iOS)
+        // the room matters more on a phone, and the download page brings the model back
+        return true
+        #else
         return installedModelCount > 1
+        #endif
     }
 
     private func reconcileSelectedModel() {

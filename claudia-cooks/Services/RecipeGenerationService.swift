@@ -60,7 +60,7 @@ final class ModelTurnQueue {
 }
 
 @MainActor
-final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredientPrewarmProviding {
+final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredientPrewarmProviding, RecipeTextProviding {
     private let mlx = MLXClient()
     private let turbo = TurboFieldfareBackend.shared
 
@@ -206,6 +206,34 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
         }
     }
 
+    //* every model gets the context the built-in one has on this Mac
+    var contextLength: Int { TurboFieldfareModelStore.recommendedMaxContext }
+
+    func writeText(
+        _ request: IdleModelRequest,
+        onStart: () -> Void,
+        onPartialText: @escaping @Sendable (String) -> Void
+    ) async throws -> String {
+        IngredientContextStore.shared.userWorkDidBegin()
+        defer { IngredientContextStore.shared.userWorkDidEnd() }
+
+        do {
+            return try await ModelTurnQueue.shared.run {
+                try await requireModel()
+                onStart()
+                await InferenceActivityTracker.shared.begin()
+                defer {
+                    Task { await InferenceActivityTracker.shared.end() }
+                }
+                return try await activeBackend.writeIdleText(request, onPartialText: onPartialText)
+            }
+        } catch let error as MLXClientError {
+            throw RecipeGenerationError.mlx(error)
+        } catch let error as TurboFieldfareError {
+            throw RecipeGenerationError.turboFieldfare(error)
+        }
+    }
+
     private func requireModel() async throws {
         if await refreshAvailability() != .ready, let message = lastAvailabilityMessage {
             throw RecipeGenerationError.unavailable(message)
@@ -251,6 +279,11 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
     static func recipeLanguageDidChange() {
         TurboFieldfareBackend.shared.invalidateContinuation()
         backgroundWritingDidDrain()
+    }
+
+    static func fastReadingDidChange() {
+        guard TurboFieldfareModelStore.isTurboFieldfareModel(MLXClient().activeModel) else { return }
+        TurboFieldfareBackend.shared.fastReadingDidChange()
     }
 
     private var activeBackend: any RecipeInferenceBackend {

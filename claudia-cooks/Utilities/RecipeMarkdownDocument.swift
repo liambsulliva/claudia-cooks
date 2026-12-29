@@ -38,8 +38,20 @@ enum RecipeMarkdownDocument {
         scene: RecipeSceneMode = .off,
         drawChart: Bool = false
     ) -> String {
-        let body = bodyHTML(markdown: markdown, framework: framework, scene: scene)
-        return documentHTML(
+        html(
+            body: bodyHTML(markdown: markdown, framework: framework, scene: scene), framework: framework,
+            isInteractive: isInteractive, scroll: scroll, drawChart: drawChart
+        )
+    }
+
+    static func html(
+        body: String,
+        framework: RecipeFramework,
+        isInteractive: Bool,
+        scroll: RecipePageScroll,
+        drawChart: Bool
+    ) -> String {
+        documentHTML(
             body: body,
             framework: framework,
             isInteractive: isInteractive,
@@ -150,6 +162,7 @@ enum RecipeMarkdownDocument {
         <head>
         <meta charset="utf-8">
         <meta name="color-scheme" content="light dark">
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
         <style>
         \(stylesheet(framework: framework, includesDiffStyles: true))
         #claudia-content { display: block; margin: 0; padding: 0; }
@@ -164,6 +177,8 @@ enum RecipeMarkdownDocument {
         \(RecipeMarkdownRichChips.stylesheet)
         \(RecipeMarkdownMacroChart.stylesheet)
         \(RecipeMarkdownIngredientIcons.stylesheet)
+        \(RecipeMarkdownHeadings.stylesheet)
+        \(focusStylesheet)
         </style>
         </head>
         <body
@@ -176,11 +191,14 @@ enum RecipeMarkdownDocument {
         \(includesEditScript ? editScript(framework: framework) : "")
         \(reviewScript)
         \(scrollScript)
+        \(focusScript)
         window.claudiaInitScene = function() {
         \(RecipeMarkdownScene.script)
         };
         window.claudiaInitScene();
         \(RecipeMarkdownIngredientIcons.script)
+        \(frameworkLabelScript)
+        \(RecipeMarkdownHeadings.script)
         \(RecipeMarkdownRichChips.script)
         \(motionScript)
         \(updateBodyScript)
@@ -403,6 +421,48 @@ enum RecipeMarkdownDocument {
                 return true;
             };
         })();
+        """
+
+    //* one change at a time, for the iPhone's review bar
+    #if os(iOS)
+    private static let focusStylesheet = """
+        .diff-action { display: none; }
+        /* a finger needs more room than the icon takes */
+        .ingredient-bullet-icon {
+            box-sizing: content-box;
+            margin: calc(-.2rem - 5px) calc(.38em - 6px) calc(-.2rem - 5px) -14px;
+            padding: 5px 6px 5px 14px;
+            background-origin: content-box;
+        }
+        [data-change-id].is-later { opacity: .55; }
+        """
+
+    private static let focusScript = """
+        window.claudiaFocusChange = function(id) {
+            var focused = null;
+            document.querySelectorAll('[data-change-id]').forEach(function(change) {
+                var isFocused = change.dataset.changeId === id;
+                change.classList.toggle('is-later', !isFocused);
+                if (isFocused) focused = change;
+            });
+            var isStill = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            if (focused) focused.scrollIntoView({ block: 'center', behavior: isStill ? 'auto' : 'smooth' });
+        };
+        """
+    #else
+    private static let focusStylesheet = ""
+    private static let focusScript = ""
+    #endif
+
+    //* asks the app for its framework menu, at the lower left corner of the label
+    private static let frameworkLabelScript = """
+        document.addEventListener('click', function(event) {
+            var label = event.target.closest ? event.target.closest('.framework-label') : null;
+            var handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pickFramework;
+            if (!label || !handler) return;
+            var box = label.getBoundingClientRect();
+            handler.postMessage({ x: box.left, y: box.bottom + 4 });
+        });
         """
 
     private static let reviewScript = """
@@ -1825,6 +1885,7 @@ enum RecipeMarkdownDocument {
         :root {
             color-scheme: light dark;
             --accent: \(framework.htmlAccentHex);
+            --fill: \(framework.htmlFillHex);
         }
         * { box-sizing: border-box; }
         html {
@@ -1838,7 +1899,7 @@ enum RecipeMarkdownDocument {
             margin: 0;
             padding: 0;
             background: #ffffff;
-            color: #1d1d1f;
+            color: #263e32;
             font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
         }
         body {
@@ -1867,11 +1928,37 @@ enum RecipeMarkdownDocument {
             -webkit-user-select: none;
             user-select: none;
         }
+        .framework-label:not(:empty) { width: fit-content; cursor: pointer; }
+        .framework-label:not(:empty)::after {
+            content: "";
+            display: inline-block;
+            width: .3em;
+            height: .3em;
+            margin: 0 0 .2em .5em;
+            border: solid currentColor;
+            border-width: 0 1.5px 1.5px 0;
+            transform: rotate(45deg);
+            opacity: .55;
+        }
+        .framework-label:hover::after { opacity: 1; }
+        /* the same size as InteractionScale in the app */
+        :is(.rich-chip, .ingredient-bullet-icon, .diff-action, .framework-label:not(:empty), .scene button) {
+            transition: scale .34s cubic-bezier(.3, 1.9, .5, 1);
+        }
+        :is(.rich-chip, .ingredient-bullet-icon, .diff-action:enabled, .framework-label:not(:empty), .scene button):active {
+            scale: .96;
+            transition: scale .09s ease-out;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            :is(.rich-chip, .ingredient-bullet-icon, .diff-action, .framework-label, .scene button) { scale: none !important; transition: none; }
+        }
         h1.recipe-title {
             margin: 0 0 8px;
-            font-size: 1.45rem;
-            font-weight: 700;
-            line-height: 1.2;
+            /* a saved recipe names the color it was written in */
+            color: var(--accent) !important;
+            font-size: 1.5rem;
+            font-weight: 680;
+            line-height: 1.15;
         }
         h1, h2, h3 {
             margin: 0;
@@ -1879,8 +1966,9 @@ enum RecipeMarkdownDocument {
         h2 {
             margin-top: 12px;
             margin-bottom: 6px;
-            font-size: 1.12rem;
-            font-weight: 600;
+            font-size: 1.3rem;
+            font-weight: 650;
+            line-height: 1.2;
         }
         h3 {
             margin-top: 10px;
@@ -1890,7 +1978,7 @@ enum RecipeMarkdownDocument {
         }
         p {
             margin: 0 0 8px;
-            color: #636366;
+            color: #54604d;
         }
         ul, ol {
             margin: 0 0 8px;
@@ -1898,6 +1986,33 @@ enum RecipeMarkdownDocument {
         }
         li {
             margin-bottom: 4px;
+        }
+        ol {
+            padding-left: 26px;
+            list-style: none;
+        }
+        ol > li {
+            margin-bottom: 6px;
+        }
+        ol > li::before, ol > li > .diff-marker:not(:empty) {
+            box-sizing: border-box;
+            min-width: 18px;
+            height: 18px;
+            margin-top: 1px;
+            border-radius: 3px 8px 3px 8px;
+            background: var(--fill);
+            color: #263e32;
+            font: 600 .8rem/18px -apple-system, sans-serif;
+            font-variant-numeric: tabular-nums;
+            text-align: center;
+            -webkit-print-color-adjust: exact;
+        }
+        ol > li::before {
+            content: counter(list-item);
+            /* a positioned tile gets a layer of its own, which WebKit can paint later than the step while a recipe streams in */
+            float: left;
+            width: 18px;
+            margin: 1px 8px 0 -26px;
         }
         li:last-child {
             margin-bottom: 0;
@@ -1916,6 +2031,12 @@ enum RecipeMarkdownDocument {
             position: relative;
             padding-left: 16px;
         }
+        ol.diff-list > li {
+            padding-left: 26px;
+        }
+        ol.diff-list > li::before {
+            content: none;
+        }
         .diff-marker {
             position: absolute;
             left: -8px;
@@ -1925,6 +2046,11 @@ enum RecipeMarkdownDocument {
             -webkit-user-select: none;
             user-select: none;
         }
+        ol > li > .diff-marker:not(:empty) {
+            left: 0;
+            width: auto;
+            padding: 0 3px;
+        }
         [data-change-id] {
             position: relative;
             padding-right: 52px;
@@ -1932,13 +2058,19 @@ enum RecipeMarkdownDocument {
         .diff-list > li:is([data-diff="added"], [data-diff="removed"]) {
             margin: -2px -6px 2px;
             padding: 2px 58px 2px 22px;
-            border-radius: 6px;
+            border-radius: 3px 9px 9px 9px;
         }
         .diff-list > li:is([data-diff="added"], [data-diff="removed"]):last-child {
             margin-bottom: -2px;
         }
         .diff-list > li:is([data-diff="added"], [data-diff="removed"]) > .diff-marker {
             left: -2px;
+        }
+        ol.diff-list > li:is([data-diff="added"], [data-diff="removed"]) {
+            padding-left: 32px;
+        }
+        ol.diff-list > li:is([data-diff="added"], [data-diff="removed"]) > .diff-marker {
+            left: 6px;
         }
         [data-diff="block"] .diff-list {
             margin-bottom: 0;
@@ -1950,12 +2082,12 @@ enum RecipeMarkdownDocument {
             padding-right: 6px;
         }
         [data-diff="added"], ins {
-            color: #1b7f3b;
-            background: rgba(27, 127, 59, 0.16);
+            color: #245c2f;
+            background: rgba(175, 197, 135, 0.42);
         }
         [data-diff="removed"], del {
-            color: #b42318;
-            background: rgba(180, 35, 24, 0.14);
+            color: #8a2f22;
+            background: rgba(233, 160, 149, 0.36);
         }
         [data-diff="removed"] .diff-text, del {
             text-decoration: line-through;
@@ -1996,18 +2128,18 @@ enum RecipeMarkdownDocument {
             margin: 0;
             padding: 0;
             border: 0;
-            border-radius: 6px;
+            border-radius: 2px 8px 8px 8px;
             background: transparent;
-            color: #636366;
+            color: #263e32;
             cursor: pointer;
             -webkit-appearance: none;
             appearance: none;
         }
         .diff-action:hover {
-            background: rgba(0, 0, 0, 0.08);
+            background: rgba(38, 62, 50, 0.1);
         }
         .diff-action:active {
-            background: rgba(0, 0, 0, 0.14);
+            background: rgba(38, 62, 50, 0.18);
         }
         .diff-action:disabled {
             background: transparent;

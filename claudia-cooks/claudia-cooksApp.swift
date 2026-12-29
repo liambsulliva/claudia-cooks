@@ -33,6 +33,7 @@ struct ClaudiasCookingApp: App {
             height: AppWindowMetrics.builderDefaultSize.height
         )
         .windowResizability(.contentMinSize)
+        .commands { RecipeImportCommands() }
 
         Settings {
             AppSettingsView()

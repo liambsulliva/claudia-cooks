@@ -62,6 +62,12 @@ final class MLXSetupViewModel {
         installCoordinator.clearError()
     }
 
+    //* closes the download page without stopping the download
+    func leaveModelSetup() {
+        userDismissedModelSetup = true
+        showModelSetupSheet = false
+    }
+
     func presentModelSetup() {
         userDismissedModelSetup = false
         installCoordinator.clearError()
