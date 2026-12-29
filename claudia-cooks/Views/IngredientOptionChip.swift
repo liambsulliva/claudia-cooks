@@ -124,7 +124,7 @@ struct IngredientOptionChip: View {
 
         return Button(action: handleTap) {
             chipLabel
-                .padding(.leading, 5)
+                .padding(.leading, 8)
                 .padding(.trailing, 7)
                 .padding(.vertical, 5)
                 .frame(
