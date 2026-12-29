@@ -261,6 +261,40 @@ do {
     expect(heldLabel <= 0.5, "held hub labels overlapped: \(heldLabel)")
     expect(jitter < 4.0, "held hub jittered: \(jitter)")
 }
+// letting go keeps the spacing the graph had in hand, with no squeeze before it spreads again
+do {
+    func spacing(_ p: IngredientGraphPhysics, _ g: IngredientGraphData) -> CGFloat {
+        let q = g.nodes.map { p.position(of: $0.id)! }
+        let nearest = q.indices.map { i in q.indices.filter { $0 != i }.map { gap(q[i], q[$0]) }.min()! }
+        return nearest.reduce(0, +) / CGFloat(nearest.count) / p.scale
+    }
+    var squeeze: CGFloat = 0, worst: CGFloat = 0
+    for (g, id) in [(hubGraph(26, 24), "n000"), (hubGraph(26, 24), "n030"), (library(24), foods[2])] {
+        for seed in UInt64(1)...6 {
+            var p = IngredientGraphPhysics(graph: g, size: CGSize(width: 1100, height: 800), seed: seed)
+            p.settle()
+            let origin = p.position(of: id)!
+            let target = CGPoint(x: origin.x < 550 ? 900 : 200, y: 420)
+            for frame in 1...70 {
+                let t = min(1, CGFloat(frame) / 40)
+                p.hold(id, at: CGPoint(x: origin.x + (target.x - origin.x) * t, y: origin.y + (target.y - origin.y) * t))
+                p.step(deltaTime: 1 / 60)
+            }
+            let held = spacing(p, g)
+            p.release()
+            var tightest = held
+            while !p.isSettled {
+                p.step(deltaTime: 1 / 60)
+                tightest = min(tightest, spacing(p, g))
+                worst = max(worst, hubOverlap(p, g).circle)
+            }
+            squeeze = max(squeeze, 1 - tightest / min(held, spacing(p, g)))
+        }
+    }
+    print("release: tightest squeeze", squeeze, "circle overlap", worst)
+    expect(squeeze < 0.03, "nodes squeezed together after a release: \(squeeze)")
+    expect(worst <= 2, "circles overlapped after a release: \(worst)")
+}
 singleLinks /= CGFloat(graph.edges.filter { $0.recipeCount == 1 }.count * snapshots.count)
 sharedLinks /= CGFloat(graph.edges.filter { $0.recipeCount > 1 }.count * snapshots.count)
 print("mean distances", singleLinks, sharedLinks)

@@ -5,8 +5,8 @@ struct IngredientGraphPhysics {
     static let labelWidth: CGFloat = 100
     // soft enough for a neighbor to start moving without a jolt
     private static let contactSpring: CGFloat = 200
-    private static let heldEasing: CGFloat = 45
-    private static let heldDamping: CGFloat = 14
+    private static let easing: CGFloat = 45
+    private static let damping: CGFloat = 14
 
     private struct Random: RandomNumberGenerator {
         var state: UInt64
@@ -49,6 +49,8 @@ struct IngredientGraphPhysics {
     private var points: [CGPoint]
     private var velocities: [CGVector]
     private var heldIndex: Int?
+    //* the node held last, whose links pull the same after it is let go
+    private var pullingIndex: Int?
     private var elapsed: CGFloat = 0
     private var duration: CGFloat
     private var spreading: Bool
@@ -114,6 +116,7 @@ struct IngredientGraphPhysics {
         self.velocities = velocities
         random = rng
         heldIndex = previous?.heldIndex.flatMap { previous?.ids[$0] }.flatMap { indices[$0] }
+        pullingIndex = previous?.pullingIndex.flatMap { previous?.ids[$0] }.flatMap { indices[$0] }
         spreading = previous?.nodes.isEmpty ?? true
         duration = spreading ? 3.6 : 1.15
         isSettled = nodes.isEmpty
@@ -154,6 +157,7 @@ struct IngredientGraphPhysics {
         guard let index = indices[nodeID] else { return }
         let moved = heldIndex != index || hypot(point.x - points[index].x, point.y - points[index].y) > 0.01
         heldIndex = index
+        pullingIndex = index
         points[index] = point
         velocities[index] = .zero
         if moved { wake() }
@@ -191,18 +195,18 @@ struct IngredientGraphPhysics {
         let heat = max(0, 1 - elapsed / duration)
         let cooling = min(1, heat * 2)
         let forces = accelerations(heat: heat)
-        let damping = exp(-(heldIndex != nil ? Self.heldDamping : 8) * dt)
+        let damping = exp(-(spreading ? 8 : Self.damping) * dt)
         for i in nodes.indices where i != heldIndex {
             let velocity = (velocities[i] + forces[i] * (dt * cooling)) * damping
             velocities[i] = velocity.limited(to: 1100 * scale * cooling)
             points[i] = Self.inside(points[i] + velocities[i] * dt, nodes[i].walls)
         }
-        // keep a held hub from squeezing neighbors together, then ease the last overlaps apart as the graph cools
-        let easing = heldIndex != nil ? Self.heldEasing + (60 - Self.heldEasing) * (1 - cooling) : 60 * (1 - cooling)
+        // only the first layout lets nodes pass through each other, so letting go of one keeps the spacing it had in hand
+        let easing = spreading ? 60 * (1 - cooling) : Self.easing + (60 - Self.easing) * (1 - cooling)
         var overlap: CGFloat = 0
         if easing > 0 {
             let before = points
-            overlap = separate(passes: 4, strength: 1 - exp(-easing * dt), ramp: heldIndex != nil ? cooling : 0)
+            overlap = separate(passes: 4, strength: 1 - exp(-easing * dt), ramp: spreading ? 0 : cooling)
             for i in nodes.indices where i != heldIndex {
                 let correction = points[i] - before[i]
                 let squared = correction.dot(correction)
@@ -243,13 +247,13 @@ struct IngredientGraphPhysics {
                 force[j] += push
             }
         }
-        let heldPull = heldIndex.map { 38 / max(1, sqrt(nodes[$0].degree / 6)) } ?? 38
+        let pull = pullingIndex.map { 38 / max(1, sqrt(nodes[$0].degree / 6)) } ?? 38
         for edge in edges {
             let a = edge.source, b = edge.target
             let delta = points[b] - points[a]
-            let pull = delta * ((1 - edge.length * lengthFactor / max(1, delta.length)) * edge.weight)
-            force[a] += pull * (b == heldIndex ? heldPull : 32 / sqrt(nodes[a].degree))
-            force[b] -= pull * (a == heldIndex ? heldPull : 32 / sqrt(nodes[b].degree))
+            let stretch = delta * ((1 - edge.length * lengthFactor / max(1, delta.length)) * edge.weight)
+            force[a] += stretch * (b == pullingIndex ? pull : 32 / sqrt(nodes[a].degree))
+            force[b] -= stretch * (a == pullingIndex ? pull : 32 / sqrt(nodes[b].degree))
         }
         return force
     }
