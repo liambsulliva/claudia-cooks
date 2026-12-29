@@ -41,4 +41,17 @@ if [ -n "${signed:-}" ]; then
     rm "$zip"
     ditto -c -k --keepParent "$app" "$zip"
 fi
-shasum -a 256 "$zip"
+
+# the disk image holds the same app beside a link to Applications
+dmg="$out/Claudia-Cooks-$version.dmg"
+mkdir "$out/dmg"
+ditto "$app" "$out/dmg/Claudia Cooks.app"
+ln -s /Applications "$out/dmg/Applications"
+hdiutil create -quiet -volname "Claudia Cooks" -srcfolder "$out/dmg" -fs HFS+ -format UDZO "$dmg"
+rm -r "$out/dmg"
+if [ -n "${signed:-}" ]; then
+    codesign --sign "Developer ID Application" --timestamp "$dmg"
+    xcrun notarytool submit "$dmg" --keychain-profile "${NOTARY_PROFILE:-claudia-cooks}" --wait
+    xcrun stapler staple "$dmg"
+fi
+shasum -a 256 "$zip" "$dmg"
