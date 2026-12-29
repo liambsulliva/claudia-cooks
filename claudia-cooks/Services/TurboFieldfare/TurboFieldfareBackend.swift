@@ -495,18 +495,60 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         guard !completion.isCutOff else {
             return patch
         }
+        var fixed = patch
+        var messages = requestMessages + [ChatMessage(role: "assistant", content: completion.content)]
+        var tokenCount = completion.metrics.promptTokens + completion.metrics.completionTokens
+        // a translation renames every food, so none of them is left over
+        if language.requested(in: editPrompt) == nil, let leftovers = RecipeEditLeftovers(before: recipe, after: patch.recipe) {
+            onPartialPatch?(patch)
+            if let retry = try await fixLeftovers(leftovers, in: patch, after: messages, tokenCount: tokenCount, connection: connection) {
+                (fixed, messages, tokenCount) = (retry.patch, retry.messages, retry.tokenCount)
+            }
+        }
         let nextTurnCount = canContinue ? continuedTurnCount + 1 : 1
         continuationState = ContinuationState(
-            messages: requestMessages + [ChatMessage(role: "assistant", content: completion.content)],
-            recipeHash: Self.recipeHash(for: patch.recipe),
+            messages: messages,
+            recipeHash: Self.recipeHash(for: fixed.recipe),
             editTurnCount: nextTurnCount,
-            tokenCount: completion.metrics.promptTokens + completion.metrics.completionTokens,
+            tokenCount: tokenCount,
             language: language,
             framework: framework
         )
-        recipeReadyToEdit?.recipe = patch.recipe
+        recipeReadyToEdit?.recipe = fixed.recipe
 
-        return patch
+        return fixed
+    }
+
+    //* asks once more about the lines an edit left behind, and gives nil when the edit has to stand as it is
+    private func fixLeftovers(
+        _ leftovers: RecipeEditLeftovers,
+        in patch: RecipeEditPatchResult,
+        after messages: [ChatMessage],
+        tokenCount: Int,
+        connection: ModelConnection
+    ) async throws -> (patch: RecipeEditPatchResult, messages: [ChatMessage], tokenCount: Int)? {
+        let request = Self.sanitizeUntrustedInput(leftovers.request(asking: RecipeEditLeftovers.lineReply))
+        let maxTokens = max(200, request.utf8.count)
+        guard tokenCount + 2 * maxTokens <= TurboFieldfareModelStore.recommendedMaxContext else { return nil }
+
+        let messages = messages + [ChatMessage(role: "user", content: request)]
+        let completion: StreamedCompletion
+        do {
+            completion = try await streamChatCompletion(
+                connection: connection, messages: messages, maxCompletionTokens: maxTokens, temperature: 0.2
+            )
+        } catch {
+            try Task.checkCancellation()
+            logger.error("The leftover check failed, so the edit stands: \(error.localizedDescription, privacy: .public)")
+            return nil
+        }
+        logMetrics(completion.metrics, phase: "edit_leftovers")
+        guard !completion.isCutOff else { return nil }
+        return (
+            patch.fixing(leftovers, with: RecipeResponseParser.edits(from: completion.content, to: patch.recipe)),
+            messages + [ChatMessage(role: "assistant", content: completion.content)],
+            completion.metrics.promptTokens + completion.metrics.completionTokens
+        )
     }
 
     func writeIdleText(

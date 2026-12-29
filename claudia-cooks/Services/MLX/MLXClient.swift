@@ -266,12 +266,11 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             progressHandler: nil
         )
 
+        let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
         let shownRecipe = sanitizePromptText(RecipeEditReply.labelled(recipe))
         let session = ChatSession(
             container,
-            instructions: recipeEditSystemPrompt(
-                language: RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
-            ),
+            instructions: recipeEditSystemPrompt(language: language),
             generateParameters: GenerateParameters(
                 //* a call writes its line in full, so an edit of every line needs about a token for each character of the recipe
                 maxTokens: max(700, shownRecipe.utf8.count),
@@ -283,17 +282,38 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             tools: recipeEditToolSchemas
         )
 
+        let toolCalls = try await editCalls(
+            from: session,
+            to: recipeEditUserPrompt(shownRecipe: shownRecipe, framework: framework, editPrompt: editPrompt),
+            editing: recipe
+        )
+        guard !toolCalls.isEmpty else {
+            throw MLXClientError.invalidRecipeEditPayload
+        }
+
+        let patch = RecipeEditToolCallApplier.apply(toolCalls, to: recipe)
+        guard !patch.changes.isEmpty else { return patch }
+        guard patch.recipe.hasMinimumRecipeContent else {
+            throw MLXClientError.invalidRecipeEditPayload
+        }
+
+        // a translation renames every food, so none of them is left over
+        guard language.requested(in: editPrompt) == nil, let leftovers = RecipeEditLeftovers(before: recipe, after: patch.recipe) else {
+            return patch
+        }
+        do {
+            let request = sanitizePromptText(leftovers.request(asking: RecipeEditLeftovers.toolReply))
+            return patch.fixing(leftovers, with: try await editCalls(from: session, to: request, editing: patch.recipe))
+        } catch {
+            try Task.checkCancellation()
+            return patch
+        }
+    }
+
+    private func editCalls(from session: ChatSession, to prompt: String, editing recipe: GeneratedRecipe) async throws -> [RecipeEditToolCall] {
         var response = ""
         var toolCalls: [RecipeEditToolCall] = []
-        for try await generation in session.streamDetails(
-            to: recipeEditUserPrompt(
-                shownRecipe: shownRecipe,
-                framework: framework,
-                editPrompt: editPrompt
-            ),
-            images: [],
-            videos: []
-        ) {
+        for try await generation in session.streamDetails(to: prompt, images: [], videos: []) {
             switch generation {
             case .chunk(let text):
                 if response.isEmpty, !text.isEmpty { ModelTextSignal.onFirstText?() }
@@ -309,20 +329,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         }
         try Task.checkCancellation()
 
-        if toolCalls.isEmpty {
-            toolCalls = RecipeResponseParser.edits(from: response, to: recipe)
-        }
-
-        guard !toolCalls.isEmpty else {
-            throw MLXClientError.invalidRecipeEditPayload
-        }
-
-        let patch = RecipeEditToolCallApplier.apply(toolCalls, to: recipe)
-        guard patch.changes.isEmpty || patch.recipe.hasMinimumRecipeContent else {
-            throw MLXClientError.invalidRecipeEditPayload
-        }
-
-        return patch
+        return toolCalls.isEmpty ? RecipeResponseParser.edits(from: response, to: recipe) : toolCalls
     }
 
     func writeIdleText(

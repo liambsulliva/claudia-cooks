@@ -8,6 +8,14 @@ import Foundation
 struct RecipeEditPatchResult: Equatable, Sendable {
     var recipe: GeneratedRecipe
     var changes: [RecipeEditAppliedChange]
+    //* what a second look at the leftover lines changed, counted in the recipe the first changes make
+    var fixes: [RecipeEditAppliedChange] = []
+
+    func fixing(_ leftovers: RecipeEditLeftovers, with calls: [RecipeEditToolCall]) -> RecipeEditPatchResult {
+        let fix = RecipeEditToolCallApplier.apply(leftovers.answering(calls), to: recipe)
+        guard !fix.changes.isEmpty, fix.recipe.hasMinimumRecipeContent else { return self }
+        return RecipeEditPatchResult(recipe: fix.recipe, changes: changes, fixes: fix.changes)
+    }
 }
 
 struct RecipeEditAppliedChange: Equatable, Sendable {
