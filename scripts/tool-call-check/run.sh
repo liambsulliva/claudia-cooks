@@ -19,7 +19,7 @@ if [ "${BUILD:-1}" = 1 ]; then
     cp "$shared"/Sources/MLXEditCheck/*.swift "$src/"
     cp "$here/main.swift" "$here/probe.swift" "$src/"
     # the client's prompts, parsing and settings stay as they are, apart from where its session comes from
-    sed -e 's/ModelContainer/ProbeContainer/g' -e 's/MLXModelCache/ProbeModelCache/g' -e 's/= ChatSession(/= ProbeSession(/' \
+    sed -e 's/ModelContainer/ProbeContainer/g' -e 's/MLXModelCache/ProbeModelCache/g' -e 's/ChatSession/ProbeSession/g' \
         "$root/claudia-cooks/Services/MLX/MLXClient.swift" > "$src/MLXClient.swift"
     (cd "$work" && xcodebuild -quiet -scheme MLXEditCheck -configuration Release -destination "platform=macOS,arch=arm64" \
         -derivedDataPath "$work/derived" -clonedSourcePackagesDirPath "$shared/packages" -packageCachePath "$shared/package-cache" \

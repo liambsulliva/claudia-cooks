@@ -68,20 +68,32 @@ for (const label of labels) {
   const total = (pick) => edits.reduce((sum, edit) => sum + pick(edit), 0);
   let right = 0;
   let handedOver = 0;
+  // what the second request about leftover lines did to the score
+  const second = { sent: 0, changed: 0, saved: 0, broke: 0, seconds: 0 };
   for (const edit of edits) {
     const set = sets.find(({ base }) => base === edit.base);
     const check = set.checks[set.requests.indexOf(edit.request)];
     const isHandedOver = faults(edit, check).length > 0 && handsOver(edit, check);
     const found = isHandedOver ? [] : faults(edit, check);
+    if (edit.secondReply != null) {
+      const wasRight = faults({ ...edit, after: edit.afterFirst }, check).length === 0;
+      const isRight = faults(edit, check).length === 0;
+      second.sent += 1;
+      second.seconds += edit.secondRun.seconds;
+      if (edit.after !== edit.afterFirst) second.changed += 1;
+      if (isRight && !wasRight) second.saved += 1;
+      if (!isRight && wasRight) second.broke += 1;
+    }
     if (isHandedOver) handedOver += 1;
     else if (!found.length) right += 1;
-    console.log(`${isHandedOver ? "NO-OP" : found.length ? "WRONG" : "right"}  ${edit.base}: "${edit.request}"${edit.isRewrite ? ", rewrite" : ""}, ${edit.run.seconds} s, ${edit.run.completionTokens} tokens${found.map((fault) => `\n         ${fault}`).join("")}`);
-    if (process.argv.includes("--replies")) console.log(`${edit.reply}\n`);
+    console.log(`${isHandedOver ? "NO-OP" : found.length ? "WRONG" : "right"}  ${edit.base}: "${edit.request}"${edit.isRewrite ? ", rewrite" : ""}${edit.secondReply != null ? ", asked again" : ""}, ${edit.run.seconds} s, ${edit.run.completionTokens} tokens${found.map((fault) => `\n         ${fault}`).join("")}`);
+    if (process.argv.includes("--replies")) console.log(`${edit.reply}\n${edit.secondReply != null ? `asked again:\n${edit.secondReply}\n` : ""}`);
   }
   const times = edits.map((edit) => edit.run.seconds).sort((a, b) => a - b);
   console.log(
     `${label}: ${right} of ${edits.length} right${handedOver ? ` + ${handedOver} right commands the app did nothing with` : ""}, ${edits.filter((edit) => edit.isRewrite).length} rewrites, ${(total((edit) => edit.run.seconds) / edits.length).toFixed(1)} s mean, ` +
       `${times[Math.floor(times.length / 2)]} s median, ${times.at(-1)} s longest, ${(total((edit) => edit.run.firstTokenSeconds) / edits.length).toFixed(1)} s to the first token, ` +
-      `${Math.round(total((edit) => edit.run.completionTokens) / edits.length)} tokens written, ${edits.filter((edit) => edit.run.finish !== "stop").length} cut off\n`,
+      `${Math.round(total((edit) => edit.run.completionTokens) / edits.length)} tokens written, ${edits.filter((edit) => edit.run.finish !== "stop").length} cut off, ` +
+      `${second.sent} asked again, which changed ${second.changed}, made ${second.saved} right and ${second.broke} wrong, and took ${second.seconds.toFixed(1)} s in all\n`,
   );
 }

@@ -42,9 +42,11 @@ nonisolated struct Run: Codable {
 
 //* sends each request the app makes to the server and keeps the reply, or answers with a saved reply
 nonisolated final class Exchange: URLProtocol, @unchecked Sendable {
-    nonisolated(unsafe) static var savedReply: String?
+    nonisolated(unsafe) static var savedReply: String? { didSet { hasAnswered = false } }
+    nonisolated(unsafe) private static var hasAnswered = false
     nonisolated(unsafe) static var body: [String: Any] = [:]
-    nonisolated(unsafe) static var last: (text: String, run: Run)?
+    //* one edit can take two requests, the second about the lines the first left behind
+    nonisolated(unsafe) static var sent: [(text: String, run: Run)] = []
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "sample.invalid" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -59,12 +61,16 @@ nonisolated final class Exchange: URLProtocol, @unchecked Sendable {
             stream.close()
         }
         Self.body = try! JSONSerialization.jsonObject(with: data) as! [String: Any]
-        if let reply = Self.savedReply { return answer(reply, finish: "stop", usage: [:]) }
+        if let reply = Self.savedReply {
+            // a saved reply answers the first request, and keep leaves the recipe alone
+            defer { Self.hasAnswered = true }
+            return answer(Self.hasAnswered ? "keep" : reply, finish: "stop", usage: [:])
+        }
         let sent = data
         Task {
             do {
                 let (text, run) = try await Self.send(sent)
-                Self.last = (text, run)
+                Self.sent.append((text, run))
                 answer(text, finish: run.finish, usage: ["prompt_tokens": run.promptTokens, "completion_tokens": run.completionTokens])
             } catch {
                 client?.urlProtocol(self, didFailWithError: error)
@@ -195,7 +201,7 @@ func sampleFixtures() async throws {
     let runsFile = folder.appendingPathComponent("runs.json")
     var runs = (try? JSONDecoder().decode([String: Run].self, from: Data(contentsOf: runsFile))) ?? [:]
     func keep(_ name: String) throws {
-        guard let (text, run) = Exchange.last else { return print("\(name) got no reply") }
+        guard let (text, run) = Exchange.sent.first else { return print("\(name) got no reply") }
         try text.write(to: folder.appendingPathComponent("\(name).txt"), atomically: true, encoding: .utf8)
         runs[name] = Run(finish: run.finish, promptTokens: run.promptTokens, completionTokens: run.completionTokens)
         try (encoder.encode(runs) + Data("\n".utf8)).write(to: runsFile)
@@ -204,7 +210,7 @@ func sampleFixtures() async throws {
     for prompt in prompts.recipes where saved(prompt.name) == nil {
         stopIfMemoryIsShort()
         prefer(prompt, units: prompt.units)
-        Exchange.last = nil
+        Exchange.sent = []
         // the app may refuse the reply, which is still worth keeping
         _ = try? await TurboFieldfareBackend().generateRecipe(framework: prompt.framework, selections: prompt.selections, onPartialResponse: nil)
         try keep(prompt.name)
@@ -220,7 +226,7 @@ func sampleFixtures() async throws {
         }
         if edit.isFresh == true { backend.invalidateContinuation() }
         prefer(prompt, units: edit.units ?? prompt.units)
-        Exchange.last = nil
+        Exchange.sent = []
         _ = try? await backend.editRecipe(recipe, framework: prompt.framework, editPrompt: edit.request)
         try keep(edit.name)
     }
@@ -242,15 +248,15 @@ func timeRecipes(label: String) async throws {
     for prompt in prompts.recipes {
         stopIfMemoryIsShort()
         prefer(prompt, units: prompt.units)
-        Exchange.last = nil
+        Exchange.sent = []
         if ProcessInfo.processInfo.environment["SAVED"] == "1" { Exchange.savedReply = saved(prompt.name) }
         let recipe = try? await TurboFieldfareBackend().generateRecipe(framework: prompt.framework, selections: prompt.selections, onPartialResponse: nil)
         timed.append(TimedRecipe(
-            name: prompt.name, isAccepted: recipe != nil, run: Exchange.last?.run, reply: Exchange.savedReply ?? Exchange.last?.text ?? "",
+            name: prompt.name, isAccepted: recipe != nil, run: Exchange.sent.last?.run, reply: Exchange.savedReply ?? Exchange.sent.last?.text ?? "",
             recipe: recipe.map(RecipeLineFormatParser.formatRecipe)
         ))
         try encoder.encode(timed).write(to: file)
-        print("\(prompt.name): \(recipe == nil ? "REFUSED" : "accepted"), \(Exchange.last?.run.completionTokens ?? 0) tokens, \(Exchange.last?.run.seconds ?? 0) s")
+        print("\(prompt.name): \(recipe == nil ? "REFUSED" : "accepted"), \(Exchange.sent.last?.run.completionTokens ?? 0) tokens, \(Exchange.sent.last?.run.seconds ?? 0) s")
     }
 }
 
@@ -269,6 +275,10 @@ struct TimedEdit: Codable {
     var reply: String
     var before: String
     var after: String?
+    //* the request about leftover lines, whose tokens and time are in run too, and the recipe without it
+    var secondReply: String?
+    var secondRun: Run?
+    var afterFirst: String?
 }
 
 func timeEdits(label: String, bases: [String]) async throws {
@@ -289,19 +299,28 @@ func timeEdits(label: String, bases: [String]) async throws {
         for request in set.requests {
             stopIfMemoryIsShort()
             let before = RecipeLineFormatParser.formatRecipe(recipe)
-            Exchange.last = nil
+            Exchange.sent = []
             if ProcessInfo.processInfo.environment["FRESH"] == "1" { backend.invalidateContinuation() }
             let patch = try? await backend.editRecipe(recipe, framework: prompt.framework, editPrompt: request)
-            guard let (text, run) = Exchange.last else { print("\(set.base): \"\(request)\" got no reply"); break }
+            guard let (text, first) = Exchange.sent.first else { print("\(set.base): \"\(request)\" got no reply"); break }
+            let second = Exchange.sent.dropFirst().first
+            var run = first
+            if let second {
+                run.completionTokens += second.run.completionTokens
+                run.seconds = (first.seconds ?? 0) + (second.run.seconds ?? 0)
+                if second.run.finish != "stop" { run.finish = second.run.finish }
+            }
+            let firstPatch = second == nil ? nil : RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: text, to: recipe), to: recipe)
             // an edit line names its verb, so a numbered row means the recipe came back
             let rows = text.components(separatedBy: "\n").filter { $0.range(of: #"^\d+\. "#, options: .regularExpression) != nil }
             recipe = patch?.recipe ?? recipe
             timed.append(TimedEdit(
                 base: set.base, request: request, isRewrite: rows.count > 2, run: run, reply: text, before: before,
-                after: patch.map { RecipeLineFormatParser.formatRecipe($0.recipe) }
+                after: patch.map { RecipeLineFormatParser.formatRecipe($0.recipe) },
+                secondReply: second?.text, secondRun: second?.run, afterFirst: firstPatch.map { RecipeLineFormatParser.formatRecipe($0.recipe) }
             ))
             try encoder.encode(timed).write(to: file)
-            print("\(set.base): \"\(request)\" \(rows.count > 2 ? "REWRITE" : "lines"), \(run.completionTokens) tokens, \(run.seconds!) s, first after \(run.firstTokenSeconds ?? 0) s, prompt \(run.promptTokens), cached \(run.cachedTokens ?? 0), \(run.finish)\(patch == nil ? ", FAILED" : "")")
+            print("\(set.base): \"\(request)\" \(rows.count > 2 ? "REWRITE" : "lines"), \(run.completionTokens) tokens, \(run.seconds!) s, first after \(run.firstTokenSeconds ?? 0) s, prompt \(run.promptTokens), cached \(run.cachedTokens ?? 0), \(run.finish)\(second == nil ? "" : ", asked again, \(patch?.fixes.count ?? 0) fixed")\(patch == nil ? ", FAILED" : "")")
         }
     }
 }
@@ -315,8 +334,12 @@ func replayEdits(label: String) throws {
         if before.macros?.servings == nil, let servings = RecipeResponseParser.recipe(from: saved(edit.base)!)?.macros?.servings {
             before.macros = RecipeMacros(servings: servings)
         }
-        let patch = RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: edit.reply, to: before), to: before)
+        var patch = RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: edit.reply, to: before), to: before)
         var edit = edit
+        if let reply = edit.secondReply, let leftovers = RecipeEditLeftovers(before: before, after: patch.recipe) {
+            edit.afterFirst = RecipeLineFormatParser.formatRecipe(patch.recipe)
+            patch = patch.fixing(leftovers, with: RecipeResponseParser.edits(from: reply, to: patch.recipe))
+        }
         edit.before = RecipeLineFormatParser.formatRecipe(before)
         edit.after = patch.changes.isEmpty ? nil : RecipeLineFormatParser.formatRecipe(patch.recipe)
         return edit

@@ -5,6 +5,7 @@ import MLXLMCommon
 // MARK: - What the MLX client needs from the rest of the app
 
 nonisolated enum TurboFieldfareModelStore {
+    static let allowsCellularDownloads = true
     static let modelIdentifier = "turbofieldfare/gemma-4-26b-a4b-it"
     static let displayName = "Gemma 4 26B"
     static func isTurboFieldfareModel(_ modelName: String) -> Bool { modelName == modelIdentifier }
@@ -143,7 +144,7 @@ func run(_ record: Record, _ work: (inout Record) async throws -> Void) async th
 func edit(_ recipe: GeneratedRecipe, framework: RecipeFramework, _ record: inout Record) async throws {
     record.before = RecipeLineFormatParser.formatRecipe(recipe)
     let patch = try await client.editRecipe(recipe, framework: framework, editPrompt: record.request)
-    record.changes = patch.changes.map { Change(section: $0.section.rawValue, index: $0.index, before: $0.before, after: $0.after, isScaled: $0.isScaled) }
+    record.changes = (patch.changes + patch.fixes).map { Change(section: $0.section.rawValue, index: $0.index, before: $0.before, after: $0.after, isScaled: $0.isScaled) }
     record.after = RecipeLineFormatParser.formatRecipe(patch.recipe)
     record.outcome = patch.changes.isEmpty ? "no changes" : "applied"
 }
