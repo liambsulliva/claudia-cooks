@@ -9,7 +9,6 @@ struct FrameworkCardButton: View {
     let framework: RecipeFramework
     var compact: Bool = false
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
 
     var body: some View {
@@ -34,8 +33,6 @@ struct FrameworkCardButton: View {
         .overlay(alignment: .topTrailing) {
             SolarIcon(framework.icon, size: compact ? 40 : 62)
                 .foregroundStyle(Color.appInk)
-                .rotationEffect(.degrees(isLifted ? -6 : 0))
-                .offset(y: isLifted ? -9 : 0)
                 .padding(compact ? 16 : 24)
                 .accessibilityHidden(true)
         }
@@ -44,11 +41,9 @@ struct FrameworkCardButton: View {
         .clipShape(shape)
         .contentShape(shape)
         .contentShape(.focusEffect, shape)
+        .brightness(isHovered ? 0.05 : 0)
         .onHover { isHovered = $0 }
-        .animation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.6), value: isHovered)
     }
-
-    private var isLifted: Bool { isHovered && !reduceMotion }
 
     private var curves: some View {
         ZStack {
@@ -61,7 +56,7 @@ struct FrameworkCardButton: View {
             Ellipse()
                 .fill(framework.curveColor)
                 .frame(width: 250, height: 190)
-                .offset(x: 90, y: isLifted ? 59 : 68)
+                .offset(x: 90, y: 68)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
     }
