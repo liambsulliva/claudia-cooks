@@ -38,18 +38,27 @@ const faults = ({ before, after }, check) => {
   if (step && !repeated(steps(before).map((row) => row.replace(/^\d+\. /, "")))) found.push("repeats a step");
   if (check.steps && steps(after).length !== steps(before).length + check.steps) found.push(`went from ${steps(before).length} to ${steps(after).length} steps`);
   if (check.isOnlyTitle && before.replace(/^T:.*/, "") !== after.replace(/^T:.*/, "")) found.push("changed more than the title");
+  if (check.lessSalt) {
+    const isSalt = (cells) => /^(\S+ )?salt\b/i.test(cells[1]);
+    const [old, now] = [ingredients(before), ingredients(after)];
+    const amount = (list) => list.filter(isSalt).reduce((sum, cells) => sum + size(cells[0]), 0);
+    const salty = (recipe) => steps(recipe).filter((row) => /salt|sodium/i.test(row)).join();
+    // a recipe with salt only in its steps has no amount to compare
+    if (old.some(isSalt) ? amount(now) >= amount(old) : salty(before) === salty(after) && !/low.sodium|unsalted/i.test(after)) found.push("salt did not go down");
+    if (old.filter((cells) => !isSalt(cells)).some((cells) => !now.some((other) => stem(other[1]).includes(stem(cells[1]).split(" ").at(-1))))) found.push("lost another ingredient");
+  }
   if (check.scale) {
     const old = ingredients(before);
     const left = [...old];
     const wrong = ingredients(after).filter(([amount, food]) => {
       const index = left.findIndex((cells) => stem(cells[1]) === stem(food));
       if (index < 0) return true;
-      const ratio = size(amount) / size(left.splice(index, 1)[0][0]) / check.scale;
+      const was = size(left.splice(index, 1)[0][0]);
+      if (was === 0) return size(amount) !== 0;
+      const ratio = size(amount) / was / check.scale;
       return ratio < 0.8 || ratio > 1.25;
     });
     if (wrong.length || left.length) found.push(`scaled wrong: ${wrong.map((cells) => cells[1]).join(", ") || "lost a line"}`);
-    // an earlier edit left the recipe with a food twice, which the first version of this check counted against the scaling
-    else if (repeated(old.map((cells) => cells[1]))) found.push("right, on a recipe that already listed a food twice");
   }
   return found;
 };

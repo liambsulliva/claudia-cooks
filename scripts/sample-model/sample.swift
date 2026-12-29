@@ -282,7 +282,8 @@ func timeEdits(label: String, bases: [String]) async throws {
         _ = try await generated(prompt, saved(set.base)!)
         var body = Exchange.body
         body["temperature"] = 0
-        let written = try await Exchange.send(JSONSerialization.data(withJSONObject: body)).0
+        let startsSaved = ProcessInfo.processInfo.environment["BASES"] == "saved"
+        let written = startsSaved ? saved(set.base)! : try await Exchange.send(JSONSerialization.data(withJSONObject: body)).0
         var (backend, recipe) = try await generated(prompt, written)
 
         for request in set.requests {

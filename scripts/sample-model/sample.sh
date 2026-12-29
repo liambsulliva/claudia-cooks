@@ -5,6 +5,7 @@
 # sample.sh replay before            reads the replies of that run again with today's parsers, into build/edits-before-replayed.json
 # sample.sh recipes before          writes each recipe in prompts.json once, into build/recipes-before.json
 # SAVED=1 reads those recipes from test/fixtures/model-output instead of a server
+# BASES=saved starts the edits from the saved recipes, so two servers can be compared on the same ones
 # FRESH=1 sends each of those edits without the conversation before it
 # BACKEND is another version of TurboFieldfareBackend.swift to time, from the top of the checkout
 # MODEL_ID is the model to ask that server for, the built-in one when unset
