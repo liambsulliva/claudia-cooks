@@ -6,7 +6,7 @@ Claudia Cooks is a native macOS recipe builder that turns ingredient selections 
 
 The app does not treat the language model as an open-ended chat endpoint. It wraps the model in a narrow, recipe-specific pipeline:
 
-1. **Model lifecycle.** Gemma 4 26B-A4B is the built-in model. `TurboFieldfareModelStore` downloads about 14.3 GB once into a `.gturbo` folder, with pause and resume. A bundled TurboFieldfare helper keeps the shared core in about 2 GB of RAM and streams the routed experts for each token from the SSD, so the model runs on an 8 GB Mac. Settings > Models has an experimental Fast reading switch, which reads prompts in larger batches and uses the experts straight from the model file. Custom Hugging Face repositories added in Settings load through MLX and a shared `MLXModelCache`.
+1. **Model lifecycle.** Gemma 4 26B-A4B is the built-in model. `TurboFieldfareModelStore` downloads about 14.6 GB once into a `.gturbo` folder, with pause and resume. A bundled TurboFieldfare helper keeps the shared core in about 2 GB of RAM and streams the routed experts for each token from the SSD, so the model runs on an 8 GB Mac. Settings > Models has an experimental Fast reading switch, which reads prompts in larger batches and uses the experts straight from the model file. Custom Hugging Face repositories added in Settings load through MLX and a shared `MLXModelCache`.
 
 2. **Constrained generation.** `TurboFieldfareBackend` sends the built-in model one request with a fixed system prompt (home-cook tone, selected ingredients plus pantry staples), a temperature of 0.65 and a cap of 900 tokens. It reads the ingredients while you pick them, and a finished recipe's edit prompt before you type a change, so both start sooner. `MLXClient` runs custom models through a `ChatSession` in separate passes for the title, ingredients and steps, at a temperature of 0.1 with thinking turned off.
 
@@ -71,7 +71,7 @@ The app entry point is `ClaudiasCookingApp` → `ContentView`: it opens your fir
 
 ## Installing
 
-Download the zip from the [latest release](https://github.com/liambsulliva/claudia-cooks/releases/latest), unzip it and move Claudia Cooks to Applications. Apple hasn't notarized the app, so macOS won't open it the first time. Open it once, then go to System Settings › Privacy & Security and click Open Anyway. You need an Apple Silicon Mac with macOS 26.4 or later.
+Download the DMG from [the site](https://claudia.liambsullivan.com/) or the [latest release](https://github.com/liambsulliva/claudia-cooks/releases/latest), open it and drag Claudia Cooks to Applications. The release also has a zip of the same app. Apple hasn't notarized the app, so macOS won't open it the first time. Open it once, then go to System Settings › Privacy & Security and click Open Anyway. You need an Apple Silicon Mac with macOS 26.4 or later.
 
 ## Building
 
@@ -81,7 +81,7 @@ Run `scripts/run-text-suite.sh` for the text tests, or any script in `test/` on 
 
 ## Releasing
 
-`scripts/release.sh` archives the app for Apple Silicon, signs it on this Mac and writes a zip with its checksum to `build/release`. Pass `--developer-id` to sign it with a Developer ID and have Apple notarize it instead, so it opens without the step under Installing. That needs a paid Apple Developer account, a Developer ID Application certificate in the keychain and a notary login saved once with `xcrun notarytool store-credentials claudia-cooks`.
+`scripts/release.sh` archives the app for Apple Silicon, signs it on this Mac and writes a DMG and a zip, with their checksums, to `build/release`. Upload both to the release, then set `version` in `site/src/data/site.ts`, which the site's download button uses. Pass `--developer-id` to sign it with a Developer ID and have Apple notarize it instead, so it opens without the step under Installing. That needs a paid Apple Developer account, a Developer ID Application certificate in the keychain and a notary login saved once with `xcrun notarytool store-credentials claudia-cooks`.
 
 ## License
 

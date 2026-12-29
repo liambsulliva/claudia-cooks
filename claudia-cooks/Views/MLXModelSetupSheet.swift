@@ -69,7 +69,7 @@ struct MLXModelSetupSheet: View {
 
     private var longDownloadNotice: some View {
         Label {
-            Text("The download is about 14.3 GB, and you can pause and resume it anytime.")
+            Text("The download is about 14.6 GB, and you can pause and resume it anytime.")
                 .font(.callout)
                 .foregroundStyle(Color.appSecondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -152,7 +152,7 @@ struct MLXModelSetupSheet: View {
     MLXModelSetupSheet(
         isDownloading: true,
         downloadProgress: MLXModelDownloadProgress(
-            status: "Downloading Gemma 4 26B (6.0 / 14.3 GB)...",
+            status: "Downloading Gemma 4 26B (6.0 / 14.6 GB)...",
             fraction: 0.42
         ),
         downloadError: nil,
