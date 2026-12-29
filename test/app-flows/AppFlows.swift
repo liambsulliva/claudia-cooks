@@ -439,8 +439,9 @@ struct Node {
             await drag(start, CGPoint(x: start.x + dx, y: start.y + dy)); await settle()
             return nodes().compactMap { n in before[n.name].map { CGSize(width: n.frame.midX - $0.midX, height: n.frame.midY - $0.midY) } }
         }
-        let still = await pan(60, 40)
-        check("the background stays put when the whole graph shows", still.allSatisfy { abs($0.width) < 1 && abs($0.height) < 1 }, "\(still.prefix(3))")
+        let whole = await pan(60, 40)
+        check("the background moves the graph at any zoom", whole.allSatisfy { abs($0.width - 60) < 2 && abs($0.height - 40) < 2 }, "\(whole.prefix(3))")
+        _ = await pan(-60, -40)
 
         // zoom around a node, which stays under the pointer
         let anchor = names[1], at = frame(anchor).center, size = frame(anchor).width
@@ -464,7 +465,7 @@ struct Node {
         await click(frame(names[2]).center); await wait(300); check("nodes open with the sidebar hidden", isOpen(names[2]), "\(frame(names[2]))"); await shut()
         await tap("Show Sidebar"); await wait(900)
         add(UUID(), .bowls, GeneratedRecipe(title: "Halloumi Bowl", summary: "", ingredients: ["8 oz halloumi", "1 cup rice"], steps: ["Fry the halloumi."], tips: []), [])
-        await until("a new recipe's ingredient joins the graph") { nodes().contains { $0.name.localizedCaseInsensitiveContains("halloumi") } }; await settle()
+        await until("a new recipe's ingredient joins the graph") { nodes().contains { $0.name == "Cheese" } }; await settle()
         check("with no node covering another", overlaps().isEmpty, "\(overlaps())")
 
         // shaking a food splits it into its kinds, and shaking one of them puts it back

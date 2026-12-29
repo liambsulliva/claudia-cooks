@@ -3,6 +3,9 @@ import Foundation
 
 struct IngredientGraphPhysics {
     static let labelWidth: CGFloat = 100
+    //* the summary and the filters over the top of the graph, and how far below them the graph fades out
+    static let headerHeight: CGFloat = 78
+    static let headerFade: CGFloat = 20
     // soft enough for a neighbor to start moving without a jolt
     private static let contactSpring: CGFloat = 200
     private static let easing: CGFloat = 45
@@ -27,7 +30,7 @@ struct IngredientGraphPhysics {
     private struct Node {
         let charge: CGFloat
         let reach: CGFloat
-        let walls: CGRect
+        let radius: CGFloat
         var degree: CGFloat = 0
     }
 
@@ -45,6 +48,10 @@ struct IngredientGraphPhysics {
     private let nodes: [Node]
     private let edges: [Edge]
     private let center: CGPoint
+    //* how strongly the middle pulls along each axis, so the graph spreads out as wide as the view is
+    private let gravity: CGVector
+    private let walls: CGRect
+    private var isRecentering: Bool
     private var random: Random
     private var points: [CGPoint]
     private var velocities: [CGVector]
@@ -63,10 +70,11 @@ struct IngredientGraphPhysics {
         let sorted = graph.nodes.sorted { $0.id < $1.id }
         let ids = sorted.map(\.id)
         let indices = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($0.element, $0.offset) })
-        let width = max(1, size.width - 24)
-        let height = max(1, size.height - 92)
+        let area = Self.area(in: size)
+        let width = area.width, height = area.height
         let scale = min(1, width / 120, height / 112, sqrt(width * height / (18_500 * CGFloat(max(1, ids.count)))))
-        let center = CGPoint(x: size.width / 2, y: 78 + height / 2 - 10 * scale)
+        let center = CGPoint(x: area.midX, y: area.midY - 10 * scale)
+        let walls = Self.space(in: size).insetBy(dx: min(size.width / 2, 51 * scale), dy: min(size.height / 2, 48 * scale))
         var rng = previous?.random ?? Random(state: seed)
         var points: [CGPoint] = []
         var velocities: [CGVector] = []
@@ -77,10 +85,7 @@ struct IngredientGraphPhysics {
             let charge = prior.flatMap { previous?.nodes[$0].charge } ?? (0.7 + rng.unit() * 0.65)
             let radius = graph.radius(for: item)
             let reach = max(52, (hypot(50, radius + 20) + radius + 6) / 2) * scale
-            let inset = (charge - 0.7) * 28 * scale
-            let walls = CGRect(x: center.x - width / 2, y: center.y - height / 2, width: width, height: height)
-                .insetBy(dx: min(width / 2, 51 * scale + inset), dy: min(height / 2, 48 * scale + inset))
-            nodes.append(Node(charge: charge, reach: reach, walls: walls))
+            nodes.append(Node(charge: charge, reach: reach, radius: radius * scale))
             if let prior, let previous {
                 points.append(previous.points[prior])
                 velocities.append(previous.velocities[prior])
@@ -109,6 +114,9 @@ struct IngredientGraphPhysics {
         }
         self.scale = scale
         self.center = center
+        self.walls = walls
+        gravity = CGVector(dx: 6 * sqrt(height / width), dy: 6 * sqrt(width / height))
+        isRecentering = previous.map { !$0.nodes.isEmpty && ($0.isRecentering || $0.center != center) } ?? false
         self.ids = ids
         self.indices = indices
         self.nodes = nodes
@@ -130,6 +138,33 @@ struct IngredientGraphPhysics {
             }
             separate(passes: 24)
         }
+    }
+
+    //* the part of a view that a graph fits in, clear of the filters over its top
+    static func area(in size: CGSize) -> CGRect {
+        let top = headerHeight + headerFade
+        return CGRect(x: 12, y: top, width: max(1, size.width - 24), height: max(1, size.height - top - 14))
+    }
+
+    //* everywhere a node can go, with half a view to spare on each side so the graph never reaches an edge
+    static func space(in size: CGSize) -> CGRect {
+        CGRect(origin: .zero, size: size).insetBy(dx: -size.width / 2, dy: -size.height / 2)
+    }
+
+    //* the circles and labels together
+    var bounds: CGRect {
+        zip(points, nodes).reduce(CGRect.null) { bounds, node in
+            let (point, radius) = (node.0, node.1.radius)
+            return bounds.union(CGRect(
+                x: point.x - 50 * scale, y: point.y - radius, width: 100 * scale, height: radius * 2 + 19 * scale
+            ))
+        }
+    }
+
+    var settled: IngredientGraphPhysics {
+        var copy = self
+        copy.settle()
+        return copy
     }
 
     var positions: [String: CGPoint] {
@@ -158,6 +193,7 @@ struct IngredientGraphPhysics {
         let moved = heldIndex != index || hypot(point.x - points[index].x, point.y - points[index].y) > 0.01
         heldIndex = index
         pullingIndex = index
+        isRecentering = false
         points[index] = point
         velocities[index] = .zero
         if moved { wake() }
@@ -194,12 +230,18 @@ struct IngredientGraphPhysics {
         elapsed += dt
         let heat = max(0, 1 - elapsed / duration)
         let cooling = min(1, heat * 2)
+        // a view that changed size moves the whole graph to its new middle, as one piece
+        if isRecentering {
+            let sum = points.reduce(CGPoint.zero) { CGPoint(x: $0.x + $1.x, y: $0.y + $1.y) }
+            let middle = CGPoint(x: sum.x / CGFloat(points.count), y: sum.y / CGFloat(points.count))
+            shift(by: (center - middle) * (1 - exp(-6 * dt)))
+        }
         let forces = accelerations(heat: heat)
         let damping = exp(-(spreading ? 8 : Self.damping) * dt)
         for i in nodes.indices where i != heldIndex {
             let velocity = (velocities[i] + forces[i] * (dt * cooling)) * damping
             velocities[i] = velocity.limited(to: 1100 * scale * cooling)
-            points[i] = Self.inside(points[i] + velocities[i] * dt, nodes[i].walls)
+            points[i] = Self.inside(points[i] + velocities[i] * dt, walls)
         }
         // only the first layout lets nodes pass through each other, so letting go of one keeps the spacing it had in hand
         let easing = spreading ? 60 * (1 - cooling) : Self.easing + (60 - Self.easing) * (1 - cooling)
@@ -220,12 +262,9 @@ struct IngredientGraphPhysics {
     }
 
     private mutating func accelerations(heat: CGFloat, lengthFactor: CGFloat = 1, hasContact: Bool = true) -> [CGVector] {
-        var force = nodes.indices.map { i in
-            let walls = nodes[i].walls
-            let margin = min(65 * scale, min(walls.width, walls.height) / 4)
-            let interior = walls.insetBy(dx: margin, dy: margin)
-            let inward = Self.inside(points[i], interior) - points[i]
-            return (center - points[i]) * 6 + inward * 85
+        var force = points.map { point in
+            let inward = center - point
+            return CGVector(dx: inward.dx * gravity.dx, dy: inward.dy * gravity.dy)
         }
         let strength = 29_000 * scale * scale
         for i in nodes.indices {
@@ -263,7 +302,7 @@ struct IngredientGraphPhysics {
     private mutating func separate(passes: Int, strength: CGFloat = 1, ramp: CGFloat = 0) -> CGFloat {
         var deepest: CGFloat = 0
         let reach = (nodes.map(\.reach).max() ?? 0) * 2
-        for i in nodes.indices where i != heldIndex { points[i] = Self.inside(points[i], nodes[i].walls) }
+        for i in nodes.indices where i != heldIndex { points[i] = Self.inside(points[i], walls) }
         for _ in 0..<passes {
             deepest = 0
             let order = nodes.indices.sorted { points[$0].x < points[$1].x }
@@ -280,8 +319,8 @@ struct IngredientGraphPhysics {
                     let blend = ramp > 0 ? min(1, (gap - distance) / (0.18 * gap) + (1 - ramp)) : 1
                     let push = direction * ((gap - distance) * strength * blend)
                     let fraction: CGFloat = i == heldIndex ? 0 : j == heldIndex ? 1 : 0.5
-                    if i != heldIndex { points[i] = Self.inside(points[i] + push * -fraction, nodes[i].walls) }
-                    if j != heldIndex { points[j] = Self.inside(points[j] + push * (1 - fraction), nodes[j].walls) }
+                    if i != heldIndex { points[i] = Self.inside(points[i] + push * -fraction, walls) }
+                    if j != heldIndex { points[j] = Self.inside(points[j] + push * (1 - fraction), walls) }
                     deepest = max(deepest, gap - distance)
                 }
             }
@@ -295,8 +334,7 @@ struct IngredientGraphPhysics {
     }
 
     static func clamp(_ point: CGPoint, radius: CGFloat, in size: CGSize) -> CGPoint {
-        inside(point, CGRect(x: radius + 36, y: radius + 10,
-                             width: max(size.width - (radius + 36) * 2, 0), height: max(size.height - radius * 2 - 44, 0)))
+        inside(point, space(in: size).insetBy(dx: radius, dy: radius))
     }
 }
 
@@ -329,13 +367,24 @@ struct IngredientGraphViewport: Equatable {
         )
     }
 
-    //* zoomed out, the node space stays inside the visible area, and zoomed in it keeps covering it
+    //* the node space keeps covering the visible area, or stays inside it when it is the smaller one
     mutating func pan(to offset: CGSize) {
-        let slack = CGSize(width: visible.width * (1 - scale), height: visible.height * (1 - scale))
+        let space = IngredientGraphPhysics.space(in: visible.size)
+        func limited(_ value: CGFloat, _ start: CGFloat, _ end: CGFloat) -> CGFloat {
+            min(max(value, min(start, end)), max(start, end))
+        }
         self.offset = CGSize(
-            width: min(max(offset.width, min(0, slack.width)), max(0, slack.width)),
-            height: min(max(offset.height, min(0, slack.height)), max(0, slack.height))
+            width: limited(offset.width, -space.minX * scale, visible.width - space.maxX * scale),
+            height: limited(offset.height, -space.minY * scale, visible.height - space.maxY * scale)
         )
+    }
+
+    //* shows a whole graph, zooming out for one that is larger than the view
+    mutating func fit(_ bounds: CGRect) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let area = IngredientGraphPhysics.area(in: visible.size)
+        scale = max(min(1, area.width / bounds.width, area.height / bounds.height), Self.scaleRange.lowerBound)
+        pan(to: CGSize(width: area.midX - bounds.midX * scale, height: area.midY - bounds.midY * scale))
     }
 
     mutating func zoom(by factor: CGFloat, at canvasPoint: CGPoint) {
@@ -359,12 +408,13 @@ struct IngredientGraphViewport: Equatable {
         ))
     }
 
-    //* where a node dragged to a canvas point may sit, inside both the visible area and the node space
+    //* where a node dragged to a canvas point may sit, inside the visible area below the filters and inside the node space
     func dragPoint(for canvasPoint: CGPoint, radius: CGFloat) -> CGPoint {
         let reach = radius * scale
+        let top = visible.minY + IngredientGraphPhysics.headerHeight + reach
         let inView = CGPoint(
             x: min(max(canvasPoint.x, visible.minX + reach), max(visible.minX + reach, visible.maxX - reach)),
-            y: min(max(canvasPoint.y, visible.minY + reach), max(visible.minY + reach, visible.maxY - reach))
+            y: min(max(canvasPoint.y, top), max(top, visible.maxY - reach))
         )
         return IngredientGraphPhysics.clamp(graphPoint(for: inView), radius: radius, in: visible.size)
     }

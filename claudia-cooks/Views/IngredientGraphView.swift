@@ -121,6 +121,23 @@ struct IngredientGraphView: View {
         .padding(.horizontal, 16)
         .padding(.top, 12)
         .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if !graph.nodes.isEmpty { headerFade }
+        }
+    }
+
+    //* nodes fade out before they reach the filters
+    private var headerFade: some View {
+        VStack(spacing: 0) {
+            Color.appBackground
+            LinearGradient(colors: [.appBackground, .appBackground.opacity(0)], startPoint: .top, endPoint: .bottom)
+                .frame(height: IngredientGraphPhysics.headerFade + 10)
+        }
+        .padding(.bottom, -IngredientGraphPhysics.headerFade)
+        .ignoresSafeArea(edges: [.top, .horizontal])
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var graphSummaryRow: some View {
@@ -290,6 +307,8 @@ private struct InteractiveIngredientGraphCanvas: View {
     @State private var lastFrameDate: Date?
     @State private var viewportScale: CGFloat = 1
     @State private var viewportOffset = CGSize.zero
+    //* the view shows the whole graph until someone drags, pans, zooms or opens a node from its recipe
+    @State private var fitsGraph = true
     @State private var panStartOffset: CGSize?
     @State private var pendingFocusCenter = false
     @State private var isFollowingFocusedNode = false
@@ -361,6 +380,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             .onAppear {
                 renderIndex = IngredientGraphRenderIndex(graph: graph)
                 placeNodes(in: visible.size, preservingExisting: false)
+                fitGraph(in: visible, animated: false)
                 syncAccessibilitySnapshot()
                 syncVisualMotion(visible: visible)
                 lastFrameDate = .now
@@ -403,6 +423,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                 }
                 physics.shift(by: currentViewport(in: visible).positionShift(from: previous))
                 placeNodes(in: visible.size, preservingExisting: true)
+                fitGraph(in: visible, animated: false)
                 syncAccessibilitySnapshot()
                 if pendingFocusCenter || isFollowingFocusedNode {
                     centerOnFocusedNode(in: visible, animated: false)
@@ -412,6 +433,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             .onChange(of: graph.layoutKey) { _, _ in
                 renderIndex = IngredientGraphRenderIndex(graph: graph)
                 placeNodes(in: visible.size, preservingExisting: true)
+                fitGraph(in: visible, animated: !reduceMotion)
                 syncAccessibilitySnapshot()
                 syncVisualMotion(visible: visible)
                 hoveredNodeID = nil
@@ -509,6 +531,7 @@ private struct InteractiveIngredientGraphCanvas: View {
         visible: CGRect,
         includeLabels: Bool
     ) -> IngredientGraphNode? {
+        guard viewportPoint.y >= visible.minY + IngredientGraphPhysics.headerHeight else { return nil }
         let index = activeRenderIndex
         let viewport = currentViewport(in: visible)
         let graphPoint = viewport.graphPoint(for: viewportPoint)
@@ -648,6 +671,7 @@ private struct InteractiveIngredientGraphCanvas: View {
                     let node = activeRenderIndex.indexByID[held.nodeID].map { activeRenderIndex.nodes[$0] }
                     withTransaction(transaction) {
                         if held.isDrag {
+                            fitsGraph = false
                             focusedNodeID = nil
                         }
                         press = held
@@ -677,6 +701,7 @@ private struct InteractiveIngredientGraphCanvas: View {
 
                 withTransaction(transaction) {
                     if panStartOffset == nil {
+                        fitsGraph = false
                         focusedNodeID = nil
                     }
                     var viewport = currentViewport(in: visible)
@@ -744,6 +769,7 @@ private struct InteractiveIngredientGraphCanvas: View {
             return
         }
 
+        fitsGraph = false
         var viewport = currentViewport(in: visible)
         // a library that had to shrink to fit needs more zoom for the same size
         viewport.focus(on: point, minimumScale: 1.25 / physics.scale)
@@ -804,6 +830,7 @@ private struct InteractiveIngredientGraphCanvas: View {
         transaction.disablesAnimations = true
 
         withTransaction(transaction) {
+            fitsGraph = false
             isZooming = true
             viewportOffset = zoomed.offset
             viewportScale = zoomed.scale
@@ -823,6 +850,19 @@ private struct InteractiveIngredientGraphCanvas: View {
         physics = IngredientGraphPhysics(graph: graph, size: canvasSize, keeping: preservingExisting ? physics : nil)
         if reduceMotion {
             physics.settle()
+        }
+    }
+
+    //* fits the view to where the nodes will come to rest, so it holds still while they move
+    private func fitGraph(in visible: CGRect, animated: Bool) {
+        guard fitsGraph else { return }
+        var viewport = currentViewport(in: visible)
+        viewport.fit(physics.settled.bounds)
+        var transaction = Transaction(animation: animated ? .easeInOut(duration: 0.28) : nil)
+        transaction.disablesAnimations = !animated
+        withTransaction(transaction) {
+            viewportScale = viewport.scale
+            viewportOffset = viewport.offset
         }
     }
 

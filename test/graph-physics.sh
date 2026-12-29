@@ -50,8 +50,21 @@ func rest(_ physics: inout IngredientGraphPhysics, rate: CGFloat = 60) {
     expect(physics.positions == final)
 }
 
+var smallestFit: CGFloat = 1, spill: CGFloat = 0, roomLeft = CGFloat.infinity
 func check(_ p: IngredientGraphPhysics, _ graph: IngredientGraphData, _ canvas: CGSize, _ seed: UInt64) {
     let s = p.scale
+    // the graph stays far from the edges of its space, and fits the view it opens in
+    if !graph.nodes.isEmpty {
+        let space = IngredientGraphPhysics.space(in: canvas), bounds = p.bounds
+        let left = min(bounds.minX - space.minX, space.maxX - bounds.maxX) / canvas.width
+        roomLeft = min(roomLeft, left, min(bounds.minY - space.minY, space.maxY - bounds.maxY) / canvas.height)
+        var view = IngredientGraphViewport(visible: CGRect(origin: .zero, size: canvas))
+        view.fit(bounds)
+        smallestFit = min(smallestFit, view.scale)
+        let shown = CGRect(origin: view.canvasPoint(for: bounds.origin), size: CGSize(width: bounds.width * view.scale, height: bounds.height * view.scale))
+        expect(IngredientGraphPhysics.area(in: canvas).insetBy(dx: -0.01, dy: -0.01).contains(shown), "outside the view \(seed), \(shown)")
+        spill = max(spill, -bounds.minX, bounds.maxX - canvas.width, -bounds.minY, bounds.maxY - canvas.height)
+    }
     let points = graph.nodes.map { p.position(of: $0.id)! }
     let frames = graph.nodes.enumerated().map { i, node in
         let r = graph.radius(for: node) * s
@@ -60,7 +73,6 @@ func check(_ p: IngredientGraphPhysics, _ graph: IngredientGraphData, _ canvas: 
     var total: CGFloat = 0
     for i in points.indices {
         let rect = frames[i]
-        expect(rect.minX >= 0 && rect.minY >= 70 && rect.maxX <= canvas.width && rect.maxY <= canvas.height, "outside \(seed)")
         var aligned = 0
         for j in (i + 1)..<points.count {
             let d = gap(points[i], points[j])
@@ -119,7 +131,8 @@ for seed in UInt64(1)...32 {
         expect(p.position(of: id) == point)
         if rendering && seed == 1 && [22,45].contains(step) { render(p, graph, size, "drag-\(step)", id) }
     }
-    expect(gap(original[foods[0]]!, p.position(of: foods[0])!) > 8, "neighbor stayed put")
+    let linked = graph.edges.filter { $0.sourceID == id || $0.targetID == id }.map { $0.sourceID == id ? $0.targetID : $0.sourceID }
+    expect(linked.map { gap(original[$0]!, p.position(of: $0)!) }.max()! > 8, "the linked nodes stayed put")
     p.release()
     for _ in 0..<15 { p.step(deltaTime: 1/60) }
     if rendering && seed == 1 { render(p, graph, size, "release") }
@@ -297,6 +310,19 @@ do {
 }
 singleLinks /= CGFloat(graph.edges.filter { $0.recipeCount == 1 }.count * snapshots.count)
 sharedLinks /= CGFloat(graph.edges.filter { $0.recipeCount > 1 }.count * snapshots.count)
+for count in [80, 320] {
+    let p = IngredientGraphPhysics(graph: library(count), size: size, seed: 1)
+    print("looking ahead to rest,", count, "nodes", ContinuousClock().measure { _ = p.settled })
+    if rendering {
+        let wide = CGSize(width: 1212, height: 748), seen = IngredientGraphPhysics(graph: library(count), size: wide, seed: 1).settled
+        var view = IngredientGraphViewport(visible: CGRect(origin: .zero, size: wide))
+        view.fit(seen.bounds)
+        print("fit of", count, view.scale, seen.bounds)
+        render(seen, library(count), wide, "library-\(count)", hasHeader: true)
+    }
+}
+print("room left at the edges", roomLeft, "smallest fit", smallestFit, "furthest past the view unfitted", spill)
+expect(roomLeft > 0.15, "the graph came near the edge of its space: \(roomLeft)")
 print("mean distances", singleLinks, sharedLinks)
 expect(sharedLinks < singleLinks, "shared recipes did not bring nodes closer")
 for count in [0, 1, 3, 320] {
@@ -316,12 +342,23 @@ sed -n '7,14p' Views/FileSystemSection.swift > "$out/Graph.swift"
 cat Views/IngredientGraphView.swift >> "$out/Graph.swift"
 cat >> "$out/Graph.swift" <<'SWIFT'
 
-func render(_ physics: IngredientGraphPhysics, _ graph: IngredientGraphData, _ size: CGSize, _ name: String, _ held: String? = nil) {
-    let content = InteractiveIngredientGraphCanvas.snapshot(physics, graph, size, held)
+func render(_ physics: IngredientGraphPhysics, _ graph: IngredientGraphData, _ size: CGSize, _ name: String, _ held: String? = nil, hasHeader: Bool = false) {
+    let content = ZStack(alignment: .top) {
+        InteractiveIngredientGraphCanvas.snapshot(physics, graph, size, held)
+        if hasHeader { IngredientGraphView.header(graph) }
+    }
     let renderer = ImageRenderer(content: content.background(Color.appBackground).environment(\.colorScheme, .light))
     let image = renderer.nsImage!
     let png = NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
     try! png.write(to: URL(fileURLWithPath: "../graph-shots/\(name).png"))
+}
+
+extension IngredientGraphView {
+    static func header(_ graph: IngredientGraphData) -> some View {
+        var view = Self(recipes: [])
+        view._graph = State(initialValue: graph)
+        return view.graphHUD
+    }
 }
 
 extension InteractiveIngredientGraphCanvas {
