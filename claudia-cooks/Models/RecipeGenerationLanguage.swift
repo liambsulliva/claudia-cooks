@@ -216,15 +216,11 @@ enum RecipeGenerationLanguage: String, CaseIterable, Codable, Identifiable, Send
     var ingredientNameFieldExample: String { details.chicken }
     var ingredientVariantFieldExample: String { details.breast }
 
-    //! the model copies a main ingredient from here into recipes that never asked for it
-    func ingredientLinesExample(measurementSystem: CookingMeasurementSystem?) -> String {
-        let words = details
-        let isMetric = measurementSystem == .metric
-        return """
-        1. \(isMetric ? "30 ml" : words.spoonful) | \(words.oil)
-        2. \(isMetric ? "10 g" : words.spoonful) | \(words.garlic) | \(words.clove)
-        """
-    }
+    //! names no food, since the model copies one from here into recipes that never asked for it
+    static let ingredientLinesExample = """
+    1. amount | ingredient | cut or type
+    2. amount | ingredient
+    """
 
     func ingredientJSONExample(measurementSystem: CookingMeasurementSystem?) -> String {
         let words = details

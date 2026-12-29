@@ -652,7 +652,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             T: Dish Title
             S: One-sentence summary.
             I:
-            \(language.ingredientLinesExample(measurementSystem: measurementSystem))
+            \(RecipeGenerationLanguage.ingredientLinesExample)
             P:
             1. Short paragraph of related actions.
             K:
