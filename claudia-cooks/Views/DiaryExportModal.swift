@@ -114,7 +114,7 @@ struct DiaryExportCard: View {
                 .clickablePointer()
                 .keyboardShortcut(.defaultAction)
                 .disabled(!export.canCopy)
-                .opacity(export.canCopy ? 1 : 0.45)
+                .dimmed(!export.canCopy)
             }
         }
         .padding(20)
@@ -153,6 +153,8 @@ private struct DiaryCopyField: View {
             .overlay(alignment: .trailing) {
                 Button { export.copy(field) } label: {
                     Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                        .contentTransition(.symbolEffect(.replace))
+                        .motion(value: isCopied)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Color.appSecondaryText)
                         .frame(width: 24, height: 24)
@@ -180,7 +182,7 @@ private struct DiaryLineRow: View {
 
             TextField("Ingredient", text: Binding(get: { line.text }, set: onEdit))
                 .modifier(DiaryFieldStyle(outline: line.doubt == nil ? nil : .appWarning))
-                .opacity(line.isIncluded ? 1 : 0.45)
+                .dimmed(!line.isIncluded)
 
             Text(line.doubt?.label ?? line.original)
                 .font(.system(size: 11))

@@ -182,6 +182,7 @@ private struct HangingTimerTag: View {
                         .foregroundStyle(isTagHovered ? Color.appText : Color.appSecondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                        .motion(Motion.color, value: isTagHovered)
 
                     Spacer(minLength: 0)
                 }
@@ -235,6 +236,8 @@ private struct HangingTimerTag: View {
                     .foregroundStyle(countdown.isRunning ? Color.appSecondaryText : Color.appText)
             }
         }
+        .motion(Motion.color, value: isRingHovered)
+        .motion(Motion.color, value: countdown.isRunning)
         .frame(width: 17, height: 17)
         .modifier(PressScale(isPressed: isRingPressed))
         .accessibilityHidden(true)

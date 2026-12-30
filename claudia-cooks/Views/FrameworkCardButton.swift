@@ -42,6 +42,7 @@ struct FrameworkCardButton: View {
         .contentShape(shape)
         .contentShape(.focusEffect, shape)
         .brightness(isHovered ? 0.05 : 0)
+        .motion(Motion.color, value: isHovered)
         .onHover { isHovered = $0 }
     }
 

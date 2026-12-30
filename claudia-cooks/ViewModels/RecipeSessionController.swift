@@ -93,6 +93,44 @@ final class RecipeSessionController {
         Set(builders.filter { $0.value.isGenerating }.keys)
     }
 
+    //* what to send again if the app is closed now, where imports are left out since the library keeps those
+    var unfinishedPrompts: [UnfinishedPrompt] {
+        libraryStore.recipes.compactMap { recipe in
+            guard let builder = builders[recipe.id], builder.isGenerating else { return nil }
+            return builder.unfinishedPrompt(for: recipe.id, page: libraryStore.recipeMarkdown(for: recipe))
+        }
+    }
+
+    func resume(_ prompts: [UnfinishedPrompt]) {
+        for prompt in prompts {
+            guard let (recipe, builder) = builder(for: prompt) else { continue }
+            if prompt.kind == .write, !builder.isGenerating { keepChangedPage(of: recipe, in: builder, since: prompt) }
+            builder.resume(prompt)
+        }
+    }
+
+    //* puts back the text of prompts that aren't sent again
+    func returnToDraft(_ prompts: [UnfinishedPrompt]) {
+        for prompt in prompts { builder(for: prompt)?.builder.returnToDraft(prompt) }
+    }
+
+    private func builder(for prompt: UnfinishedPrompt) -> (recipe: SavedRecipe, builder: RecipeBuilderViewModel)? {
+        guard let recipe = libraryStore.recipe(for: prompt.recipeID) else { return nil }
+        let builder = currentBuilder(for: recipe)
+        builders[recipe.id] = builder
+        if recipe.id != activeRecipeID { builder.didClose() }
+        return (recipe, builder)
+    }
+
+    //* a new recipe replaces its page, so text another app put there while this one was closed becomes a recipe of its own
+    private func keepChangedPage(of recipe: SavedRecipe, in builder: RecipeBuilderViewModel, since prompt: UnfinishedPrompt) {
+        guard let page = libraryStore.recipeMarkdown(for: recipe), !RecipeMarkdownFrontmatter.hasSameBody(page, prompt.page ?? "") else { return }
+        libraryStore.upsert(
+            sessionID: UUID(), title: recipe.title, framework: recipe.framework, recipeMarkdown: page,
+            selections: RecipeSelections(stored: recipe.selections), ingredientEntries: builder.currentRecipe?.ingredientEntries ?? []
+        )
+    }
+
     //* imports in line behind another recipe, or behind a model that isn't downloaded
     var waitingRecipeIDs: Set<UUID> {
         Set(builders.filter { $0.value.recipeImport?.isWaiting == true }.keys)
@@ -140,6 +178,7 @@ final class RecipeSessionController {
     }
 
     private func closeActiveRecipe() {
+        SwitchPacer.hold()
         libraryStore.flushPendingMarkdownSave()
         if let saved = libraryStore.recipe(for: activeRecipeID),
            RecipeSelections(stored: saved.selections) != activeBuilder.acceptedSelections {
@@ -149,7 +188,8 @@ final class RecipeSessionController {
     }
 
     private func activate(_ builder: RecipeBuilderViewModel, for recipeID: UUID) {
-        builders[recipeID] = builder
+        // writing the same builder again would redraw everything that looks through them
+        if builders[recipeID] !== builder { builders[recipeID] = builder }
         activeBuilder = builder
         activeRecipeID = recipeID
         mlxSetup.onModelReady = { [weak builder] in
@@ -198,7 +238,7 @@ final class RecipeSessionController {
             builder.updateRecipeMarkdown(markdown, preservedIngredientEntries: saved.ingredientEntries)
             builder.restoreOriginal(saved.original)
             if let review = saved.review {
-                builder.restoreImportReview(review)
+                builder.restoreReview(review)
                 // a file changed outside the app no longer matches its suggestions
                 if builder.pendingRecipeEdit == nil { libraryStore.updateReview(nil, for: recipeID) }
             }
@@ -217,7 +257,7 @@ final class RecipeSessionController {
         builder.onRecipeTextRestored = { markdown in
             libraryStore.scheduleMarkdownSave(markdown, for: recipeID, ingredientEntries: nil)
         }
-        builder.onImportReviewChanged = { review in
+        builder.onReviewChanged = { review in
             libraryStore.updateReview(review, for: recipeID)
         }
         builder.onRecipeGenerated = { [weak builder] recipe, markdown in
@@ -416,7 +456,9 @@ final class RecipeSessionController {
         if !importFailures.isEmpty { importFailures.removeFirst() }
     }
 
-    func changeFramework(to framework: RecipeFramework) {
+    //* `recipeID` is the page the choice was made on, which another recipe can have replaced by now
+    func changeFramework(to framework: RecipeFramework, for recipeID: UUID? = nil) {
+        guard recipeID == nil || recipeID == activeRecipeID else { return }
         libraryStore.flushPendingMarkdownSave()
         activeBuilder.changeFramework(to: framework)
     }
@@ -496,12 +538,26 @@ final class RecipeSessionController {
     #if os(macOS)
     //* the open recipe's sheet shows the live text, which runs ahead of the saved one while typing or streaming
     var paperSheets: [PaperSheet] {
-        libraryStore.recipes.map { recipe in
-            PaperSheet(
-                id: recipe.id,
-                markdown: markdown(for: recipe),
-                isBlank: isBlankSheet(recipe),
-                framework: recipe.id == activeRecipeID ? activeBuilder.framework : recipe.framework
+        paperSheets(open: activeRecipeID, activeBuilder, depth: libraryStore.recipes.count)
+    }
+
+    //* the sheets of a recipe that is or was open, with the last ones of the library behind it
+    func paperSheets(open openID: UUID, _ builder: RecipeBuilderViewModel, depth: Int) -> [PaperSheet] {
+        var behind = libraryStore.recipes.filter { $0.id != openID }.suffix(depth)[...]
+        return libraryStore.recipes.compactMap { recipe in
+            if recipe.id == openID {
+                let markdown = builder.recipeMarkdown
+                return PaperSheet(
+                    id: recipe.id,
+                    markdown: markdown.isEmpty ? nil : markdown,
+                    isBlank: markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    framework: builder.framework
+                )
+            }
+            guard behind.first?.id == recipe.id else { return nil }
+            behind.removeFirst()
+            return PaperSheet(
+                id: recipe.id, markdown: libraryStore.recipeMarkdown(for: recipe), isBlank: recipe.isBlank, framework: recipe.framework
             )
         }
     }
@@ -559,7 +615,8 @@ final class RecipeSessionController {
     }
 
     func libraryDidChange(from previousRecipes: [SavedRecipe]) {
-        drop(Set(previousRecipes.map(\.id)).filter { builders[$0] != nil && libraryStore.recipe(for: $0) == nil })
+        let recipes = Dictionary(libraryStore.recipes.map { ($0.id, $0) }) { first, _ in first }
+        drop(Set(previousRecipes.map(\.id)).filter { builders[$0] != nil && recipes[$0] == nil })
 
         // a file added to an empty library opens, since no page was open
         if previousRecipes.isEmpty, libraryStore.recipe(for: activeRecipeID) == nil, let first = libraryStore.recipes.first {
@@ -567,7 +624,7 @@ final class RecipeSessionController {
         }
 
         for previous in previousRecipes where builders[previous.id] != nil {
-            guard let updated = libraryStore.recipe(for: previous.id) else {
+            guard let updated = recipes[previous.id] else {
                 continue
             }
 

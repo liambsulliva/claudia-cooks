@@ -31,6 +31,8 @@ struct RecipeFrameworksSection: View {
                     Text(importFailure ?? "Or drop in a recipe as a PDF, Markdown file or photo.")
                         .font(.callout)
                         .foregroundStyle(importFailure == nil ? Color.appSecondaryText : Color.appBad)
+                        .contentTransition(.opacity)
+                        .motion(value: importFailure)
 
                     Button("Choose File…", action: onChooseFile)
                         .buttonStyle(.leaf(.accent))

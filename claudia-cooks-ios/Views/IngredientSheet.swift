@@ -7,6 +7,7 @@ import SwiftUI
 
 struct IngredientSheet: View {
     let viewModel: RecipeBuilderViewModel
+    let isModelInUse: Bool
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var textSize
@@ -19,7 +20,7 @@ struct IngredientSheet: View {
                     .background(Color.appBackground)
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                PromptBar(viewModel: viewModel, showsMessage: false)
+                PromptBar(viewModel: viewModel, isModelInUse: isModelInUse, showsMessage: false, tagRows: 1)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(Color.appBackground)
@@ -50,11 +51,15 @@ struct IngredientPicker: View {
         ScrollView {
             // every card at once takes longer to build than the sheet takes to open
             LazyVStack(spacing: 10) {
-                if !knowsMenus { ChipTip { knowsMenus = true } }
+                if !knowsMenus {
+                    ChipTip { knowsMenus = true }
+                        .transition(.opacity)
+                }
                 ForEach(viewModel.framework.applicableCategories.prefix(showsEveryCard ? .max : 1)) { category in
                     IngredientCard(category: category, viewModel: viewModel, suggestions: suggestions[category, default: []])
                 }
             }
+            .motion(value: knowsMenus)
             .padding(.bottom, 12)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -157,6 +162,8 @@ private struct IngredientCard: View {
                 Text("\(selections.selectionCount(for: category)) of \(category.maxSelectionCount)")
                     .font(.subheadline.weight(.medium).monospacedDigit())
                     .foregroundStyle(Color.appSecondaryText)
+                    .contentTransition(.numericText(value: Double(selections.selectionCount(for: category))))
+                    .motion(value: selections.selectionCount(for: category))
             }
 
             FlowLayout {
@@ -201,6 +208,11 @@ private struct IngredientCard: View {
                     customButton
                 }
             }
+            // a picked chip can grow, and the ones after it slide along
+            .motion(value: selections.selectedOptions[category])
+            .motion(value: selections.customItems(for: category))
+            .motion(value: kept)
+            .motion(value: isAddingCustom)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -312,8 +324,9 @@ private struct IngredientChip: View {
                     .allowsHitTesting(false)
             }
         }
-        .opacity(isDimmed ? 0.42 : 1)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isPicked)
+        .motion(Motion.color, value: isSuggested)
+        .dimmed(isDimmed, to: 0.42)
     }
 
     @ViewBuilder

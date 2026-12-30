@@ -25,9 +25,39 @@ enum RecipeMarkdownDocument {
         framework: RecipeFramework,
         scene: RecipeSceneMode = .off
     ) -> String {
-        let page = withScene(RecipeMarkdownFrontmatter.renderableBody(markdown), framework: framework, mode: scene)
-        let html = MarkdownToHTML.convert(RecipeMarkdownMacroChart.replacingNutrition(in: page))
-        return RecipeMarkdownIngredientIcons.annotate(RecipeMarkdownRichChips.annotate(html))
+        bodyHTML(markdown: markdown, framework: framework, scene: scene, budget: .infinity)!
+    }
+
+    private struct Page {
+        let markdown: String
+        let framework: RecipeFramework
+        let scene: RecipeSceneMode
+        let html: String
+    }
+
+    //* the pages made last, with the newest at the end
+    private static var pages: [Page] = []
+
+    //* gives nil when it takes longer than the seconds in the budget, and gets further each time, since the lines it read are remembered
+    static func bodyHTML(
+        markdown: String,
+        framework: RecipeFramework,
+        scene: RecipeSceneMode,
+        budget: Double
+    ) -> String? {
+        if let index = pages.lastIndex(where: { $0.framework == framework && $0.scene == scene && $0.markdown == markdown }) {
+            let page = pages.remove(at: index)
+            pages.append(page)
+            return page.html
+        }
+
+        let source = withScene(RecipeMarkdownFrontmatter.renderableBody(markdown), framework: framework, mode: scene)
+        let plain = MarkdownToHTML.convert(RecipeMarkdownMacroChart.replacingNutrition(in: source))
+        guard let chips = RecipeMarkdownRichChips.annotate(plain, until: CFAbsoluteTimeGetCurrent() + budget),
+              let html = RecipeMarkdownIngredientIcons.annotate(chips, until: CFAbsoluteTimeGetCurrent() + budget) else { return nil }
+        pages.append(Page(markdown: markdown, framework: framework, scene: scene, html: html))
+        if pages.count > 32 { pages.removeFirst() }
+        return html
     }
 
     static func html(
@@ -91,13 +121,33 @@ enum RecipeMarkdownDocument {
         return "window.claudiaUpdateBody ? window.claudiaUpdateBody(\(encodedHTML), \(isInteractive ? "true" : "false"), \(encodedScroll), \(drawChart), \(colors)) : false;"
     }
 
-    private static func jsStringLiteral(_ value: String) -> String? {
-        guard let data = try? JSONSerialization.data(withJSONObject: [value]),
-              let arrayJSON = String(data: data, encoding: .utf8),
-              arrayJSON.count >= 2 else {
+    //* builds a JS call that puts another recipe on the page
+    //* it answers with the text typed on the recipe before that wasn't sent yet, and where that recipe was scrolled to
+    static func turnPageJavaScript(
+        bodyHTML: String,
+        framework: RecipeFramework,
+        isInteractive: Bool,
+        scroll: RecipePageScroll,
+        drawChart: Bool
+    ) -> String? {
+        guard let encodedHTML = jsStringLiteral(bodyHTML),
+              let encodedScroll = jsStringLiteral(scroll.attribute) else {
             return nil
         }
-        return String(arrayJSON.dropFirst().dropLast())
+        return """
+            window.claudiaTurnPage ? window.claudiaTurnPage(\(encodedHTML), \(isInteractive), \(encodedScroll), \(drawChart), \
+            '\(framework.htmlAccentHex)', '\(framework.htmlFillHex)') : null;
+            """
+    }
+
+    private static func jsStringLiteral(_ value: String) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: [value]),
+              data.count >= 2 else {
+            return nil
+        }
+        let literal = String(decoding: data.dropFirst().dropLast(), as: UTF8.self)
+        guard literal.utf8.contains(0xE2), literal.contains("\u{2028}") || literal.contains("\u{2029}") else { return literal }
+        return literal
             .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
             .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
     }
@@ -369,6 +419,11 @@ enum RecipeMarkdownDocument {
             }
 
             window.claudiaMotion = {
+                //* another recipe comes in whole, since its text isn't a change to the one before
+                forget: function() {
+                    shown = null;
+                    lastChart = null;
+                },
                 remember: function(root) {
                     lastChart = readChart(root);
                     if (root.querySelector('.diff-list, [data-change-id]')) return;
@@ -391,7 +446,7 @@ enum RecipeMarkdownDocument {
 
     private static let updateBodyScript = """
         (function() {
-            window.claudiaUpdateBody = function(html, isInteractive, scrollTarget, drawChart, colors) {
+            window.claudiaUpdateBody = function(html, isInteractive, scrollTarget, drawChart, colors, isNewRecipe) {
                 var root = document.getElementById('claudia-content');
                 if (!root) {
                     return false;
@@ -399,10 +454,10 @@ enum RecipeMarkdownDocument {
                 if (window.claudiaCancelPendingEdit) {
                     window.claudiaCancelPendingEdit();
                 }
-                var caret = window.claudiaReadCaret ? window.claudiaReadCaret() : null;
+                var caret = window.claudiaReadCaret && !isNewRecipe ? window.claudiaReadCaret() : null;
                 // a page waiting for its first recipe has nothing to animate from
                 var isFirst = !root.hasChildNodes();
-                if (!isFirst) window.claudiaMotion.remember(root);
+                if (isNewRecipe) window.claudiaMotion.forget(); else if (!isFirst) window.claudiaMotion.remember(root);
                 if (colors) {
                     document.documentElement.style.setProperty('--accent', colors.accent);
                     document.documentElement.style.setProperty('--fill', colors.fill);
@@ -427,6 +482,21 @@ enum RecipeMarkdownDocument {
                     window.claudiaReportFormat();
                 }
                 return true;
+            };
+
+            window.claudiaTurnPage = function(html, isInteractive, scrollTarget, drawChart, accent, fill) {
+                var answer = {
+                    typed: window.claudiaFlushPendingEdit ? window.claudiaFlushPendingEdit() : null,
+                    offset: document.body.scrollTop,
+                    isTurned: false
+                };
+                // a review has no edit script, so a recipe that can be typed in needs a new page
+                if (isInteractive && !window.claudiaForgetRecipe) return answer;
+                if (document.activeElement) document.activeElement.blur();
+                window.getSelection().removeAllRanges();
+                if (window.claudiaForgetRecipe) window.claudiaForgetRecipe();
+                answer.isTurned = window.claudiaUpdateBody(html, isInteractive, scrollTarget, drawChart, { accent: accent, fill: fill }, true);
+                return answer;
             };
         })();
         """
@@ -601,6 +671,16 @@ enum RecipeMarkdownDocument {
             });
             \(formatScript)
             \(paperScript)
+
+            window.claudiaForgetRecipe = function() {
+                savedRange = undefined;
+                savedActive = [];
+                held = null;
+                lastState = undefined;
+                lastInput = { isDelete: false, hitsChip: false };
+                // an answer about the recipe before is for text that is gone
+                chipRequest += 1;
+            };
         })();
         """
 
@@ -1946,18 +2026,20 @@ enum RecipeMarkdownDocument {
             border-width: 0 1.5px 1.5px 0;
             transform: rotate(45deg);
             opacity: .55;
+            transition: opacity .14s ease-out;
         }
         .framework-label:hover::after { opacity: 1; }
         /* the same size as InteractionScale in the app */
         :is(.rich-chip, .ingredient-bullet-icon, .diff-action, .framework-label:not(:empty), .scene button) {
-            transition: scale .34s cubic-bezier(.3, 1.9, .5, 1);
+            transition: scale .34s cubic-bezier(.3, 1.9, .5, 1), background-color .14s ease-out, opacity .14s ease-out;
         }
         :is(.rich-chip, .ingredient-bullet-icon, .diff-action:enabled, .framework-label:not(:empty), .scene button):active {
             scale: .96;
-            transition: scale .09s ease-out;
+            transition: scale .09s ease-out, background-color .09s ease-out, opacity .09s ease-out;
         }
         @media (prefers-reduced-motion: reduce) {
             :is(.rich-chip, .ingredient-bullet-icon, .diff-action, .framework-label, .scene button) { scale: none !important; transition: none; }
+            .framework-label::after { transition: none !important; }
         }
         h1.recipe-title {
             margin: 0 0 8px;

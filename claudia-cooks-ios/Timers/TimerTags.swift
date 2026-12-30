@@ -107,6 +107,7 @@ private struct TimerTag: View {
                         fraction: isFinished || timer.duration == 0 ? 1 : left / timer.duration,
                         systemImage: isFinished ? "checkmark" : timer.isRunning ? "pause.fill" : "play.fill"
                     )
+                    .motion(value: timer.isRunning)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
                 }

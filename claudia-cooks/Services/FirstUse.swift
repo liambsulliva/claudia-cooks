@@ -5,14 +5,13 @@
 
 import Foundation
 
-//* does the slow work of the first recipe and the first sheet once the list is on screen, in short pieces
+//* does the slow work of the first recipe once the list is on screen, in short pieces
 enum FirstUse {
-    private(set) static var isPrepared = false
+    private static var isPrepared = false
 
     static func prepare(for library: RecipeLibraryStore) async {
         guard !isPrepared, await pause(250) else { return }
         isPrepared = true
-        PaperPages.shared.prepare()
 
         let pieces: [() -> Void] = [
             { _ = IngredientFactsLibrary.shared },

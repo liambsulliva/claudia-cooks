@@ -40,6 +40,7 @@ private struct GeneralSettingsView: View {
     @State private var savedPreferences: [String] = RecipePreferenceCache.cachedPreferenceBullets()
     @State private var showClearPreferencesConfirm = false
     @State private var preferenceError: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         SettingsPage {
@@ -51,13 +52,13 @@ private struct GeneralSettingsView: View {
                     Text("No saved preferences yet.")
                         .foregroundStyle(Color.appSecondaryText)
                 } else {
-                    ForEach(Array(savedPreferences.enumerated()), id: \.offset) { index, bullet in
+                    ForEach(RecipePreferenceCache.listed(savedPreferences)) { bullet in
                         HStack(alignment: .top, spacing: 10) {
-                            Text(bullet)
+                            Text(bullet.text)
                                 .frame(maxWidth: .infinity, alignment: .leading)
 
                             Button(role: .destructive) {
-                                removePreference(at: index)
+                                removePreference(at: bullet.index)
                             } label: {
                                 Label("Remove Preference", systemImage: "xmark.circle.fill")
                                     .labelStyle(.iconOnly)
@@ -134,6 +135,8 @@ private struct GeneralSettingsView: View {
                 }
             }
         }
+        .motion(value: preferredMeasurementSystem)
+        .motion(value: preferenceError)
         .onAppear {
             savedPreferences = RecipePreferenceCache.cachedPreferenceBullets()
         }
@@ -154,7 +157,9 @@ private struct GeneralSettingsView: View {
     private func removePreference(at index: Int) {
         do {
             try RecipePreferenceCache.removePreferenceBullet(at: index)
-            savedPreferences = RecipePreferenceCache.cachedPreferenceBullets()
+            withAnimation(reduceMotion ? nil : Motion.swap) {
+                savedPreferences = RecipePreferenceCache.cachedPreferenceBullets()
+            }
             preferenceError = nil
         } catch {
             preferenceError = error.localizedDescription
@@ -164,7 +169,7 @@ private struct GeneralSettingsView: View {
     private func clearAllPreferences() {
         do {
             try RecipePreferenceCache.clearPreferences()
-            savedPreferences = []
+            withAnimation(reduceMotion ? nil : Motion.swap) { savedPreferences = [] }
             preferenceError = nil
         } catch {
             preferenceError = error.localizedDescription

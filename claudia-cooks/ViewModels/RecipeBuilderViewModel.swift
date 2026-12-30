@@ -50,7 +50,7 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private let mixedUnits = LastResult<GeneratedRecipe, Bool>()
     @ObservationIgnored private let pageLanguage = LastResult<GeneratedRecipe, RecipeGenerationLanguage?>()
     var pendingRecipeEdit: RecipeEditPendingDiff? {
-        didSet { saveImportReview() }
+        didSet { saveReview() }
     }
     //* the import this page is waiting for or streaming in
     private(set) var recipeImport: RecipeImportProgress?
@@ -66,7 +66,7 @@ final class RecipeBuilderViewModel {
         didSet {
             if !isGenerating {
                 hasFirstText = false
-                saveImportReview()
+                saveReview()
             }
         }
     }
@@ -85,6 +85,8 @@ final class RecipeBuilderViewModel {
         }
     }
     var editPromptDraft = ""
+    //* higher while the draft holds edits that were given back, which can be longer together than one edit may be
+    private(set) var editPromptDraftLimit = RecipeSelections.maxEditPromptLength
     private(set) var editQueue = RecipeEditPromptQueue()
     private(set) var activeEditPrompt: String?
     private(set) var showsNoChangesNotice = false
@@ -169,11 +171,10 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored var onRecipeDocumentCleared: (() -> Void)?
     @ObservationIgnored var onSelectionsChanged: ((RecipeSelections) -> Void)?
     @ObservationIgnored var onDraftChanged: ((RecipeSelections) -> Void)?
-    @ObservationIgnored var onImportReviewChanged: ((RecipeEditPendingDiff?) -> Void)?
+    @ObservationIgnored var onReviewChanged: ((RecipeEditPendingDiff?) -> Void)?
     //* gives nil when the import was stopped
     @ObservationIgnored var onImportFailed: ((RecipeImportError?) -> Void)?
-    //* true once the page has changes from an import, which are saved until each one is decided
-    @ObservationIgnored private var savesReview = false
+    //* the changes in the recipe's file, which holds them until each one is decided
     @ObservationIgnored private var savedReview: RecipeEditPendingDiff?
     //* the page from before a translation, which a stop or a failure puts back
     @ObservationIgnored private var translationStart: RecipeEditUndoSnapshot?
@@ -186,6 +187,7 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored private var modelChangeObserver: NSObjectProtocol?
     @ObservationIgnored private var generationRequestID = 0
     @ObservationIgnored private var lastStreamRenderInstant: ContinuousClock.Instant?
+    @ObservationIgnored private var streamRenderInterval = Duration.milliseconds(40)
     @ObservationIgnored private var lastGeneratedSelections: RecipeSelections?
     //* the chips and the recipe from before the open edit prompts, which the chips shown now are worked out from
     @ObservationIgnored private var editChips: EditChips?
@@ -325,7 +327,7 @@ final class RecipeBuilderViewModel {
         onRecipeDocumentCleared = nil
         onSelectionsChanged = nil
         onDraftChanged = nil
-        onImportReviewChanged = nil
+        onReviewChanged = nil
         onImportFailed = nil
         recipeImport = nil
         isOpen = false
@@ -585,10 +587,45 @@ final class RecipeBuilderViewModel {
         return true
     }
 
-    func submitEditPromptDraft() {
-        if submitRecipeEditPrompt(editPromptDraft) {
-            editPromptDraft = ""
+    // MARK: - Picking up after the app was closed
+
+    //* `page` is the saved text the prompt was sent on
+    func unfinishedPrompt(for recipeID: UUID, page: String?) -> UnfinishedPrompt? {
+        guard isGenerating, recipeImport == nil else { return nil }
+        let kind: UnfinishedPrompt.Kind = activeEditPrompt == nil ? .write : translationStart == nil ? .edit : .translate
+        return UnfinishedPrompt(recipeID: recipeID, kind: kind, text: activeEditPrompt ?? "", queuedEdits: editQueue.items.map(\.text), page: page)
+    }
+
+    func resume(_ prompt: UnfinishedPrompt) {
+        guard !isGenerating, recipeImport == nil else { return }
+        switch prompt.kind {
+        case .write:
+            submitRecipePrompt(selections.customPrompt)
+        case .edit:
+            submitRecipeEditPrompt(prompt.text)
+        case .translate:
+            if canTranslateRecipe { startTranslation(prompt.text) }
         }
+        guard isGenerating else { return returnToDraft(prompt) }
+        for edit in prompt.queuedEdits { submitRecipeEditPrompt(edit) }
+    }
+
+    //* keeps the edits of a prompt that isn't sent again, while a new recipe's prompt is already in its own draft
+    func returnToDraft(_ prompt: UnfinishedPrompt) {
+        let edits = (prompt.kind == .edit ? [prompt.text] : []) + prompt.queuedEdits
+        editPromptDraft = (edits + [editPromptDraft]).filter { !Self.isBlank($0) }.joined(separator: "\n")
+        editPromptDraftLimit = max(RecipeSelections.maxEditPromptLength, editPromptDraft.count)
+    }
+
+    //* edits that were given back go out one by one, and those that don't fit in the queue stay in the draft
+    func submitEditPromptDraft() {
+        let isLong = editPromptDraft.count > RecipeSelections.maxEditPromptLength
+        var edits = isLong ? editPromptDraft.split(separator: "\n").map(String.init).filter { !Self.isBlank($0) } : [editPromptDraft]
+        let count = edits.count
+        while let edit = edits.first, submitRecipeEditPrompt(edit) { edits.removeFirst() }
+        guard edits.count < count else { return }
+        editPromptDraft = edits.joined(separator: "\n")
+        editPromptDraftLimit = max(RecipeSelections.maxEditPromptLength, editPromptDraft.count)
     }
 
     func removeQueuedEditPrompt(_ id: UUID) {
@@ -1036,6 +1073,7 @@ final class RecipeBuilderViewModel {
     }
 
     private func runNextQueuedEdit() {
+        saveReview(beforeNextEdit: true)
         activeEditPrompt = nil
         guard let next = editQueue.popFirst() else {
             isGenerating = false
@@ -1338,8 +1376,12 @@ final class RecipeBuilderViewModel {
             asksForModel = true
             return
         }
+        startTranslation("Translate the whole recipe to \(language.promptLanguageName).")
+    }
+
+    private func startTranslation(_ prompt: String) {
         let start = captureReviewSnapshot()
-        startRecipeEdit("Translate the whole recipe to \(language.promptLanguageName).")
+        startRecipeEdit(prompt)
         translationStart = start
     }
 
@@ -1443,7 +1485,6 @@ final class RecipeBuilderViewModel {
         )
         lastGeneratedSelections = selections
         onRecipeGenerated?(recipe, markdown)
-        savesReview = true
         holdEditChips(for: recipe)
         pendingRecipeEdit = result.review
         runNextQueuedEdit()
@@ -1458,27 +1499,26 @@ final class RecipeBuilderViewModel {
         onImportFailed?(error)
     }
 
-    //* puts the undecided changes of an import back on the page, unless its text has moved on since
-    func restoreImportReview(_ review: RecipeEditPendingDiff) {
+    //* puts the undecided changes of an import or an edit back on the page, unless its text has moved on since
+    func restoreReview(_ review: RecipeEditPendingDiff) {
         let accepted = review.acceptedRecipe
         guard let recipe = currentRecipe, review.hasChanges, accepted.title == recipe.title, accepted.steps == recipe.steps,
               accepted.ingredients == recipe.ingredients else {
             return
         }
         savedReview = review
-        savesReview = true
         holdEditChips(for: recipe)
         pendingRecipeEdit = review
         followEditWithChips()
     }
 
-    //* a review that is still streaming in is saved once it settles
-    private func saveImportReview() {
-        guard savesReview, !isGenerating else { return }
+    //* a review that is still streaming in is saved once it settles, which can be before the next edit in line
+    private func saveReview(beforeNextEdit: Bool = false) {
+        guard beforeNextEdit || !isGenerating else { return }
         let review = pendingRecipeEdit?.hasChanges == true ? pendingRecipeEdit : nil
         guard review != savedReview else { return }
         savedReview = review
-        onImportReviewChanged?(review)
+        onReviewChanged?(review)
     }
 
     var canChangeFramework: Bool {
@@ -1676,10 +1716,15 @@ final class RecipeBuilderViewModel {
 
         let now = ContinuousClock.now
         if let lastStreamRenderInstant,
-           now - lastStreamRenderInstant < .milliseconds(40) {
+           now - lastStreamRenderInstant < streamRenderInterval {
             return
         }
-        lastStreamRenderInstant = now
+        // a long page on a slow phone updates less often, up to a limit so one slow update doesn't hold the text back
+        defer {
+            let finished = ContinuousClock.now
+            streamRenderInterval = min(max(.milliseconds(40), (finished - now) * 6), .milliseconds(300))
+            lastStreamRenderInstant = finished
+        }
 
         var recipeForRender = partialRecipe
         if !recipeForRender.ingredientEntries.isEmpty { recipeForRender.syncIngredientsFromEntries() }

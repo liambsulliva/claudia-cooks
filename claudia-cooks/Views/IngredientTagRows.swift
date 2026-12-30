@@ -8,7 +8,8 @@ struct IngredientTagRows {
     let widths: [CGFloat]
     let width: CGFloat
 
-    init(widths measured: [CGFloat], limit: CGFloat?) {
+    //* without a limit no tag is cut short, and two rows start where one passes oneRowWidth
+    init(widths measured: [CGFloat], limit: CGFloat?, oneRowWidth: CGFloat = baseWidth) {
         // whole points keep float rounding from squeezing a row that fits exactly
         let ideal = measured.map { $0.rounded(.up) }
 
@@ -30,7 +31,7 @@ struct IngredientTagRows {
             return .infinity
         }
 
-        if ideal.count < 2 || span(ideal.indices) <= limit ?? Self.baseWidth {
+        if ideal.count < 2 || span(ideal.indices) <= limit ?? oneRowWidth {
             rows = [ideal.indices]
         } else {
             let splits = (1..<ideal.count).map { [0..<$0, $0..<ideal.count] }

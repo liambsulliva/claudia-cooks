@@ -12,6 +12,15 @@ enum MarkdownToHTML {
         var listTag = "ul"
         // lines with no blank line between them are one paragraph
         var paragraph: [String] = []
+        // a page's first h1 is its title, however the file writes it
+        var hasTitle = false
+
+        func titled(_ html: String) -> String {
+            guard !hasTitle, html.hasPrefix("<h1") else { return html }
+            hasTitle = true
+            guard html.hasPrefix("<h1>") else { return html }
+            return "<h1 class=\"recipe-title\">" + html.dropFirst(4)
+        }
 
         func closeParagraph() {
             guard !paragraph.isEmpty else { return }
@@ -38,13 +47,13 @@ enum MarkdownToHTML {
 
             if trimmed.hasPrefix("<") {
                 closeList()
-                html += "\(line)\n"
+                html += "\(titled(line))\n"
                 continue
             }
 
             if let heading = headingTag(for: trimmed) {
                 closeList()
-                html += heading
+                html += titled(heading)
                 continue
             }
 

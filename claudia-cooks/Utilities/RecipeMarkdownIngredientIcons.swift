@@ -8,21 +8,34 @@ import Foundation
 //* puts a small button with the food's icon before each line of the Ingredients list
 enum RecipeMarkdownIngredientIcons {
     //* expects MarkdownToHTML's output, where every heading and list item has a line of its own
-    static func annotate(_ html: String) -> String {
+    static func annotate(_ html: String) -> String { annotate(html, until: .infinity)! }
+
+    //* gives nil once the time is up, with the buttons made so far remembered for the next try
+    static func annotate(_ html: String, until deadline: CFAbsoluteTime) -> String? {
         var isIngredients = false
         var isBulleted = false
-        return html.components(separatedBy: "\n").map { line in
+        var isLate = false
+        let lines = html.components(separatedBy: "\n").map { line in
+            if isLate { return line }
             if line.hasPrefix("<h1") || line.hasPrefix("<h2") {
                 isIngredients = RecipeFieldLabel.section(named: text(of: line)) == .ingredients
             } else if line == "<ul>" || line.hasPrefix("<ol") {
                 isBulleted = line == "<ul>"
             } else if isIngredients, isBulleted, line.hasPrefix("<li>") {
-                return "<li>\(button(forLine: text(of: line)))\(line.dropFirst(4))"
+                if let known = buttons[line] { return "<li>\(known)\(line.dropFirst(4))" }
+                let button = button(forLine: text(of: line))
+                if buttons.count >= 2000 { buttons = [:] }
+                buttons[line] = button
+                isLate = CFAbsoluteTimeGetCurrent() > deadline
+                return "<li>\(button)\(line.dropFirst(4))"
             }
             return line
         }
-        .joined(separator: "\n")
+        return isLate ? nil : lines.joined(separator: "\n")
     }
+
+    //* the button of each line of HTML, since the same recipe is drawn again and again
+    private static var buttons: [String: String] = [:]
 
     private static func text(of html: String) -> String {
         html.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)

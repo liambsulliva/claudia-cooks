@@ -50,6 +50,47 @@ enum InteractionScale {
     nonisolated static let pressed: CGFloat = 0.96
 }
 
+//* the timings for every change that isn't a press, all short, since none of them may hold up a click
+enum Motion {
+    //* a color under the pointer, or a control that turns on, off or dim
+    nonisolated static let color = Animation.easeOut(duration: 0.14)
+    //* a view that comes, goes or takes the place of another one
+    nonisolated static let swap = Animation.easeOut(duration: 0.18)
+}
+
+private struct MotionModifier<Value: Equatable>: ViewModifier {
+    let animation: Animation
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.animation(reduceMotion ? nil : animation, value: value)
+    }
+}
+
+private struct Dimming: ViewModifier {
+    let isDimmed: Bool
+    let opacity: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        // only the opacity takes this animation, so the view's size and place never do
+        content.animation(reduceMotion ? nil : Motion.color) { $0.opacity(isDimmed ? opacity : 1) }
+    }
+}
+
+extension View {
+    //* animates what changes in this view together with the value, or nothing with Reduce Motion
+    func motion<Value: Equatable>(_ animation: Animation = Motion.swap, value: Value) -> some View {
+        modifier(MotionModifier(animation: animation, value: value))
+    }
+
+    //* fades a control that can't be used right now
+    func dimmed(_ isDimmed: Bool, to opacity: Double = 0.45) -> some View {
+        modifier(Dimming(isDimmed: isDimmed, opacity: opacity))
+    }
+}
+
 struct PressButtonStyle: ButtonStyle {
     var isResponsive = true
     //* for a button with a fill of its own, which has no other hover color
@@ -71,6 +112,7 @@ struct HoverBrightness: ViewModifier {
         if isOn {
             content
                 .brightness(isHovered && isEnabled ? 0.05 : 0)
+                .motion(Motion.color, value: isHovered)
                 .onHover { isHovered = $0 }
         } else {
             content
@@ -88,6 +130,7 @@ struct HoverInk: ViewModifier {
     func body(content: Content) -> some View {
         content
             .foregroundStyle(isHovered && isEnabled ? hovered : ink)
+            .motion(Motion.color, value: isHovered)
             .onHover { isHovered = $0 }
     }
 }
@@ -144,7 +187,8 @@ struct LeafButtonStyle: ButtonStyle {
             .contentShape(.focusEffect, .leafChip)
             #endif
             .brightness(isHovered && isEnabled && (kind == .main || kind == .accent) ? 0.05 : 0)
-            .opacity(isEnabled ? 1 : 0.5)
+            .motion(Motion.color, value: isHovered)
+            .dimmed(!isEnabled, to: 0.5)
             .modifier(PressScale(isPressed: configuration.isPressed))
             .onHover { isHovered = $0 }
     }

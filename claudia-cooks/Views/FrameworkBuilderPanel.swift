@@ -18,8 +18,12 @@ struct FrameworkBuilderPanel: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                header
-                statusBanner
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    // fades in its own place, since sliding the grid under it would move every chip
+                    ZStack { statusBanner }
+                        .motion(value: viewModel.errorMessage ?? viewModel.mlxSetup.modelAvailability)
+                }
 
                 IngredientBentoGrid(
                     categories: framework.applicableCategories,
@@ -98,6 +102,7 @@ struct FrameworkBuilderPanel: View {
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.appSurface, in: .leafAction)
+            .padding(.top, 14)
         }
     }
 }

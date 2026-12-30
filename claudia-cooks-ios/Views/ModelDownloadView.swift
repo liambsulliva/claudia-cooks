@@ -35,6 +35,10 @@ struct ModelDownloadView: View {
                         .padding(.bottom, 24)
                     if isDownloading { progress } else { offer }
                 }
+                .motion(value: isDownloading)
+                .motion(value: obstacle)
+                .motion(value: canResume)
+                .motion(value: coordinator.downloadError)
                 .padding(.horizontal, 24)
                 .padding(.bottom, 12)
                 .frame(maxWidth: 560, minHeight: page.size.height, alignment: .top)
@@ -213,6 +217,7 @@ struct DownloadBar: View {
         Button(action: onOpen) {
             HStack(spacing: 10) {
                 Ring(fraction: download.fraction)
+                    .motion(.easeOut(duration: 0.3), value: download.fraction)
                     .frame(width: 44, height: 44)
                 Text("Downloading \(coordinator.activeName)")
                     .font(.subheadline.weight(.semibold))
@@ -246,6 +251,7 @@ struct Ring: View {
                 .rotationEffect(.degrees(-90))
             if let systemImage {
                 Image(systemName: systemImage)
+                    .contentTransition(.symbolEffect(.replace))
                     .font(.system(size: 10, weight: .black))
             }
         }

@@ -125,12 +125,14 @@ private struct IngredientDetails: View {
         }
         // another ingredient starts at the top again
         .id(identity.name)
+        .transition(.opacity)
         .safeAreaInset(edge: .top, spacing: 0) {
             header(identity, icon: shown.name, recipeCount: usage.recipes.count, accent: accent)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let picked { footer(picked, identity: identity) }
         }
+        .motion(value: identity.name)
     }
 
     //* a name the catalogue doesn't have gets the facts of its food, without the numbers, which differ between kinds

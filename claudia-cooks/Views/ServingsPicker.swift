@@ -43,7 +43,7 @@ struct ServingsPicker: View {
         }
         .buttonStyle(GhostButtonStyle(isActive: isMenuOpen))
         .fixedSize()
-        .opacity(isEnabled ? 1 : 0.45)
+        .dimmed(!isEnabled)
         .accessibilityLabel("Servings")
         .accessibilityValue("\(servings)")
     }

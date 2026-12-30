@@ -11,6 +11,7 @@ struct RecipeAmountMenus: View {
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.horizontalSizeClass) private var widthClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var preferredMeasurementSystem: CookingMeasurementSystem?
 
@@ -22,12 +23,15 @@ struct RecipeAmountMenus: View {
             }
             .font(.subheadline.weight(.semibold))
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .transition(fade)
             .onChange(of: preferredMeasurementSystem) { _, system in
                 guard widthClass == .regular, let system, system != viewModel.recipeMeasurementSystem else { return }
                 convert(to: system)
             }
         }
     }
+
+    private var fade: AnyTransition { reduceMotion ? .identity : .opacity.animation(Motion.swap) }
 
     private func servingsMenu(_ servings: Int) -> some View {
         Menu {

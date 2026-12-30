@@ -995,6 +995,8 @@ public final class RealForwardRunner: ChunkedPrefillRunner, MultimodalPrefillRun
             if usesFastPrefill && !keepsExpertsMapped { (0..<cfg.numLayers).forEach(model.unmapRoutedExperts) }
         }
         for L in 0..<cfg.numLayers {
+            // the next request waits for this one, so a cancelled prompt must not run to its end
+            try Task.checkCancellation()
             model.beginOpeningRoutedExpertStreamer(layer: L)
             let mapsExperts = usesFastPrefill && model.canMapRoutedExperts(layer: L)
             let views = layerViews[L]

@@ -65,6 +65,21 @@ final class RecipePreferenceCache {
             .filter { !$0.isEmpty }
     }
 
+    struct ListedBullet: Identifiable {
+        let id: String
+        let index: Int
+        let text: String
+    }
+
+    //* two notes can say the same, so the second one's id says it is the second
+    nonisolated static func listed(_ bullets: [String]) -> [ListedBullet] {
+        var counts: [String: Int] = [:]
+        return bullets.enumerated().map { index, text in
+            counts[text, default: 0] += 1
+            return ListedBullet(id: "\(counts[text, default: 1]) \(text)", index: index, text: text)
+        }
+    }
+
     nonisolated static func removePreferenceBullet(at index: Int, fileManager: FileManager = .default) throws {
         var bullets = cachedPreferenceBullets(fileManager: fileManager)
         guard bullets.indices.contains(index) else {

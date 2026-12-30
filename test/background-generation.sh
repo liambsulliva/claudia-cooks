@@ -350,6 +350,207 @@ func stopsOneOfTwo() async {
     precondition(service.cancelled == 1 && kitchen.saved(a).title == "Done" && kitchen.saved(b).isBlank)
 }
 
+// iOS closed the app while three prompts were unanswered, and a new session on the same files sends them again
+func resumesAfterTheAppWasClosed() async {
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    let (session, a) = (kitchen.session, kitchen.a)
+    let b = kitchen.add("Pasta", .sautes), c = kitchen.add("Soup", .sautes)
+    precondition(session.unfinishedPrompts.isEmpty)
+    kitchen.builder.toggle("chicken", in: .protein)
+    kitchen.builder.submitRecipePrompt("chicken dinner")
+    session.open(b)
+    precondition(kitchen.builder.submitRecipeEditPrompt("rename it") && kitchen.builder.submitRecipeEditPrompt("again"))
+    session.open(c)
+    kitchen.builder.translateRecipe(to: .spanish)
+    await until("all three start") { kitchen.service.generations.count == 1 && kitchen.service.edits.count == 2 }
+    let prompts = session.unfinishedPrompts
+    precondition(Set(prompts.map(\.recipeID)) == [a, b, c] && Set(prompts.map(\.kind)) == [.write, .edit, .translate])
+    precondition(prompts.first { $0.recipeID == b }?.queuedEdits == ["again"])
+    let stored = try! JSONDecoder().decode([UnfinishedPrompt].self, from: JSONEncoder().encode(prompts))
+    precondition(stored == prompts)
+
+    let store = RecipeLibraryStore(libraryURL: kitchen.url, userDefaults: UserDefaults(suiteName: kitchen.suite)!, watchDirectory: false)
+    let service = RecipeGenerationService()
+    let reopened = RecipeSessionController(libraryStore: store, generationService: service)
+    let shown = reopened.activeRecipeID
+    precondition(reopened.generatingRecipeIDs.isEmpty)
+    let gone = UnfinishedPrompt(recipeID: UUID(), kind: .write, text: "", queuedEdits: [], page: nil)
+    reopened.resume(stored + [gone])
+    precondition(reopened.activeRecipeID == shown && reopened.unfinishedPrompts.count == 3)
+    await until("all three start again") { service.generations.count == 1 && service.edits.count == 2 }
+    precondition(service.generations[0].framework == .bowls && service.generations[0].selections.customPrompt == "chicken dinner")
+    precondition(service.generations[0].selections == kitchen.service.generations[0].selections)
+    precondition(Set(service.edits.map(\.prompt)) == Set(kitchen.service.edits.map(\.prompt)))
+    // sending them twice does nothing
+    reopened.resume(stored)
+    await settle()
+    precondition(service.generations.count == 1 && service.edits.count == 2)
+
+    service.generations[0].finish.resume(returning: recipe("Chicken Bowl"))
+    for edit in service.edits { edit.finish.resume(returning: edit.prompt == "rename it" ? "Lemon Pasta" : "Sopa") }
+    await until("the queued edit starts") { service.edits.count == 3 }
+    precondition(service.edits[2].prompt == "again" && reopened.unfinishedPrompts.map(\.recipeID) == [b])
+    service.edits[2].finish.resume(returning: "Garlic Pasta")
+    await until("all finish") { reopened.generatingRecipeIDs.isEmpty }
+    precondition(reopened.unfinishedPrompts.isEmpty && store.recipe(for: a)?.title == "Chicken Bowl")
+    precondition(reopened.builder(for: b)?.pendingRecipeEdit?.proposedRecipe.title == "Garlic Pasta")
+    // a translation goes straight onto the page, without a review
+    precondition(reopened.builder(for: c)?.hasPendingRecipeEdit == false && reopened.builder(for: c)?.currentRecipe?.title == "Sopa")
+}
+
+// an app opened again on the same files, with a model of its own
+func relaunch(_ kitchen: Kitchen) -> (session: RecipeSessionController, store: RecipeLibraryStore, service: RecipeGenerationService) {
+    let store = RecipeLibraryStore(libraryURL: kitchen.url, userDefaults: UserDefaults(suiteName: kitchen.suite)!, watchDirectory: false)
+    let service = RecipeGenerationService()
+    return (RecipeSessionController(libraryStore: store, generationService: service), store, service)
+}
+
+// a finished edit waits for its review in the recipe's file, so the next one in line builds on it after a relaunch
+func keepsFinishedEditsAcrossLaunches() async {
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    let b = kitchen.add("Pasta", .sautes)
+    kitchen.session.open(b)
+    precondition(kitchen.builder.submitRecipeEditPrompt("first") && kitchen.builder.submitRecipeEditPrompt("second"))
+    await until("the first edit starts") { kitchen.service.edits.count == 1 }
+    kitchen.service.edits[0].finish.resume(returning: "Lemon Pasta")
+    await until("the second edit starts") { kitchen.service.edits.count == 2 }
+    let prompts = kitchen.session.unfinishedPrompts
+    precondition(prompts.map(\.text) == ["second"])
+
+    let app = relaunch(kitchen)
+    app.session.resume(prompts)
+    await until("the second edit starts again") { app.service.edits.count == 1 }
+    precondition(app.service.edits[0].prompt == "second" && app.service.edits[0].recipe.title == "Lemon Pasta")
+    precondition(app.store.recipe(for: b)?.title == "Pasta")
+    app.service.edits[0].finish.resume(returning: "Garlic Pasta")
+    await until("it finishes") { app.session.generatingRecipeIDs.isEmpty }
+
+    // with nothing running, the review is still there, and rejecting it clears the file
+    let later = relaunch(kitchen)
+    later.session.open(b)
+    precondition(later.session.activeBuilder.pendingRecipeEdit?.proposedRecipe.title == "Garlic Pasta")
+    later.session.activeBuilder.denyPendingRecipeEditChange(later.session.activeBuilder.pendingRecipeEdit!.changes[0].id)
+    precondition(later.store.recipe(for: b)?.review == nil && relaunch(kitchen).store.recipe(for: b)?.review == nil)
+}
+
+// a new recipe that is written again keeps what another app put on its page while this one was closed
+func keepsPagesChangedWhileClosed() async {
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    let (a, b) = (kitchen.a, kitchen.add("Soup", .soups))
+    kitchen.builder.submitRecipePrompt("chicken dinner")
+    kitchen.session.open(b)
+    kitchen.builder.submitRecipePrompt("another soup")
+    await until("both start") { kitchen.service.generations.count == 2 }
+    let prompts = kitchen.session.unfinishedPrompts
+    let file = kitchen.url.appendingPathComponent(kitchen.saved(b).fileName)
+    let text = try! String(contentsOf: file, encoding: .utf8)
+    try! text.replacingOccurrences(of: "Boil the pasta.", with: "Simmer the leeks.").write(to: file, atomically: true, encoding: .utf8)
+
+    let app = relaunch(kitchen)
+    app.session.resume(prompts)
+    app.session.resume(prompts)
+    await until("both start again") { app.service.generations.count == 2 }
+    for generation in app.service.generations { generation.finish.resume(returning: recipe("New \(generation.framework.title)")) }
+    await until("both finish") { app.session.generatingRecipeIDs.isEmpty }
+    let copies = app.store.recipes.filter { ![a, b].contains($0.id) }
+    precondition(copies.count == 1 && copies[0].title == "Soup" && app.store.recipeMarkdown(for: copies[0])!.contains("Simmer the leeks."))
+    precondition(app.store.recipe(for: b)?.title == "New Soups")
+}
+
+// two windows share the file on disk, and a prompt that was sent again once goes back into its field the next time
+func keepsPromptsOfEveryWindow() async {
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    let file = kitchen.url.appendingPathComponent("unfinished-prompts.json")
+    let b = kitchen.add("Pasta", .sautes), c = kitchen.add("Soup", .soups)
+    func stored() -> Bool { FileManager.default.fileExists(atPath: file.path) }
+
+    let prompts = UnfinishedPrompts(fileURL: file)
+    var second: RecipeSessionController? = RecipeSessionController(libraryStore: kitchen.store, generationService: kitchen.service)
+    prompts.follow(kitchen.session)
+    prompts.follow(second!)
+    kitchen.session.open(b)
+    precondition(kitchen.builder.submitRecipeEditPrompt("window one") && kitchen.builder.submitRecipeEditPrompt("then this"))
+    second!.open(c)
+    precondition(second!.activeBuilder.submitRecipeEditPrompt("window two"))
+    await until("both edits start") { kitchen.service.edits.count == 2 }
+    await settle()
+
+    // the app is closed here, and opened again with one window
+    let app = relaunch(kitchen)
+    let again = UnfinishedPrompts(fileURL: file)
+    again.follow(app.session)
+    precondition(app.session.generatingRecipeIDs == [b, c])
+    await until("both edits start again") { app.service.edits.count == 2 }
+    // a prompt sent next to them has not been sent again yet
+    app.session.startRecipe(with: .bowls)
+    let d = app.session.activeRecipeID
+    app.session.activeBuilder.submitRecipePrompt("chicken dinner")
+    await settle()
+
+    // it crashes on screen, so only the new prompt is sent, and the edits wait in their fields
+    let crashed = relaunch(kitchen)
+    UnfinishedPrompts(fileURL: file).follow(crashed.session)
+    precondition(crashed.session.generatingRecipeIDs == [d])
+    precondition(crashed.session.builder(for: b)?.editPromptDraft == "window one\nthen this")
+    precondition(crashed.session.builder(for: c)?.editPromptDraft == "window two")
+
+    // a third crash gives the new prompt back too, and leaves nothing to send
+    let last = relaunch(kitchen)
+    UnfinishedPrompts(fileURL: file).follow(last.session)
+    precondition(last.session.generatingRecipeIDs.isEmpty && last.session.builder(for: d)?.promptDraft == "chicken dinner" && !stored())
+
+    // the first launch goes on: a closed window's prompt finishes, and the other window's stays on disk until it does too
+    weak var closed = second
+    second = nil
+    kitchen.service.edits.first { $0.prompt == "window two" }!.finish.resume(returning: "Leek Soup")
+    await until("the closed window lets go") { closed == nil }
+    precondition(stored() && kitchen.saved(c).review != nil)
+    kitchen.service.edits.first { $0.prompt == "window one" }!.finish.resume(returning: "Lemon Pasta")
+    await until("the next edit starts") { kitchen.service.edits.count == 3 }
+    kitchen.service.edits[2].finish.resume(returning: "Garlic Pasta")
+    await until("nothing is left on disk") { !stored() }
+
+    // leaving the app alive means it didn't crash, so its prompts are sent again however often iOS closes it
+    kitchen.builder.submitRecipeEditPrompt("once more")
+    await until("it is on disk") { stored() }
+    for _ in 0..<3 {
+        let app = relaunch(kitchen)
+        let prompts = UnfinishedPrompts(fileURL: file)
+        prompts.follow(app.session)
+        precondition(app.session.generatingRecipeIDs == [b])
+        prompts.appDidLeave()
+    }
+}
+
+// edits that were given back can be longer together than one edit may be, and none of their text is lost
+func sendsGivenBackEditsOneByOne() async {
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    let b = kitchen.add("Pasta", .sautes)
+    kitchen.session.open(b)
+    let edits = [
+        "Swap the rice for quinoa and stir in a handful of chopped parsley right before you serve it",
+        "Use half of the salt, and add the juice of one lemon together with a spoon of olive oil",
+        "Write the steps for one large pan, so that there is only a single thing to wash up later",
+    ]
+    kitchen.session.returnToDraft([UnfinishedPrompt(recipeID: b, kind: .edit, text: edits[0], queuedEdits: Array(edits[1...]), page: nil)])
+    let draft = edits.joined(separator: "\n")
+    precondition(draft.count > RecipeSelections.maxEditPromptLength)
+    precondition(kitchen.builder.editPromptDraft == draft && kitchen.builder.editPromptDraftLimit == draft.count)
+    kitchen.builder.submitEditPromptDraft()
+    precondition(kitchen.builder.editPromptDraft.isEmpty && kitchen.builder.editPromptDraftLimit == RecipeSelections.maxEditPromptLength)
+    for (index, edit) in edits.enumerated() {
+        await until("edit \(index) starts") { kitchen.service.edits.count == index + 1 }
+        precondition(kitchen.service.edits[index].prompt == edit)
+        kitchen.service.edits[index].finish.resume(returning: "Pasta \(index)")
+    }
+    await until("they finish") { kitchen.session.generatingRecipeIDs.isEmpty }
+}
+
 // the app's own queue, which keeps a second request from reaching the model early
 func turns() async {
     let queue = ModelTurnQueue()
@@ -406,14 +607,20 @@ await editsInTheBackground()
 await startsAnotherRecipe()
 await deletesWhileGenerating()
 await stopsOneOfTwo()
+await resumesAfterTheAppWasClosed()
+await keepsFinishedEditsAcrossLaunches()
+await keepsPagesChangedWhileClosed()
+await keepsPromptsOfEveryWindow()
+await sendsGivenBackEditsOneByOne()
 await turns()
-print("Background generation, edits, new recipes, deletes, stops and model turns pass")
+print("Background generation, edits, new recipes, deletes, stops, reopening and model turns pass")
 SWIFT
 sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift | awk "!/DiffRenderer|Document/")
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $sources Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeLibraryFileNaming.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
     Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
-    Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift ViewModels/RecipeSessionController.swift \
+    Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift Utilities/SwitchPacer.swift ViewModels/RecipeSessionController.swift \
+    ../claudia-cooks-ios/Engine/UnfinishedPrompts.swift \
     "$out/extracted.swift" "$out/main.swift" -o "$out/test"
 "$out/test"

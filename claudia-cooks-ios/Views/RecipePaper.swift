@@ -25,6 +25,7 @@ struct RecipePaper: View {
                 .accessibilityHidden(true)
 
             page
+                .motion(value: pageKind)
                 .background(.white)
                 .clipShape(Self.shape)
                 .padding(EdgeInsets(top: 0, leading: 18, bottom: 18, trailing: 12))
@@ -39,6 +40,14 @@ struct RecipePaper: View {
         guard session.importFailures.isEmpty, viewModel.promptError == nil,
               let edit = viewModel.pendingRecipeEdit, edit.hasChanges else { return nil }
         return edit
+    }
+
+    //* leaves out which recipe is open, so one opens at once
+    private var pageKind: [Bool] {
+        [
+            !session.importFailures.isEmpty, viewModel.promptError != nil,
+            viewModel.recipeMarkdown.isEmpty, viewModel.recipeImport?.preview != nil, review == nil,
+        ]
     }
 
     @ViewBuilder
@@ -57,8 +66,8 @@ struct RecipePaper: View {
         } else if viewModel.recipeMarkdown.isEmpty, review == nil {
             BlankPageView(framework: viewModel.framework, style: .full)
         } else {
+            //! the same view shows every recipe, since taking the web view out of the window and back blocks the app
             recipe(reviewing: review)
-                .id(session.activeRecipeID)
         }
     }
 
@@ -73,6 +82,7 @@ struct RecipePaper: View {
         return MarkdownRecipePreview(
             markdown: viewModel.recipeMarkdown,
             framework: viewModel.framework,
+            recipeID: recipeID,
             pendingDiff: review,
             isInteractive: !isWriting && review == nil,
             isReviewEnabled: false,
@@ -83,7 +93,7 @@ struct RecipePaper: View {
             consumeIntro: { viewModel.consumeRecipeIntro() },
             onInspectIngredient: inspector?.inspect,
             onInspectChip: onInspectChip,
-            onPickFramework: isWriting ? nil : { session.changeFramework(to: $0) },
+            onPickFramework: isWriting ? nil : { session.changeFramework(to: $0, for: recipeID) },
             focusedChangeID: review?.changes.first?.id
         )
     }

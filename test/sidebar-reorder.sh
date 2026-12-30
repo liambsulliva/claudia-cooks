@@ -585,6 +585,6 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Utilities/HorizontalArrowKeyMonitor.swift Utilities/CommandKeyHold.swift Utilities/ClickAwayFocus.swift Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Views/IngredientCategory+Style.swift Utilities/ThemeStore.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift Services/MacroCalculationsPreferenceStore.swift \
     Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
-    Views/FileSystemSection.swift Views/DonationButton.swift Views/SolarIcon.swift Views/BlankPageView.swift Views/GhostButtonStyle.swift \
+    Utilities/SwitchPacer.swift Views/FileSystemSection.swift Views/DonationButton.swift Views/SolarIcon.swift Views/BlankPageView.swift Views/GhostButtonStyle.swift \
     Views/ClickablePointer.swift Views/RecipeFramework+Style.swift "$out/main.swift" -o "$out/test"
 "$out/test"

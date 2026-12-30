@@ -23,7 +23,7 @@ struct SettingsMenuPicker<Value: Hashable>: View {
                     .foregroundStyle(isMenuOpen ? Color.appInk : Color.appText)
             }
             .buttonStyle(GhostButtonStyle(isActive: isMenuOpen))
-            .opacity(isEnabled ? 1 : 0.5)
+            .dimmed(!isEnabled, to: 0.5)
             .accessibilityLabel(title)
             .accessibilityValue(selectedTitle)
         }

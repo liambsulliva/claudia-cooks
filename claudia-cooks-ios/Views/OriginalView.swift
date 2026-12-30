@@ -110,6 +110,7 @@ struct OriginalPage: View {
                 ProgressView().tint(.black).padding()
             }
         }
+        .motion(value: image == nil && text == nil && !failed)
         .task(id: file) {
             failed = false
             image = nil

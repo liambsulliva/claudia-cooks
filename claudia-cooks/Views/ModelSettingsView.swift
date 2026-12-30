@@ -78,6 +78,10 @@ struct ModelSettingsView: View {
                 }
             }
         }
+        .motion(value: viewModel.modelItems)
+        .motion(value: viewModel.selectedModelName)
+        .motion(value: viewModel.activeDownloadModelName)
+        .motion(value: viewModel.displayedError)
         .task {
             await viewModel.refreshAvailability()
         }

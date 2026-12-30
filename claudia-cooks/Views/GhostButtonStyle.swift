@@ -15,6 +15,8 @@ struct GhostButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .background(backgroundFill(isPressed: configuration.isPressed), in: shape)
+            .motion(Motion.color, value: isActive)
+            .motion(Motion.color, value: isHovered)
             .contentShape(shape)
             .contentShape(.focusEffect, shape)
             .modifier(PressScale(isPressed: configuration.isPressed))

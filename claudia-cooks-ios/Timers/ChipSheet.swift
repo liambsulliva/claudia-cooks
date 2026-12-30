@@ -89,13 +89,16 @@ private struct TimerPanel: View {
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        if let timer = timers.timer(for: chip), timer.isRunning {
-            TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
-                controls(left: timer.remaining(at: max(timeline.date, .now)))
-            }
-        } else {
-            controls(left: timers.timer(for: chip)?.remaining(at: .now) ?? chosen ?? duration)
+        let timer = timers.timer(for: chip)
+        let isRunning = timer?.isRunning == true
+
+        // one timeline for every state, so the buttons stay in place while a timer starts, pauses and ends
+        TimelineView(.periodic(from: .now, by: isRunning ? 0.25 : 60)) { timeline in
+            controls(left: timer?.remaining(at: max(timeline.date, .now)) ?? chosen ?? duration)
         }
+        .motion(value: isRunning)
+        .motion(value: timer?.phase == .finished)
+        .motion(value: timers.isAllowed)
     }
 
     private func controls(left: TimeInterval) -> some View {
@@ -108,6 +111,9 @@ private struct TimerPanel: View {
                 .tracking(-1.5)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
+                // the digits roll when a minute is added or taken off, and just change as the time runs down
+                .contentTransition(.numericText(value: left))
+                .motion(value: timers.timer(for: chip)?.duration ?? chosen ?? duration)
                 .accessibilityLabel(words.timeLeft)
                 .accessibilityValue(ChipDuration.split(left.rounded(.up), words: words))
 

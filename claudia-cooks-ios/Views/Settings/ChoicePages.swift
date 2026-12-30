@@ -35,7 +35,7 @@ struct ThemePage: View {
                 Text(theme.name)
                     .font(.body.weight(.medium))
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if isPicked { PickedMark() }
+                PickedMark(isPicked: isPicked)
             }
             .padding(.leading, 8)
             .padding(.trailing, 16)
@@ -129,10 +129,11 @@ struct SearchField: View {
                 Button { text = "" } label: {
                     Image(systemName: "xmark.circle.fill").frame(width: 32, height: 40)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.press)
                 .accessibilityLabel("Clear search")
             }
         }
+        .motion(Motion.color, value: text.isEmpty)
         .foregroundStyle(Color.appSecondaryText)
         .padding(.leading, 12)
         .padding(.trailing, 6)

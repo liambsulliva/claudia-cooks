@@ -71,6 +71,19 @@ struct StackedPaperPreview: View {
             && sheets.first { $0.id == selectedSheetID }?.markdown?.isEmpty == false
     }
 
+    //* brings its own animation, since the paper changes size without one when these buttons come and go
+    private var fade: AnyTransition {
+        reduceMotion ? .identity : .opacity.animation(Motion.swap)
+    }
+
+    //* what lies on a sheet, apart from its text, which the page animates by itself
+    private func pageKind(of sheet: PaperSheet, isActive: Bool) -> [Bool] {
+        [
+            isActive && importFailure != nil, isActive && promptError != nil, isActive && importedFile != nil,
+            sheet.markdown?.isEmpty != false,
+        ]
+    }
+
     private var orderedSheets: [PaperSheet] {
         let selected = sheets.filter { $0.id == selectedSheetID }
         let background = sheets.filter { $0.id != selectedSheetID }
@@ -145,6 +158,7 @@ struct StackedPaperPreview: View {
                     .frame(width: layout.width, height: layout.height, alignment: .top)
                     .offset(y: -40)
                     .zIndex(Double(orderedSheets.count) + 2)
+                    .transition(fade)
                 }
 
                 let fullBar = formattingBar(in: geometry.size, trailingWidth: RecipeOriginalButton.fullWidth + 8)
@@ -154,6 +168,7 @@ struct StackedPaperPreview: View {
                         .frame(width: layout.width, height: layout.height, alignment: .topTrailing)
                         .offset(y: layout.height + fullBar.y)
                         .zIndex(Double(orderedSheets.count) + 2)
+                        .transition(fade)
                 }
 
                 if showsFormattingBar {
@@ -166,7 +181,7 @@ struct StackedPaperPreview: View {
                         .frame(width: layout.width, height: layout.height, alignment: .topLeading)
                         .offset(x: bar.x, y: layout.height + bar.y)
                         .zIndex(Double(orderedSheets.count) + 2)
-                        .transition(.opacity)
+                        .transition(fade)
                 }
             }
             .padding(.leading, layout.overhang)
@@ -224,34 +239,37 @@ struct StackedPaperPreview: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .clipped()
                     .accessibilityHidden(true)
+            } else if !isActive {
+                // nothing of a covered sheet can be read, and a page for each made switching slow
+                Color.paperBehind
             } else if let markdown = sheet.markdown {
                 FramedMarkdownPreview(
                     markdown: markdown,
                     framework: sheet.framework,
-                    pendingDiff: isActive ? pendingDiff : nil,
-                    isInteractive: isActive && !isGenerating && pendingDiff == nil,
+                    recipeID: sheet.id,
+                    pendingDiff: pendingDiff,
+                    isInteractive: !isGenerating && pendingDiff == nil,
                     isReviewEnabled: isReviewEnabled,
-                    // a sheet just left behind still reports its last typed text
-                    onMarkdownChange: isActive && (isGenerating || pendingDiff != nil) ? nil : { updatedMarkdown in
+                    onMarkdownChange: isGenerating || pendingDiff != nil ? nil : { updatedMarkdown in
                         onMarkdownChange?(sheet.id, updatedMarkdown)
                     },
-                    onAcceptPendingChange: isActive ? { changeID in
+                    onAcceptPendingChange: { changeID in
                         onAcceptPendingChange?(changeID)
-                    } : nil,
-                    onDenyPendingChange: isActive ? { changeID in
+                    },
+                    onDenyPendingChange: { changeID in
                         onDenyPendingChange?(changeID)
-                    } : nil,
-                    recipeEditUndoManager: isActive ? recipeEditUndoManager : nil,
+                    },
+                    recipeEditUndoManager: recipeEditUndoManager,
                     recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
-                    scene: scene(isActive: isActive),
-                    introRevision: isActive ? sceneIntroRevision : 0,
-                    consumeIntro: isActive ? onConsumeSceneIntro : nil,
+                    scene: scene(isActive: true),
+                    introRevision: sceneIntroRevision,
+                    consumeIntro: onConsumeSceneIntro,
                     onInspectIngredient: ingredientInspector?.inspect,
                     onInspectChip: chipInspector?.inspect,
-                    formatter: isActive ? formatter : nil,
-                    onPickFramework: isActive && !isGenerating ? onPickFramework : nil
+                    formatter: formatter,
+                    onPickFramework: isGenerating ? nil : onPickFramework
                 )
-            } else if isActive, let pendingDiff, pendingDiff.hasChanges {
+            } else if let pendingDiff, pendingDiff.hasChanges {
                 FramedMarkdownPreview(
                     markdown: "",
                     framework: sheet.framework,
@@ -274,10 +292,7 @@ struct StackedPaperPreview: View {
                 FramedBlankPagePreview(framework: sheet.framework)
             }
         }
-        .overlay {
-            // the web view stays loaded underneath, so a sheet has its text the moment it comes to the front
-            if !isActive { Color.paperBehind }
-        }
+        .motion(value: pageKind(of: sheet, isActive: isActive))
         .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -383,7 +398,7 @@ private struct RecipeFormattingBar: View {
             format.icon
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(isActive ? Color.appInk : Color.appSecondaryText)
-                .opacity(isAllowed ? 1 : 0.45)
+                .dimmed(!isAllowed)
                 .frame(width: size, height: size)
         }
         .buttonStyle(GhostButtonStyle(isActive: isActive))

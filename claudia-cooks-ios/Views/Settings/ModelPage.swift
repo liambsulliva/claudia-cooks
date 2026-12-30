@@ -62,6 +62,10 @@ struct ModelPage: View {
                     .padding(.horizontal, 16)
             }
         }
+        .motion(value: models.modelItems)
+        .motion(value: models.selectedModelName)
+        .motion(value: models.activeDownloadModelName)
+        .motion(value: models.displayedError)
         .task { await models.refreshAvailability() }
         .task(id: models.modelItems.map(\.modelName)) {
             await sizes.load(models.modelItems.filter(\.isCustom).map(\.modelName))

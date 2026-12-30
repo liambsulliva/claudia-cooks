@@ -4,7 +4,7 @@ core_root=$(cd "$(dirname "$0")/.." && pwd)
 core_sources="$(cd "$core_root/claudia-cooks" && ls Models/*.swift Utilities/RecipeMarkdown*.swift) Utilities/MarkdownToHTML.swift
     Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeWordDiff.swift
     Services/Inference/RecipeLineFormatParser.swift
-    Services/RecipeMarkdownRenderer.swift Views/MarkdownRecipePreview.swift"
+    Services/RecipeMarkdownRenderer.swift Utilities/SwitchPacer.swift Views/MarkdownRecipePreview.swift"
 core_flags="-suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault"
 core_key=$(cd "$core_root/claudia-cooks" && cat $core_sources "$core_root/test/lib/build-core.sh" | shasum | cut -c1-16)
 core_dir="${TMPDIR:-/tmp}/claudia-core"

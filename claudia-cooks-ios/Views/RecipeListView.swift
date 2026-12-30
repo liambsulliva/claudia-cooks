@@ -31,6 +31,7 @@ struct RecipeRows: View {
     let onStart: () -> Void
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var search = ""
     @State private var renamed: SavedRecipe?
     @State private var newTitle = ""
@@ -56,6 +57,8 @@ struct RecipeRows: View {
 
     var body: some View {
         list
+            // a search changes the rows at once, so they keep up with typing
+            .motion(.default, value: libraryStore.recipes.map(\.id))
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if !isPicking {
                     addButton
@@ -79,6 +82,7 @@ struct RecipeRows: View {
                         .background((isSidebar ? Color.clear : .appBackground).ignoresSafeArea())
                 }
             }
+            .motion(value: isDownloading)
             .recipeRename(of: $renamed, title: $newTitle, session: session)
             .recipeDeletion(of: $deleted, session: session)
             .alert(
@@ -154,7 +158,7 @@ struct RecipeRows: View {
                 .contextMenu {
                     Button("Select", systemImage: "checkmark.circle") {
                         picked = [recipe.id]
-                        withAnimation { editMode = .active }
+                        withAnimation(reduceMotion ? nil : .default) { editMode = .active }
                     }
                     Button("Rename", systemImage: "pencil") {
                         newTitle = session.listTitle(for: recipe)
@@ -174,6 +178,10 @@ struct RecipeRows: View {
         HStack(spacing: isSidebar ? 11 : 14) {
             RecipeThumbnail(framework: recipe.framework)
             VStack(alignment: .leading, spacing: 1) {
+                // the model picks the framework, so a file that is still being read has none
+                Text((recipe.isImporting ? recipe.source?.kind.title : nil) ?? recipe.framework.title)
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(isOpen ? Color.appInk : .appSecondaryText)
                 Text(session.listTitle(for: recipe))
                     .font((isSidebar ? Font.subheadline : .body).weight(.semibold))
                     .multilineTextAlignment(.leading)
@@ -192,6 +200,8 @@ struct RecipeRows: View {
         .padding(.horizontal, isSidebar ? 9 : 0)
         .padding(.vertical, isSidebar ? 9 : 10)
         .background(isOpen ? Color.appSelectedRow : .clear, in: .leaf(7, 20))
+        .motion(Motion.color, value: isOpen)
+        .motion(value: session.generatingRecipeIDs.contains(recipe.id))
         .contentShape(.leaf(7, 20))
     }
 
@@ -238,7 +248,7 @@ struct RecipeRows: View {
     }
 
     private func stopPicking() {
-        withAnimation { editMode = .inactive }
+        withAnimation(reduceMotion ? nil : .default) { editMode = .inactive }
     }
 
     private func open(_ recipe: SavedRecipe) {

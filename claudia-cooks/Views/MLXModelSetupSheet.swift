@@ -55,6 +55,8 @@ struct MLXModelSetupSheet: View {
                 .fill(Color.appBackground)
                 .shadow(color: .black.opacity(0.25), radius: 30, y: 14)
         }
+        .motion(value: isDownloading)
+        .motion(value: downloadError)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
     }

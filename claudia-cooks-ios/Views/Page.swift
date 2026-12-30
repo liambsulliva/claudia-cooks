@@ -170,7 +170,7 @@ struct CardChoice: View {
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                if isPicked { PickedMark() }
+                PickedMark(isPicked: isPicked)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -182,11 +182,17 @@ struct CardChoice: View {
     }
 }
 
+//* keeps its room while it is hidden, so a pick never moves the words beside it
 struct PickedMark: View {
+    let isPicked: Bool
+
     var body: some View {
         Image(systemName: "checkmark")
             .font(.system(size: 16, weight: .bold))
             .foregroundStyle(Color.appGood)
+            .scaleEffect(isPicked ? 1 : 0.6)
+            .opacity(isPicked ? 1 : 0)
+            .motion(value: isPicked)
             .accessibilityHidden(true)
     }
 }
@@ -194,7 +200,7 @@ struct PickedMark: View {
 struct CardRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Color.appFaint : .clear)
+            .background(Color.appFaint.opacity(configuration.isPressed ? 1 : 0).motion(Motion.color, value: configuration.isPressed))
     }
 }
 
@@ -224,7 +230,7 @@ struct ActionButtonStyle: ButtonStyle {
             .frame(maxWidth: isWide ? .infinity : nil, minHeight: isWide ? 54 : 44)
             .background(kind == .main ? Color.appOn : kind == .bare ? .clear : .appFaint, in: shape)
             .contentShape(shape)
-            .opacity(isEnabled ? 1 : 0.5)
+            .dimmed(!isEnabled, to: 0.5)
             .modifier(PressScale(isPressed: configuration.isPressed))
     }
 }

@@ -35,7 +35,7 @@ struct FrameworkGrid: View {
                     } label: {
                         FrameworkCard(framework: framework)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.press)
                 }
             }
 

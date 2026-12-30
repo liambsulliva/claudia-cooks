@@ -38,6 +38,11 @@ struct RecipeView: View {
         HStack {
             BackButton(label: "Recipes")
             Spacer(minLength: 8)
+            if viewModel.recipeMarkdown.isEmpty, viewModel.recipeImport == nil {
+                // a blank page has no label to name its framework
+                Heading(viewModel.framework.title, size: 20)
+                    .accessibilityAddTraits(.isHeader)
+            }
             RecipeAmountMenus(viewModel: viewModel)
             Spacer(minLength: 8)
             RecipeMoreMenu(session: session, onDelete: { path = [] })
@@ -56,7 +61,7 @@ private struct RecipeDrawer: View {
         let originals = libraryStore.originals(for: session)
 
         if originals.isEmpty {
-            IngredientSheet(viewModel: session.activeBuilder)
+            IngredientSheet(viewModel: session.activeBuilder, isModelInUse: !session.generatingRecipeIDs.isEmpty)
                 .ingredientDetails(session: session, onOpenRecipe: onClose)
         } else {
             OriginalSheet(files: originals)
@@ -78,10 +83,12 @@ struct PaperColumn: View {
             RecipePaper(session: session, onInspectChip: open)
             VStack(spacing: 8) {
                 TimerTags(onOpen: open)
-                PromptBar(viewModel: session.activeBuilder, drawer: drawer(libraryStore.originals(for: session)))
+                PromptBar(viewModel: session.activeBuilder, isModelInUse: !session.generatingRecipeIDs.isEmpty, drawer: drawer(libraryStore.originals(for: session)))
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
+            // the paper gives way first, or large text would run over the dock's other rows
+            .layoutPriority(1)
         }
         .sheet(item: $tapped) { tapped in
             ChipSheet(chip: tapped.chip, details: tapped.details)

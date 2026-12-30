@@ -48,11 +48,19 @@ private struct ChipGridFrame: UnalignedLayout {
 }
 
 struct IngredientCategorySection: View {
+    //* what the closures below answer from, so two sections can be compared
+    struct Chosen: Equatable {
+        var options: Set<String> = []
+        var customItems: [String] = []
+        var openMenuOption: String?
+    }
+
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let category: IngredientCategory
     @Binding var openVariantMenu: (category: IngredientCategory, option: String)?
+    var chosen = Chosen()
     let selectionState: (String) -> IngredientOptionSelectionState
     let selectionCount: Int
     let isAtCategoryCap: Bool
@@ -180,9 +188,11 @@ struct IngredientCategorySection: View {
                             : Color.appFaint,
                         in: .leafBadge
                     )
+                    .contentTransition(.numericText(value: Double(selectionCount)))
                     .accessibilityLabel("\(selectionCount) of \(category.maxSelectionCount) selected")
             }
         }
+        .motion(Motion.color, value: selectionCount)
     }
 
     @ViewBuilder
@@ -248,7 +258,7 @@ struct IngredientCategorySection: View {
                 tint: .appInk,
                 helpText: "Remove \(item) from this recipe."
             ) {
-                onRemoveCustomItem(item)
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { onRemoveCustomItem(item) }
             }
         }
         .padding(.leading, 8)
@@ -327,6 +337,20 @@ struct IngredientCategorySection: View {
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
             isAddingCustom = false
         }
+    }
+}
+
+//! everything a section shows from outside has to be compared, and its closures have to work for whichever recipe is open
+extension IngredientCategorySection: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.category == rhs.category
+            && lhs.chosen == rhs.chosen
+            && lhs.selectionCount == rhs.selectionCount
+            && lhs.isAtCategoryCap == rhs.isAtCategoryCap
+            && lhs.isAtTotalCap == rhs.isAtTotalCap
+            && lhs.customItems == rhs.customItems
+            && lhs.canAddCustomItem == rhs.canAddCustomItem
+            && lhs.suggestedOptions == rhs.suggestedOptions
     }
 }
 

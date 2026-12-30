@@ -30,6 +30,13 @@ for (markdown, html) in [
 }
 expect(MarkdownToHTML.convert("## The *end*\n- **a**\n* b\n\n1. ~~c~~\n<hr>"),
        "<h2>The <em>end</em></h2>\n<ul>\n<li><strong>a</strong></li>\n<li>b</li>\n</ul>\n<ol>\n<li><s>c</s></li>\n</ol>\n<hr>\n", "blocks")
+// a page's first h1 gets the framework's color and font, whichever way the file writes it
+for title in ["# Rice & *Peas*", "<h1>Rice &amp; <em>Peas</em></h1>"] {
+    expect(MarkdownToHTML.convert("\(title)\n\n# More"),
+           "<h1 class=\"recipe-title\">Rice &amp; <em>Peas</em></h1>\n<h1>More</h1>\n", "the title \(title)")
+}
+expect(MarkdownToHTML.convert("<h1 class=\"recipe-title\" style=\"color: #123456\">Rice</h1>\n\n# More"),
+       "<h1 class=\"recipe-title\" style=\"color: #123456\">Rice</h1>\n<h1>More</h1>\n", "a title the app wrote")
 for text in ["5*3 **x** ~~y~~ ~z", #"a\b <c>"#, "1 (14 oz) can"] {
     expect(MarkdownToHTML.convert(MarkdownToHTML.escapeMarkdown(text)), "<p>\(MarkdownToHTML.escapeHTML(text))</p>\n", "escaped \(text)")
 }
@@ -354,6 +361,6 @@ sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownTo
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $sources Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeWordDiff.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
-    Views/FrameworkBuildScreenLayout.swift Views/MarkdownRecipePreview.swift \
+    Views/FrameworkBuildScreenLayout.swift Utilities/SwitchPacer.swift Views/MarkdownRecipePreview.swift \
     "$out/main.swift" -o "$out/test"
 "$out/test"

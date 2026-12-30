@@ -85,8 +85,10 @@ private struct CopyRow: View {
             }
             Button { export.copy(field) } label: {
                 Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                    .contentTransition(.symbolEffect(.replace))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(isCopied ? Color.appGood : .appSecondaryText)
+                    .motion(value: isCopied)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
@@ -123,6 +125,7 @@ private struct LineRow: View {
                             UnevenRoundedRectangle.leaf(3, 9).strokeBorder(Color.appText.opacity(0.4), lineWidth: 1.5)
                         }
                     }
+                    .motion(Motion.color, value: line.isIncluded)
                     .frame(width: 44, height: 44)
                     .contentShape(.rect)
             }
@@ -139,7 +142,7 @@ private struct LineRow: View {
                     .foregroundStyle(line.doubt == nil ? Color.appSecondaryText : .appWarning)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .opacity(line.isIncluded ? 1 : 0.5)
+            .dimmed(!line.isIncluded, to: 0.5)
         }
         .padding(.leading, 6)
         .padding(.trailing, 16)

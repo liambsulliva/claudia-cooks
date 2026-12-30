@@ -10,6 +10,7 @@ struct PreferencesPage: View {
     @State private var isClearing = false
     @State private var error: String?
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -32,8 +33,8 @@ struct PreferencesPage: View {
                 }
                 // the button is in the footer, since a row is clipped to the rounded corners of its section
                 Section {
-                    ForEach(notes, id: \.self) { note in
-                        Text(note)
+                    ForEach(RecipePreferenceCache.listed(notes)) { note in
+                        Text(note.text)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
                             .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
@@ -67,6 +68,7 @@ struct PreferencesPage: View {
                     .listRowInsets(EdgeInsets())
                 }
             }
+            .motion(value: error)
             .listStyle(.insetGrouped)
             .contentMargins(.horizontal, 16)
             .contentMargins(.top, 16, for: .scrollContent)
@@ -90,6 +92,6 @@ struct PreferencesPage: View {
         } catch {
             self.error = error.localizedDescription
         }
-        withAnimation { notes = RecipePreferenceCache.cachedPreferenceBullets() }
+        withAnimation(reduceMotion ? nil : .default) { notes = RecipePreferenceCache.cachedPreferenceBullets() }
     }
 }

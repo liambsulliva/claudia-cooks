@@ -30,7 +30,7 @@ struct MeasurementUnitToggle: View {
             }
         }
         .fixedSize()
-        .opacity(isEnabled ? 1 : 0.45)
+        .dimmed(!isEnabled)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Measurement units")
     }

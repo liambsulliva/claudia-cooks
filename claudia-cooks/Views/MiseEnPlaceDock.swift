@@ -85,6 +85,7 @@ struct MiseEnPlaceDock: View {
                     resetSelectionsButton
                 }
             }
+            .motion(value: viewModel.recipeImport == nil)
 
             HStack(spacing: 12) {
                 macroCalculationsButton
@@ -122,12 +123,15 @@ struct MiseEnPlaceDock: View {
                 .help(models.selectedModelName)
 
                 HStack(spacing: 6) {
-                    primaryButton
+                    // the old button fades under the new one in the same place
+                    ZStack { primaryButton }
                     if viewModel.hasPendingRecipeEdit {
                         rejectAllButton
                     }
                 }
             }
+            .motion(value: primaryAction)
+            .motion(value: viewModel.hasPendingRecipeEdit)
         }
         .padding(10)
         .background {
@@ -305,7 +309,7 @@ struct MiseEnPlaceDock: View {
                     .foregroundStyle(Color.appInk)
                     .frame(width: 32, height: 32)
                     .background(framework.accentColor, in: .circle)
-                    .opacity(viewModel.canReviewPendingRecipeEdit ? 1 : 0.45)
+                    .dimmed(!viewModel.canReviewPendingRecipeEdit)
             }
             .buttonStyle(.pressFilled)
             .clickablePointer()
@@ -320,7 +324,7 @@ struct MiseEnPlaceDock: View {
                     .foregroundStyle(Color.appInk)
                     .frame(width: 32, height: 32)
                     .background(framework.accentColor, in: .circle)
-                    .opacity(canSubmitPrompt ? 1 : 0.45)
+                    .dimmed(!canSubmitPrompt)
             }
             .buttonStyle(.pressFilled)
             .clickablePointer()
@@ -360,8 +364,9 @@ struct MiseEnPlaceDock: View {
                 .foregroundStyle(Color.appText)
                 .frame(width: 32, height: 32)
                 .background(isRejectHovered ? Color.appText.opacity(0.2) : .appFaint, in: .leafAction)
+                .motion(Motion.color, value: isRejectHovered)
                 .contentShape(.leafAction)
-                .opacity(viewModel.canReviewPendingRecipeEdit ? 1 : 0.45)
+                .dimmed(!viewModel.canReviewPendingRecipeEdit)
         }
         .buttonStyle(.press)
         .clickablePointer()
@@ -477,6 +482,15 @@ struct MiseEnPlaceDock: View {
             return
         }
         action()
+    }
+}
+
+extension MiseEnPlaceDock: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.framework == rhs.framework
+            && lhs.viewModel === rhs.viewModel
+            && lhs.isModelInUse == rhs.isModelInUse
+            && lhs.heightLimit == rhs.heightLimit
     }
 }
 

@@ -126,6 +126,7 @@ private struct ThemePickerRow: View {
                     .foregroundStyle(Color.appText)
             }
         }
+        .motion(value: isKept)
         .padding(.horizontal, 8)
         .frame(height: 34)
         .contentShape(.leafChip)

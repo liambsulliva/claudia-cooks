@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Metal
+import Synchronization
 import TurboFieldfare
 
 public enum ServerInferenceEvent: Equatable, Sendable {
@@ -300,7 +301,13 @@ public actor ServerCoordinator {
     }
 
     private let queueLimit: Int
-    private var admittedCount = 0
+    private var admittedCount = 0 {
+        didSet {
+            let count = admittedCount
+            admitted.withLock { $0 = count }
+        }
+    }
+    private nonisolated let admitted = Mutex(0)
     private var active = false
     private var waiters: [Waiter] = []
     private var shuttingDown = false
@@ -382,6 +389,9 @@ public actor ServerCoordinator {
             waiter.continuation.resume(throwing: CancellationError())
         }
     }
+
+    //* false while a request runs or waits, including a cancelled one that hasn't ended yet
+    public nonisolated var isIdle: Bool { admitted.withLock { $0 == 0 } }
 
     public var queuedCount: Int { waiters.count }
     public var isActive: Bool { active }
@@ -527,6 +537,9 @@ public actor ServerModelSession: ServerInferenceBackend {
     private let promptCacheMode: ServerPromptCacheMode
     private let promptCacheDomain: ServerPromptCacheDomain
     private var promptCache = ServerPromptCache()
+    //! an actor lets a second call in at every await, and two requests at once overwrite each other's KV cache
+    private let turns = ServerCoordinator(queueLimit: 64)
+    public nonisolated var isIdle: Bool { turns.isIdle }
     public nonisolated let visionCapability: String
     private let visionRuntime: VisionRuntime?
     private let visionResidencyPolicy: VisionResidencyPolicy
@@ -918,6 +931,13 @@ public actor ServerModelSession: ServerInferenceBackend {
     }
 
     public func generate(
+        _ prepared: ServerPreparedRequest,
+        onEvent: @escaping @Sendable (ServerInferenceEvent) -> Void
+    ) async throws -> ServerCompletion {
+        try await turns.run { try await self.generateAlone(prepared, onEvent: onEvent) }
+    }
+
+    private func generateAlone(
         _ prepared: ServerPreparedRequest,
         onEvent: @escaping @Sendable (ServerInferenceEvent) -> Void
     ) async throws -> ServerCompletion {

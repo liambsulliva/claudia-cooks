@@ -17,6 +17,7 @@ struct RootView: View {
     @State private var session: RecipeSessionController
     @State private var path: [AppScreen] = []
     @State private var hasSheet = false
+    @State private var recipePages = RecipePages()
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.scenePhase) private var scenePhase
@@ -35,16 +36,23 @@ struct RootView: View {
 
     var body: some View {
         screens
+            .environment(\.recipePages, recipePages)
             .foregroundStyle(Color.appText)
             .tint(.appText)
             .modifier(ModelDownloadPage(session: session, setup: session.mlxSetup, isSheet: widthClass == .regular, waits: hasSheet))
             .task {
                 ModelDownload.shared.attach(to: session.mlxSetup)
+                UnfinishedPrompts.shared.follow(session)
                 #if DEBUG
                 path = StartScreen.chosen?.open(in: session, library: libraryStore) ?? path
                 #endif
             }
             .task { await FirstUse.prepare(for: libraryStore) }
+            .task {
+                //! the first web view holds the main thread while WebKit sets itself up, so this waits until nobody is touching the screen
+                guard (try? await Task.sleep(for: .seconds(1))) != nil, await TouchWatch.quietMoment() else { return }
+                recipePages.fill(for: session.activeBuilder.framework)
+            }
             .onAppear { KitchenTimers.shared.appDidOpen() }
             .onChange(of: libraryStore.recipes) { previous, _ in
                 session.libraryDidChange(from: previous)
@@ -67,10 +75,12 @@ struct RootView: View {
                 UIApplication.shared.isIdleTimerDisabled = staysAwake
             }
             .onChange(of: coordinator.downloadProgress) { ModelDownload.shared.progressDidChange() }
+            // one of two windows can leave the screen alone, which says nothing about the app
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                UnfinishedPrompts.shared.appDidLeave()
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { libraryStore.flushPendingMarkdownSave() }
-                // iOS can end the waiting page while the app is in the background
-                if phase == .active, FirstUse.isPrepared { PaperPages.shared.prepare() }
             }
     }
 

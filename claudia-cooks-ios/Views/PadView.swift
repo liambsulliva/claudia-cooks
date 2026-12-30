@@ -33,6 +33,7 @@ struct PadView: View {
                         .transition(.move(edge: .leading))
                 }
                 detail(isWide: isWide, showsSidebarButton: !isOpen || !isWide)
+                    .motion(value: libraryStore.recipes.isEmpty)
                     .fixedBand(height: 150)
             }
             .overlay(alignment: .leading) {
@@ -116,7 +117,9 @@ struct PadView: View {
                         .frame(width: isWide ? 344 : 290)
                         .ignoresSafeArea(edges: .bottom)
                     PaperColumn(session: session, drawer: { originals in
-                        originals.isEmpty ? nil : PromptBar.Drawer(isOriginal: !showsOriginal) { showsOriginal.toggle() }
+                        originals.isEmpty ? nil : PromptBar.Drawer(isOriginal: !showsOriginal) {
+                            withAnimation(reduceMotion ? nil : Motion.swap) { showsOriginal.toggle() }
+                        }
                     })
                 }
                 .padding(.leading, 20)

@@ -52,6 +52,8 @@ struct ImportButton: View {
                     .foregroundStyle(Color.appWarning)
             }
         }
+        .motion(value: isLoading)
+        .motion(value: error)
         .fullScreenCover(isPresented: $isScanning) {
             DocumentCamera { scan, failure in
                 isScanning = false

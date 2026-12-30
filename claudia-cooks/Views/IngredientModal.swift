@@ -11,6 +11,7 @@ extension View {
     func ingredientModalHost(
         viewModel: RecipeBuilderViewModel,
         recipes: [SavedRecipe],
+        recipeID: UUID? = nil,
         onOpenRecipe: @escaping (SavedRecipe) -> Void,
         onShowInGraph: (() -> Void)? = nil
     ) -> some View {
@@ -18,6 +19,7 @@ extension View {
             IngredientModalHost(
                 viewModel: viewModel,
                 recipes: recipes,
+                recipeID: recipeID,
                 onOpenRecipe: onOpenRecipe,
                 onShowInGraph: onShowInGraph
             )
@@ -28,6 +30,7 @@ extension View {
 private struct IngredientModalHost: ViewModifier {
     let viewModel: RecipeBuilderViewModel
     let recipes: [SavedRecipe]
+    let recipeID: UUID?
     let onOpenRecipe: (SavedRecipe) -> Void
     let onShowInGraph: (() -> Void)?
 
@@ -47,6 +50,8 @@ private struct IngredientModalHost: ViewModifier {
                         onOpenRecipe: onOpenRecipe,
                         onShowInGraph: onShowInGraph
                     )
+                    //! only on the modal, since around the window a new recipe made every chip check its environment again
+                    .transformEnvironment(\.ingredientContextRecipeID) { if let recipeID { $0 = recipeID } }
                     .transition(.opacity)
                 }
             }
@@ -133,15 +138,20 @@ private struct IngredientModal: View {
                 .padding(.top, 20)
                 .padding(.bottom, 16)
 
-            ViewThatFits(in: .vertical) {
-                details(usage, accent: accent)
-
-                ScrollView {
+            ZStack(alignment: .top) {
+                ViewThatFits(in: .vertical) {
                     details(usage, accent: accent)
+
+                    ScrollView {
+                        details(usage, accent: accent)
+                    }
                 }
+                // a new identity puts the next ingredient's details back at the top
+                .id(identity.name)
+                .transition(.opacity)
             }
-            // a new identity puts the next ingredient's details back at the top
-            .id(identity.name)
+            // longer details on their way out would hang over the edge of a shorter card
+            .clipped()
 
             if selected != nil || onShowInGraph != nil {
                 Divider()
@@ -162,6 +172,8 @@ private struct IngredientModal: View {
         .accessibilityLabel(identity.name)
         .accessibilityAddTraits(.isModal)
         .frame(maxHeight: 620)
+        .motion(value: identity.name)
+        .motion(value: selected == nil)
     }
 
     private func details(_ usage: IngredientLibraryUsage, accent: Color) -> some View {
