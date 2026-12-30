@@ -107,6 +107,9 @@ enum RecipeUnitConverter {
         var converted = ingredient
         if let quantity = ingredient.quantity, !quantity.trimmingCharacters(in: .whitespaces).isEmpty {
             converted.quantity = convertAmount(in: quantity, to: system)
+            if let language = ingredient.language, converted.quantity != quantity {
+                converted.quantity = converted.quantity.map { RecipeLanguageLines.amount($0, in: language) }
+            }
         } else {
             converted.name = convertAmount(in: ingredient.name, to: system)
         }

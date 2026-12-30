@@ -155,6 +155,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
 
             if !partial.ingredientEntries.isEmpty {
                 recipe.applyStructuredIngredientEntries(partial.ingredientEntries)
+                recipe.write(in: language)
             }
             onPartialResponse?(recipe)
         }
@@ -165,6 +166,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         }
 
         recipe.applyStructuredIngredientEntries(ingredientsRecipe.ingredientEntries)
+        recipe.write(in: language)
         let servings = ingredientsRecipe.macros?.servings.flatMap { $0 > 0 ? $0 : nil }
         onPartialResponse?(recipe)
 
@@ -291,19 +293,20 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             throw MLXClientError.invalidRecipeEditPayload
         }
 
-        let patch = RecipeEditToolCallApplier.apply(toolCalls, to: recipe)
+        let asksForLanguage = language.requested(in: editPrompt) != nil
+        let patch = RecipeEditToolCallApplier.apply(toolCalls, to: recipe, in: language, asksForLanguage: asksForLanguage)
         guard !patch.changes.isEmpty else { return patch }
         guard patch.recipe.hasMinimumRecipeContent else {
             throw MLXClientError.invalidRecipeEditPayload
         }
 
         // a translation renames every food, so none of them is left over
-        guard language.requested(in: editPrompt) == nil, let leftovers = RecipeEditLeftovers(before: recipe, after: patch.recipe) else {
+        guard !asksForLanguage, let leftovers = RecipeEditLeftovers(before: recipe, after: patch.recipe) else {
             return patch
         }
         do {
             let request = sanitizePromptText(leftovers.request(asking: RecipeEditLeftovers.toolReply))
-            return patch.fixing(leftovers, with: try await editCalls(from: session, to: request, editing: patch.recipe))
+            return patch.fixing(leftovers, with: try await editCalls(from: session, to: request, editing: patch.recipe), in: language)
         } catch {
             try Task.checkCancellation()
             return patch

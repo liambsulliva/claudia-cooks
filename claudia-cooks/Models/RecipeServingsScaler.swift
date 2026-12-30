@@ -207,7 +207,7 @@ enum RecipeServingsScaler {
     private static let shares: Set<String> = ["each", "per", "apiece"]
 
     //* a number at the start of a word, so the 2 in 1.25, 9x13 or step2 is no amount of its own
-    private static func opensAmount(at index: String.Index, in text: String) -> Bool {
+    static func opensAmount(at index: String.Index, in text: String) -> Bool {
         let character = text[index]
         let isWord = character.isLetter && RecipeNumber.isWord(String(text[index...].prefix(while: \.isLetter)))
         guard (character.isASCII && character.isNumber) || RecipeNumber.fractions[character] != nil || isWord else {

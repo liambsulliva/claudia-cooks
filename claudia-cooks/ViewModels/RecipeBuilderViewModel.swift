@@ -1571,8 +1571,10 @@ final class RecipeBuilderViewModel {
             // a line that would read differently from its parts, such as "a lemon", stays in one piece
             if typed.displayLine != line { typed = GeneratedIngredient(name: line) }
             // only the amount changed, so keep the variant
-            var sameIngredient = take {
-                GeneratedIngredient(quantity: typed.quantity, name: $0.name, variant: $0.variant).displayLine == typed.displayLine
+            var sameIngredient = take { stored in
+                var changed = stored
+                changed.quantity = typed.quantity
+                return changed.displayLine == typed.displayLine
             }
             sameIngredient?.quantity = typed.quantity
             return sameIngredient ?? typed

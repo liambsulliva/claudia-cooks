@@ -365,7 +365,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             }
 
             if var partial = RecipeResponseParser.recipe(from: accumulated, isComplete: false) {
-                partial.language = language
+                partial.write(in: language)
                 didEmitFirstPartial = true
                 lastParseInstant = now
                 onPartialResponse(partial)
@@ -384,7 +384,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         }
 
         recipe.syncIngredientsFromEntries()
-        recipe.language = language
+        recipe.write(in: language)
 
         //! prefer deterministic USDA totals when coverage is high, falling back to the model's N: estimate
         let servings = recipe.macros?.servings ?? RecipeMacros.parseServings(fromLineFormat: completion.content)
@@ -421,6 +421,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         let connection = try await serverController.ensureRunning()
         let currentHash = Self.recipeHash(for: recipe)
+        let asksForLanguage = language.requested(in: editPrompt) != nil
 
         let shownRecipe = Self.sanitizeUntrustedInput(RecipeEditPrompt.shown(recipe))
         // an edit can be a whole recipe when it changes everything, and one typed by hand can be longer than the model writes
@@ -463,7 +464,9 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             }
 
             lastParsedPrefixCount = completePrefix.count
-            guard let partialPatch = Self.partialEditPatch(fromCompleteLines: completePrefix, applyingTo: recipe),
+            guard let partialPatch = Self.partialEditPatch(
+                fromCompleteLines: completePrefix, applyingTo: recipe, in: language, asksForLanguage: asksForLanguage
+            ),
                   partialPatch.changes != lastEmittedChanges else {
                 return
             }
@@ -484,7 +487,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             throw TurboFieldfareError.invalidRecipeEditPayload
         }
 
-        let patch = RecipeEditToolCallApplier.apply(calls, to: recipe)
+        let patch = RecipeEditToolCallApplier.apply(calls, to: recipe, in: language, asksForLanguage: asksForLanguage)
         guard !patch.changes.isEmpty else {
             return patch
         }
@@ -499,9 +502,9 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         var messages = requestMessages + [ChatMessage(role: "assistant", content: completion.content)]
         var tokenCount = completion.metrics.promptTokens + completion.metrics.completionTokens
         // a translation renames every food, so none of them is left over
-        if language.requested(in: editPrompt) == nil, let leftovers = RecipeEditLeftovers(before: recipe, after: patch.recipe) {
+        if !asksForLanguage, let leftovers = RecipeEditLeftovers(before: recipe, after: patch.recipe) {
             onPartialPatch?(patch)
-            if let retry = try await fixLeftovers(leftovers, in: patch, after: messages, tokenCount: tokenCount, connection: connection) {
+            if let retry = try await fixLeftovers(leftovers, in: patch, language: language, after: messages, tokenCount: tokenCount, connection: connection) {
                 (fixed, messages, tokenCount) = (retry.patch, retry.messages, retry.tokenCount)
             }
         }
@@ -523,6 +526,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     private func fixLeftovers(
         _ leftovers: RecipeEditLeftovers,
         in patch: RecipeEditPatchResult,
+        language: RecipeGenerationLanguage,
         after messages: [ChatMessage],
         tokenCount: Int,
         connection: ModelConnection
@@ -545,7 +549,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         logMetrics(completion.metrics, phase: "edit_leftovers")
         guard !completion.isCutOff else { return nil }
         return (
-            patch.fixing(leftovers, with: RecipeResponseParser.edits(from: completion.content, to: patch.recipe)),
+            patch.fixing(leftovers, with: RecipeResponseParser.edits(from: completion.content, to: patch.recipe), in: language),
             messages + [ChatMessage(role: "assistant", content: completion.content)],
             completion.metrics.promptTokens + completion.metrics.completionTokens
         )
@@ -763,13 +767,15 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
     static func partialEditPatch(
         fromCompleteLines completeLines: String,
-        applyingTo recipe: GeneratedRecipe
+        applyingTo recipe: GeneratedRecipe,
+        in language: RecipeGenerationLanguage = .english,
+        asksForLanguage: Bool = false
     ) -> RecipeEditPatchResult? {
         let calls = RecipeLineFormatParser.parseEditLines(completeLines)
         guard !calls.isEmpty else {
             return nil
         }
-        let patch = RecipeEditToolCallApplier.apply(calls, to: recipe)
+        let patch = RecipeEditToolCallApplier.apply(calls, to: recipe, in: language, asksForLanguage: asksForLanguage, isComplete: false)
         guard !patch.changes.isEmpty, patch.recipe.hasMinimumRecipeContent else {
             return nil
         }
