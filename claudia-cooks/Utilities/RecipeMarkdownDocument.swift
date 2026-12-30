@@ -9,12 +9,15 @@ enum RecipePageScroll: Equatable, Sendable {
     case top
     case firstChange
     case offset(Double)
+    //* leaves the page where the reader has it
+    case stay
 
     fileprivate var attribute: String {
         switch self {
         case .top: "top"
         case .firstChange: "change"
         case .offset(let offset): String(offset)
+        case .stay: ""
         }
     }
 }
@@ -285,7 +288,7 @@ enum RecipeMarkdownDocument {
             document.addEventListener('pointerout', isolate);
 
             function readPart(element) {
-                return { text: element.textContent, motion: element.claudiaMotion };
+                return { text: element.textContent, motion: element.claudiaMotion, element: element };
             }
 
             //* lists the paragraphs and list items with their place under a heading and the parts they hold
@@ -364,6 +367,8 @@ enum RecipeMarkdownDocument {
 
             function compare(element, old, isStreaming) {
                 var text = element.textContent;
+                // a part that stayed on the page goes on with what it was doing
+                if (old && old.element === element) return;
                 if (!old) {
                     begin(element, 'entering', ENTER);
                 } else if (isRunning(old.motion) && (old.motion.mode === 'entering' || old.text === text)) {
@@ -446,6 +451,54 @@ enum RecipeMarkdownDocument {
 
     private static let updateBodyScript = """
         (function() {
+            //* notes the text each block was made from, before the page's scripts change it
+            function keepSources(blocks) {
+                blocks.forEach(function(block) {
+                    block.claudiaSource = block.outerHTML;
+                    if (block.matches('ul, ol')) keepSources(Array.from(block.children));
+                });
+            }
+
+            function isLead(block) { return block.matches('h1, .framework-label'); }
+
+            //* puts the new blocks in place of the old ones, and leaves each one that is the same alone
+            function writeBlocks(host, old, fresh) {
+                fresh.forEach(function(block, index) {
+                    var shown = old[index];
+                    if (!shown) {
+                        host.appendChild(block);
+                    } else if (shown.claudiaSource !== block.claudiaSource) {
+                        if (block.matches('ul, ol') && shown.tagName === block.tagName && shown.getAttribute('start') === block.getAttribute('start')) {
+                            shown.claudiaSource = block.claudiaSource;
+                            writeBlocks(shown, Array.from(shown.children), Array.from(block.children));
+                        } else {
+                            shown.replaceWith(block);
+                        }
+                    }
+                });
+                old.slice(fresh.length).forEach(function(block) { block.remove(); });
+            }
+
+            //* adds what a recipe being written has gained since the last update
+            //! rebuilding the whole page each time draws every line again, which stutters under a scroll
+            function writeParts(root, html) {
+                var host = root.querySelector(':scope > .recipe-body');
+                if (!host) return false;
+                var lead = Array.from(root.children).filter(function(block) { return block !== host; });
+                var rest = Array.from(host.children);
+                if (lead.concat(rest).some(function(block) { return !block.claudiaSource; })) return false;
+                var template = document.createElement('template');
+                template.innerHTML = html;
+                var fresh = Array.from(template.content.children);
+                var start = fresh.findIndex(function(block) { return !isLead(block); });
+                if (start < 0) start = fresh.length;
+                if (start !== lead.length) return false;
+                keepSources(fresh);
+                writeBlocks(root, lead, fresh.slice(0, start));
+                writeBlocks(host, rest, fresh.slice(start));
+                return true;
+            }
+
             window.claudiaUpdateBody = function(html, isInteractive, scrollTarget, drawChart, colors, isNewRecipe) {
                 var root = document.getElementById('claudia-content');
                 if (!root) {
@@ -462,14 +515,20 @@ enum RecipeMarkdownDocument {
                     document.documentElement.style.setProperty('--accent', colors.accent);
                     document.documentElement.style.setProperty('--fill', colors.fill);
                 }
-                root.innerHTML = html;
+                var scene = root.querySelector('.scene');
+                var isWriting = !isInteractive && !isNewRecipe && !drawChart && document.body.dataset.interactive === 'false';
+                if (!(isWriting && writeParts(root, html))) {
+                    root.innerHTML = html;
+                    keepSources(Array.from(root.children));
+                }
                 document.body.dataset.interactive = isInteractive ? 'true' : 'false';
                 document.body.dataset.scroll = scrollTarget || '';
                 if (window.claudiaArrange) {
                     window.claudiaArrange();
                 }
                 if (!isFirst || drawChart) window.claudiaMotion.play(root, drawChart);
-                if (window.claudiaInitScene) {
+                // a scene that stayed on the page already has its listeners
+                if (window.claudiaInitScene && !(scene && scene.isConnected)) {
                     window.claudiaInitScene();
                 }
                 if (window.claudiaApplyScroll) {

@@ -232,16 +232,18 @@ await motion("a streamed line", from: short, to: grown, streaming: true, """
     show(after);
     if (names('.is-entering') !== 'Rice|2 cups' || \(moving) !== 2) return names('.is-entering, .is-updating');
     if (delays('.is-entering') !== '0ms,0ms') return delays('.is-entering');
+    var chips = Array.from(document.querySelectorAll('.is-entering'));
+    var started = document.getAnimations().filter(function(a) { return a.animationName === 'rich-chip-enter'; });
     clock += 110;
     show(after);
-    if (names('.is-entering') !== 'Rice|2 cups' || delays('.is-entering') !== '-110ms,-110ms') return 'restarts ' + delays('.is-entering');
+    if (!chips.every(function(chip) { return chip.isConnected; })) return 'rebuilds a line that is the same';
+    if (delays('.is-entering') !== '0ms,0ms') return 'restarts ' + delays('.is-entering');
     var running = document.getAnimations().filter(function(a) { return a.animationName === 'rich-chip-enter'; });
-    var opacity = parseFloat(getComputedStyle(document.querySelector('.rich-chip.is-entering')).opacity);
-    if (running.length !== 2 || !(opacity > 0 && opacity < 1)) return 'does not resume part way, ' + opacity;
-    clock += 111;
-    show(after);
-    return \(moving) === 0 || 'goes on too long';
+    if (started.length !== 2 || running.length !== 2 || !running.every(function(a) { return started.includes(a); })) return 'starts the animation again';
+    return true;
     """)
+try await Task.sleep(for: .milliseconds(500))
+await check("return \(moving) === 0 || 'goes on too long';", "a streamed line comes to rest")
 await motion("an amount that grows as it streams", from: grown, to: grown.replacingOccurrences(of: "1 lb ", with: "1 lbs "), streaming: true,
              "show(after); return \(moving) === 0 || names('.is-updating');")
 await motion("a unit switch", from: plain, to: plain.replacingOccurrences(of: "2 cups rice", with: "470 ml rice").replacingOccurrences(of: "165°F", with: "74°C"), """

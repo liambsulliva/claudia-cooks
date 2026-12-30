@@ -329,11 +329,13 @@ struct MarkdownRecipePreview: View {
         let needsEditScript = shownDiff == nil
         let canPatchInPlace = coordinator.hasPage
             && (!effectiveInteractive || coordinator.loadedIncludesEditScript)
+        //! the page reports where it is scrolled to a moment late, so putting that back would pull it out from under a finger
+        let patchScroll: RecipePageScroll = if case .offset = scroll, coordinator.isDocumentLoaded { .stay } else { scroll }
         if canPatchInPlace,
            let patchScript = RecipeMarkdownDocument.updateBodyJavaScript(
                bodyHTML: bodyHTML,
                isInteractive: effectiveInteractive,
-               scroll: scroll,
+               scroll: patchScroll,
                drawChart: drawChart,
                framework: framework
            ) {
