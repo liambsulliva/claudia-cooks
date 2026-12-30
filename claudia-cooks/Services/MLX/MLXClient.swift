@@ -406,13 +406,15 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
     }
 
     //* nil when the phone app left the screen partway, so this part has to be written again
-    private func completeResponse(
+    //! runs away from the main thread, which only gets the few updates the page shows
+    @concurrent
+    private nonisolated func completeResponse(
         container: ModelContainer,
         instructions: String,
         userMessage: String,
         maxTokens: Int,
-        isWorthShowing: @Sendable (String) -> Bool,
-        onPartialText: (@Sendable (String) -> Void)?
+        isWorthShowing: @MainActor @Sendable (String) -> Bool,
+        onPartialText: (@MainActor @Sendable (String) -> Void)?
     ) async throws -> String? {
         let session = ChatSession(
             container,
@@ -437,11 +439,14 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             if let onPartialText {
                 let now = ContinuousClock.now
                 // the wait between updates starts with the first text the page can show
-                let isDue = lastPartialInstant.map { now - $0 >= .milliseconds(120) } ?? isWorthShowing(response)
-                if isDue {
-                    lastPartialInstant = now
+                if let lastPartialInstant, now - lastPartialInstant < .milliseconds(120) { continue }
+                let isFirst = lastPartialInstant == nil
+                let isShown = await MainActor.run { [response] in
+                    guard !isFirst || isWorthShowing(response) else { return false }
                     onPartialText(response)
+                    return true
                 }
+                if isShown { lastPartialInstant = now }
             }
         }
         //! a cancelled stream ends without throwing, so its text may be cut short
