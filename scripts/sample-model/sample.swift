@@ -281,6 +281,14 @@ struct TimedEdit: Codable {
     var afterFirst: String?
 }
 
+//* a reply's edits as the backend applies them
+func applied(_ reply: String, to recipe: GeneratedRecipe, for request: String) -> RecipeEditPatchResult {
+    let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: request)
+    return RecipeEditToolCallApplier.apply(
+        RecipeResponseParser.edits(from: reply, to: recipe), to: recipe, in: language, asksForLanguage: language.requested(in: request) != nil
+    )
+}
+
 func timeEdits(label: String, bases: [String]) async throws {
     let file = root.appendingPathComponent("build/edits-\(label).json")
     var timed = (try? JSONDecoder().decode([TimedEdit].self, from: Data(contentsOf: file))) ?? []
@@ -310,7 +318,7 @@ func timeEdits(label: String, bases: [String]) async throws {
                 run.seconds = (first.seconds ?? 0) + (second.run.seconds ?? 0)
                 if second.run.finish != "stop" { run.finish = second.run.finish }
             }
-            let firstPatch = second == nil ? nil : RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: text, to: recipe), to: recipe)
+            let firstPatch = second == nil ? nil : applied(text, to: recipe, for: request)
             // an edit line names its verb, so a numbered row means the recipe came back
             let rows = text.components(separatedBy: "\n").filter { $0.range(of: #"^\d+\. "#, options: .regularExpression) != nil }
             recipe = patch?.recipe ?? recipe
@@ -334,7 +342,7 @@ func replayEdits(label: String) throws {
         if before.macros?.servings == nil, let servings = RecipeResponseParser.recipe(from: saved(edit.base)!)?.macros?.servings {
             before.macros = RecipeMacros(servings: servings)
         }
-        var patch = RecipeEditToolCallApplier.apply(RecipeResponseParser.edits(from: edit.reply, to: before), to: before)
+        var patch = applied(edit.reply, to: before, for: edit.request)
         var edit = edit
         if let reply = edit.secondReply, let leftovers = RecipeEditLeftovers(before: before, after: patch.recipe) {
             edit.afterFirst = RecipeLineFormatParser.formatRecipe(patch.recipe)

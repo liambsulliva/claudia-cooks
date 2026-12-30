@@ -9,6 +9,8 @@ struct GeneratedIngredient: Codable, Equatable, Hashable, Sendable {
     var quantity: String?
     var name: String
     var variant: String?
+    //* the language its line is worded in, or nil for the English word order
+    var language: RecipeGenerationLanguage?
 
     private static let invalidNameTokens: Set<String> = [
         "[object object]",
@@ -28,6 +30,11 @@ struct GeneratedIngredient: Codable, Equatable, Hashable, Sendable {
 
     /// Markdown ingredient line: quantity, optional catalog variant, and name in natural reading order.
     var displayLine: String {
+        if let language {
+            let parts = [quantity, name, variant].map { ($0 ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
+            if parts[1].isEmpty { return "" }
+            if let line = RecipeLanguageLines.line(quantity: parts[0], name: parts[1], variant: parts[2], in: language) { return line }
+        }
         let phrase = naturalNamePhrase
         guard !phrase.isEmpty else {
             return ""
@@ -41,7 +48,7 @@ struct GeneratedIngredient: Codable, Equatable, Hashable, Sendable {
         if Self.trailingAmounts.contains(trimmedQuantity.lowercased()) {
             return "\(phrase), \(trimmedQuantity.lowercased())"
         }
-        return "\(trimmedQuantity) \(phrase)"
+        return RecipeLanguageLines.joined(trimmedQuantity, before: phrase)
     }
 
     // amounts that follow their ingredient, as in "salt, to taste"

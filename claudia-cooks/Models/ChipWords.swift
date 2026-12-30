@@ -118,9 +118,14 @@ struct ChipWords: Equatable, Sendable {
     func amount(_ number: String, _ unit: ChipMeasure.Unit, value: Double) -> String {
         let number = self.number(number)
         guard let forms = units[unit] else { return number + " " + unit.names[0] }
-        let name = forms[min(form(for: value, of: forms.count), forms.count - 1)]
+        let name = form(of: forms, value: value)
         return name.contains("#") ? name.replacing("#", with: number) : number + " " + name
     }
+
+    //* the unit's name beside that many, or nil for a unit the cards don't show
+    func name(of unit: ChipMeasure.Unit, value: Double) -> String? { units[unit].map { form(of: $0, value: value) } }
+
+    func form(of forms: [String], value: Double) -> String { forms[min(form(for: value, of: forms.count), forms.count - 1)] }
 
     //* one, few, many and a fraction for Slavic names, one and the rest for two names
     private func form(for value: Double, of count: Int) -> Int {

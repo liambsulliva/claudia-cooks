@@ -38,7 +38,9 @@ struct DiaryLine: Identifiable, Equatable {
         _ entry: GeneratedIngredient, id: Int, servings: Int, library: IngredientFactsLibrary, foods: FoodNutritionTable
     ) -> DiaryLine {
         var quantity = ModelText.withoutEmphasis(entry.quantity ?? "").trimmingCharacters(in: .whitespaces)
-        var written = ModelText.withoutEmphasis(GeneratedIngredient(name: entry.name, variant: entry.variant).displayLine)
+        var unmeasured = entry
+        unmeasured.quantity = nil
+        var written = ModelText.withoutEmphasis(unmeasured.displayLine)
         // bold around an amount hides it from the parser until the markup is gone
         if quantity.isEmpty, case let parsed = IngredientLineParser.parse(written), let amount = parsed.amount {
             (quantity, written) = (amount, parsed.name)

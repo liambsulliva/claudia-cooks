@@ -11,8 +11,10 @@ struct RecipeEditPatchResult: Equatable, Sendable {
     //* what a second look at the leftover lines changed, counted in the recipe the first changes make
     var fixes: [RecipeEditAppliedChange] = []
 
-    func fixing(_ leftovers: RecipeEditLeftovers, with calls: [RecipeEditToolCall]) -> RecipeEditPatchResult {
-        let fix = RecipeEditToolCallApplier.apply(leftovers.answering(calls), to: recipe)
+    func fixing(
+        _ leftovers: RecipeEditLeftovers, with calls: [RecipeEditToolCall], in language: RecipeGenerationLanguage = .english
+    ) -> RecipeEditPatchResult {
+        let fix = RecipeEditToolCallApplier.apply(leftovers.answering(calls), to: recipe, in: language)
         guard !fix.changes.isEmpty, fix.recipe.hasMinimumRecipeContent else { return self }
         return RecipeEditPatchResult(recipe: fix.recipe, changes: changes, fixes: fix.changes)
     }
@@ -330,9 +332,13 @@ enum RecipeEditToolCallApplier {
     }
 
     //* resolves all list ops against the pre-patch snapshot and builds each list in one pass
+    //* language is the one the new lines are in, and asksForLanguage says that the request named it
     static func apply(
         _ toolCalls: [RecipeEditToolCall],
-        to recipe: GeneratedRecipe
+        to recipe: GeneratedRecipe,
+        in language: RecipeGenerationLanguage = .english,
+        asksForLanguage: Bool = false,
+        isComplete: Bool = true
     ) -> RecipeEditPatchResult {
         var editedRecipe = recipe
         if editedRecipe.ingredientEntries.isEmpty, !editedRecipe.ingredients.isEmpty {
@@ -347,6 +353,9 @@ enum RecipeEditToolCallApplier {
         var servings: Int?
         var system: CookingMeasurementSystem?
 
+        let toolCalls = RecipeLanguageLines.edits(
+            toolCalls, of: editedRecipe, in: language, asksForLanguage: asksForLanguage, isComplete: isComplete
+        )
         for call in toolCalls {
             var name = normalizedToolName(call.name)
             // a model can write the Layers line as one more section
