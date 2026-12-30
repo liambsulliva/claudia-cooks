@@ -210,6 +210,31 @@ let richText = try await pageText()
 precondition(richText == shownText, richText)
 try await check("""
     (() => {
+        const target = document.querySelector('.rich-chip--time');
+        let clicks = 0;
+        function count() { clicks++; }
+        target.addEventListener('click', count);
+        function touch(type, x = 10) {
+            const event = new Event(type, { bubbles: true, cancelable: true });
+            const point = { identifier: 1, clientX: x, clientY: 10 };
+            event.touches = type === 'touchend' ? [] : [point];
+            event.changedTouches = [point];
+            return target.dispatchEvent(event);
+        }
+        touch('touchstart');
+        if (touch('touchend', 11) || clicks !== 1) return 'a tap must replace the delayed click';
+        touch('touchstart');
+        touch('touchmove', 30);
+        if (!touch('touchend') || clicks !== 1) return 'a drag opened the chip';
+        touch('touchstart');
+        touch('touchcancel');
+        if (!touch('touchend') || clicks !== 1) return 'a cancelled touch opened the chip';
+        target.removeEventListener('click', count);
+        return true;
+    })()
+    """)
+try await check("""
+    (() => {
         const lines = Array.from(document.querySelectorAll('li'));
         const height = item => item.getBoundingClientRect().height;
         const bare = lines.find(item => item.innerText === '1 lime');

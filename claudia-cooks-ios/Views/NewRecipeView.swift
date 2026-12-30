@@ -23,10 +23,11 @@ struct FrameworkGrid: View {
     let columns: Int
     let session: RecipeSessionController
     let onStart: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(spacing: 10) {
-            LazyVGrid(columns: Array(repeating: GridItem(spacing: 10), count: columns), spacing: 10) {
+            LazyVGrid(columns: Array(repeating: GridItem(spacing: 10), count: textSize.isAccessibilitySize ? columns - 1 : columns), spacing: 10) {
                 ForEach(RecipeFramework.allCases) { framework in
                     Button {
                         session.startRecipe(with: framework)
@@ -48,12 +49,10 @@ struct FrameworkGrid: View {
 
 private struct FrameworkCard: View {
     let framework: RecipeFramework
-    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // large text would run under the icon in the corner
-            if textSize.isAccessibilitySize { Color.clear.frame(height: 54) }
+            Spacer(minLength: 54)
             Heading(framework.title, size: 22, weight: 680)
             Text(framework.dishExamples)
                 .font(.footnote)

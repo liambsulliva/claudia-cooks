@@ -135,6 +135,16 @@ precondition(body(library.builder.recipeMarkdown) == written, "the text as writt
 precondition(!library.file.contains("\"original\""))
 
 // a unit switch and a servings change both come back after a relaunch
+let other = UUID()
+var secondRoast = roast
+secondRoast.title = "Another Roast"
+library.store.upsert(
+    sessionID: other, title: secondRoast.title, framework: .bowls,
+    recipeMarkdown: RecipeMarkdownRenderer.render(recipe: secondRoast, framework: .bowls),
+    selections: RecipeSelections(), ingredientEntries: secondRoast.ingredientEntries
+)
+let otherURL = library.store.fileURL(for: library.store.recipe(for: other)!)!
+let otherDocument = try Data(contentsOf: otherURL)
 await library.scale(8)
 library.builder.switchRecipeUnits(to: .usCustomary)
 await settle()
@@ -142,6 +152,9 @@ let customary = body(library.builder.recipeMarkdown)
 library.launch()
 precondition(body(library.builder.recipeMarkdown) == customary && library.builder.originalRecipeServings == 4)
 precondition(library.builder.recipeMeasurementSystem == .usCustomary)
+let otherAfterConversion = try Data(contentsOf: otherURL)
+precondition(library.store.recipe(for: other)?.title == secondRoast.title)
+precondition(otherAfterConversion == otherDocument, "converting the open recipe changed a second file")
 await library.scale(4)
 library.builder.switchRecipeUnits(to: .metric)
 await settle()

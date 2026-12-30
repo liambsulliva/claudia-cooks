@@ -11,6 +11,7 @@ struct TimerTags: View {
 
     private let store = KitchenTimers.shared
     @State private var isSpread = false
+    @State private var contentHeight: CGFloat = 220
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     //* the finished ones first, then the next to end, then the paused ones
@@ -42,14 +43,22 @@ struct TimerTags: View {
                     .accessibilityHint("Shows all of them")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { isSpread = true }
+            } else if isSpread, timers.count > 2 {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(timers) { tag($0) }
+                    }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                }
+                .frame(height: min(240, contentHeight))
+                .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y < -32 } action: { _, pulled in
+                    if pulled { isSpread = false }
+                }
+                .accessibilityAction(named: "Collapse timers") { isSpread = false }
             } else if !timers.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(timers) { tag($0) }
                 }
-                // a pull down piles them up again
-                .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { drag in
-                    if timers.count > 2, drag.translation.height > 30 { isSpread = false }
-                })
             }
         }
         .animation(reduceMotion ? nil : .spring(response: 0.3, dampingFraction: 0.82), value: isSpread)
@@ -124,6 +133,8 @@ private struct TimerTag: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(words.timer), \(timer.line)")
                 .accessibilityValue(isFinished ? words.done : ChipDuration.split(left.rounded(.up), words: words))
+                .accessibilityShowsLargeContentViewer { Text("\(ChipDuration.clock(left)) \(timer.line)") }
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
 
                 Button { store.remove(timer) } label: {
                     Image(systemName: "xmark")

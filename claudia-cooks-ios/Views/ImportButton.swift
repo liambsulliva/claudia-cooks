@@ -53,9 +53,15 @@ struct ImportButton: View {
             }
         }
         .fullScreenCover(isPresented: $isScanning) {
-            DocumentCamera { pages in
+            DocumentCamera { scan, failure in
                 isScanning = false
-                importPictures(pages.map { (nil, $0) })
+                error = failure?.localizedDescription
+                guard let scan else { return }
+                Task {
+                    await importPictures(count: scan.pageCount) { index in
+                        ("jpg", scan.imageOfPage(at: index).jpegData(compressionQuality: 0.85))
+                    }
+                }
             }
             .ignoresSafeArea()
         }
@@ -63,53 +69,59 @@ struct ImportButton: View {
         .onChange(of: photos) { _, picked in
             guard !picked.isEmpty else { return }
             photos = []
-            Task { await load(picked) }
+            Task {
+                await importPictures(count: picked.count) { index in
+                    let item = picked[index]
+                    let data = try await item.loadTransferable(type: Data.self)
+                    return (item.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg", data)
+                }
+            }
         }
         .fileImporter(
             isPresented: $isChoosingFiles,
             allowedContentTypes: RecipeSourceKind.contentTypes,
             allowsMultipleSelection: true
         ) { result in
-            guard let files = try? result.get(), !files.isEmpty else { return }
-            onImport(files)
+            switch result {
+            case .success(let files):
+                guard !files.isEmpty else { return }
+                error = nil
+                onImport(files)
+            case .failure(let failure):
+                error = failure.localizedDescription
+            }
         }
     }
 
-    private func load(_ picked: [PhotosPickerItem]) async {
+    private func importPictures(count: Int, load: (Int) async throws -> (String, Data?)) async {
+        guard count > 0 else { return }
+        error = nil
         isLoading = true
         defer { isLoading = false }
-        var pictures: [(String?, Data)] = []
-        for item in picked {
-            guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
-            pictures.append((item.supportedContentTypes.first?.preferredFilenameExtension, data))
-        }
-        importPictures(pictures)
-    }
-
-    //* the library keeps its own copy of each picture, so these files only live until it has them
-    private func importPictures(_ pictures: [(fileExtension: String?, data: Data)]) {
-        error = nil
-        guard !pictures.isEmpty else { return }
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: folder) }
+        var files: [URL] = []
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let files = try pictures.enumerated().map { index, picture in
-                let file = folder.appending(path: "Photo \(index + 1).\(picture.fileExtension ?? "jpg")")
-                try picture.data.write(to: file)
-                return file
+            for index in 0..<count {
+                let (ext, data) = try await load(index)
+                guard let data, !data.isEmpty, RecipeSourceKind(fileExtension: ext) == .photo else {
+                    throw RecipeImportError.unreadable
+                }
+                let file = folder.appending(path: "Photo \(index + 1).\(ext)")
+                try data.write(to: file)
+                files.append(file)
             }
             onImport(files)
         } catch {
-            self.error = "The photos couldn't be saved. \(error.localizedDescription)"
+            self.error = "Claudia couldn't load photo \(files.count + 1) of \(count), so the import stopped."
         }
     }
 }
 
 //* Apple's document camera, which finds the edges of a page and takes several
 private struct DocumentCamera: UIViewControllerRepresentable {
-    //* the pages as JPEG, or none when it was closed
-    let onFinish: ([Data]) -> Void
+    let onFinish: (VNDocumentCameraScan?, Error?) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }
 
@@ -122,22 +134,22 @@ private struct DocumentCamera: UIViewControllerRepresentable {
     func updateUIViewController(_ camera: VNDocumentCameraViewController, context: Context) {}
 
     final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
-        let onFinish: ([Data]) -> Void
+        let onFinish: (VNDocumentCameraScan?, Error?) -> Void
 
-        init(onFinish: @escaping ([Data]) -> Void) {
+        init(onFinish: @escaping (VNDocumentCameraScan?, Error?) -> Void) {
             self.onFinish = onFinish
         }
 
         func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) {
-            onFinish((0..<scan.pageCount).compactMap { scan.imageOfPage(at: $0).jpegData(compressionQuality: 0.85) })
+            onFinish(scan, nil)
         }
 
         func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
-            onFinish([])
+            onFinish(nil, nil)
         }
 
         func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFailWithError error: Error) {
-            onFinish([])
+            onFinish(nil, error)
         }
     }
 }

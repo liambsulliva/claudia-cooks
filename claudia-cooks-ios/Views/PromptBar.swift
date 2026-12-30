@@ -20,6 +20,7 @@ struct PromptBar: View {
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
     @FocusState private var isFocused: Bool
 
     //* a missing model has its own page, which sending a prompt opens
@@ -38,7 +39,7 @@ struct PromptBar: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: textSize.isAccessibilitySize || viewModel.hasPendingRecipeEdit || viewModel.isGenerating ? .center : .bottom, spacing: 8) {
                 if viewModel.recipeImport != nil {
                     ReadingStatus(viewModel: viewModel)
                 } else if viewModel.isGenerating {
@@ -62,6 +63,7 @@ struct PromptBar: View {
     private var prompt: some View {
         let isEditing = viewModel.acceptsEditPrompts
         let placeholder = isEditing ? "Change the recipe" : "What are you cooking?"
+        let shortPrompt = isEditing ? "Edit" : "Prompt"
         let limit = isEditing ? RecipeSelections.maxEditPromptLength : RecipeSelections.maxGenerationPromptLength
 
         if let drawer {
@@ -87,10 +89,11 @@ struct PromptBar: View {
                     }
                 }
             ),
-            prompt: Text(placeholder).foregroundStyle(Color.appSecondaryText),
+            prompt: Text(textSize >= .xxLarge ? shortPrompt : placeholder).foregroundStyle(Color.appSecondaryText),
             axis: .vertical
         )
-        .lineLimit(1...4)
+        .lineLimit(1...(textSize.isAccessibilitySize ? 2 : 4))
+        .accessibilityLabel(placeholder)
         .focused($isFocused)
         .padding(.leading, drawer == nil ? 10 : 0)
         .padding(.vertical, 11)
@@ -125,6 +128,7 @@ struct PromptBar: View {
                 if count > 0 {
                     Text("\(count)")
                         .font(.caption.weight(.semibold).monospacedDigit())
+                        .dynamicTypeSize(...DynamicTypeSize.large)
                         .foregroundStyle(Color(nsColor: ThemeColor.hex(0xFFF8E8).nsColor))
                         .padding(.horizontal, 5)
                         .frame(minWidth: 19, minHeight: 19)
@@ -161,7 +165,9 @@ struct PromptBar: View {
     private func review(_ change: RecipeEditPendingChange) -> some View {
         let count = viewModel.pendingRecipeEdit?.changes.count ?? 0
 
-        Text(count == 1 ? "1 change left" : "\(count) changes left")
+        let label = count == 1 ? "1 change left" : "\(count) changes left"
+        Text(textSize.isAccessibilitySize ? "\(count) left" : label)
+            .accessibilityLabel(label)
             .font(.body.weight(.semibold))
             .contentTransition(.numericText())
             .padding(.leading, 12)
@@ -234,7 +240,7 @@ private struct WritingStatus: View {
     }
 
     private func status(at date: Date) -> String {
-        if pause.isCoolingDown { return "Paused until your phone cools down" }
+        if pause.isCoolingDown { return "Paused until your \(UIDevice.current.model) cools down" }
         if viewModel.activeEditPrompt != nil { return "Keep the app open" }
         return "Keep the app open, about \(EngineLog.shared.minutesLeft(at: date)) min left"
     }

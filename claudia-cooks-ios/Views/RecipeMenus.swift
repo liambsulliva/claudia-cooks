@@ -10,6 +10,7 @@ struct RecipeAmountMenus: View {
     let viewModel: RecipeBuilderViewModel
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
+    @Environment(\.horizontalSizeClass) private var widthClass
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var preferredMeasurementSystem: CookingMeasurementSystem?
 
@@ -20,6 +21,11 @@ struct RecipeAmountMenus: View {
                 unitsMenu
             }
             .font(.subheadline.weight(.semibold))
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .onChange(of: preferredMeasurementSystem) { _, system in
+                guard widthClass == .regular, let system, system != viewModel.recipeMeasurementSystem else { return }
+                convert(to: system)
+            }
         }
     }
 
@@ -31,37 +37,52 @@ struct RecipeAmountMenus: View {
                 }
             }
         } label: {
-            Text(ServingCounts.title(servings))
-                .padding(.horizontal, 10)
-                .frame(minHeight: 44)
-                .contentShape(.rect)
+            ViewThatFits(in: .horizontal) {
+                Text(ServingCounts.title(servings)).fixedSize()
+                Label("\(servings)", systemImage: "person.2")
+                    .labelStyle(.titleAndIcon)
+            }
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .contentShape(.rect)
         }
         .disabled(!viewModel.canScaleRecipeServings)
         .accessibilityLabel("Servings")
         .accessibilityValue("\(servings)")
+        .accessibilityShowsLargeContentViewer { Text(ServingCounts.title(servings)) }
     }
 
     private var unitsMenu: some View {
-        let system = viewModel.recipeMeasurementSystem ?? preferredMeasurementSystem
+        let fallback: CookingMeasurementSystem = Locale.current.measurementSystem == .us ? .usCustomary : .metric
+        let system = viewModel.isRecipeInMixedUnits ? nil : viewModel.recipeMeasurementSystem ?? preferredMeasurementSystem ?? fallback
 
         return Menu {
-            Picker("Units", selection: Binding(get: { system }, set: switchUnits)) {
-                ForEach(CookingMeasurementSystem.allCases) { system in
-                    Text(system.settingsTitle).tag(Optional(system))
+            if let system {
+                Picker("Units", selection: Binding(get: { system }, set: switchUnits)) {
+                    ForEach(CookingMeasurementSystem.allCases) { unit in
+                        Text(unit.settingsTitle).tag(unit)
+                    }
+                }
+            } else {
+                ForEach(CookingMeasurementSystem.allCases) { unit in
+                    Button(unit.settingsTitle) { switchUnits(to: unit) }
                 }
             }
         } label: {
-            Text(viewModel.isRecipeInMixedUnits ? "Mixed" : system == .metric ? "Metric" : "US")
+            Text(system == nil ? "Mixed" : system == .metric ? "Metric" : "US")
                 .foregroundStyle(Color.appInk)
+                .fixedSize()
                 .padding(.horizontal, 12)
                 .frame(minHeight: 32)
                 .background(Color.appOn, in: .capsule)
                 .frame(minHeight: 44)
                 .contentShape(.rect)
         }
-        .disabled(!viewModel.canSwitchRecipeUnits)
+        .disabled(!viewModel.canSwitchRecipeUnits || viewModel.promptError != nil)
         .accessibilityLabel("Units")
         .accessibilityValue(system?.settingsTitle ?? "Mixed")
+        .accessibilityShowsLargeContentViewer { Text(system?.settingsTitle ?? "Mixed") }
     }
 
     private func scale(to servings: Int) {
@@ -71,9 +92,14 @@ struct RecipeAmountMenus: View {
         viewModel.scaleRecipeServings(to: servings)
     }
 
-    private func switchUnits(to system: CookingMeasurementSystem?) {
-        guard let system, viewModel.canSwitchRecipeUnits else { return }
+    private func switchUnits(to system: CookingMeasurementSystem) {
+        guard viewModel.canSwitchRecipeUnits, viewModel.promptError == nil else { return }
         preferredMeasurementSystem = system
+        convert(to: system)
+    }
+
+    private func convert(to system: CookingMeasurementSystem) {
+        guard viewModel.canSwitchRecipeUnits else { return }
         libraryStore.flushPendingMarkdownSave()
         viewModel.switchRecipeUnits(to: system)
     }
@@ -85,7 +111,7 @@ struct RecipeMoreMenu: View {
     var onDelete: () -> Void = {}
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
-    @State private var isRenaming = false
+    @State private var renamed: SavedRecipe?
     @State private var newTitle = ""
     @State private var deleted: SavedRecipe?
     @State private var diaryExport = DiaryExport()
@@ -99,8 +125,8 @@ struct RecipeMoreMenu: View {
                 Button("MyFitnessPal", image: .brandMyfitnesspal, action: sendToDiary)
                     .disabled(!session.activeBuilder.canSendToDiary)
                 Button("Rename", systemImage: "pencil") {
-                    newTitle = recipe.title
-                    isRenaming = true
+                    newTitle = session.listTitle(for: recipe)
+                    renamed = recipe
                 }
                 .disabled(session.isBusy(recipe.id))
                 Button("Delete", systemImage: "trash", role: .destructive) { deleted = recipe }
@@ -115,15 +141,8 @@ struct RecipeMoreMenu: View {
         #if DEBUG
         .onAppear { if StartScreen.chosen == .diary { sendToDiary() } }
         #endif
-        .alert("Rename", isPresented: $isRenaming) {
-            TextField("Title", text: $newTitle)
-            Button("Save") { session.rename(session.activeRecipeID, to: newTitle) }
-            Button("Cancel", role: .cancel) {}
-        }
-        .recipeDeletion(of: $deleted) { recipe in
-            onDelete()
-            session.delete(recipe)
-        }
+        .recipeRename(of: $renamed, title: $newTitle, session: session)
+        .recipeDeletion(of: $deleted, session: session, onDelete: onDelete)
     }
 
     private func sendToDiary() {

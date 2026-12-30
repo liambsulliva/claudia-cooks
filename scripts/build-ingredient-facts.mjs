@@ -220,7 +220,7 @@ const CURATED = {
     unsure: "generic meat category mapped to raw whole turkey meat only",
     flavour: "Lean, lightly savoury poultry with a slightly earthier taste than chicken.",
     storage: "Refrigerate on the lowest shelf and cook fresh cuts within two days.",
-    prep: "Dry the surface well and avoid overcooking lean breast meat past 165 F.",
+    prep: "Dry the surface well and avoid overcooking lean breast meat past 165°F.",
   },
   Lamb: {
     fdcId: 174370,

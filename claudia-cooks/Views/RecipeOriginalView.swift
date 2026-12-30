@@ -40,6 +40,7 @@ struct OriginalPage: View {
 
     @State private var image: NSImage?
     @State private var text: String?
+    @State private var failed = false
 
     var body: some View {
         Group {
@@ -54,11 +55,18 @@ struct OriginalPage: View {
                     .textSelection(.enabled)
                     .padding(20)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
+            } else if failed {
+                Text("Claudia couldn't open \(file.lastPathComponent).")
+                    .foregroundStyle(.black)
+                    .padding(20)
             } else {
-                Color.clear
+                ProgressView().tint(.black).padding()
             }
         }
         .task(id: file) {
+            failed = false
+            image = nil
+            text = nil
             switch RecipeSourceKind(fileExtension: file.pathExtension) {
             case .pdf:
                 image = PDFDocument(url: file)?.page(at: 0)?.thumbnail(of: CGSize(width: 1400, height: 1800), for: .cropBox)
@@ -67,6 +75,7 @@ struct OriginalPage: View {
             default:
                 text = try? String(contentsOf: file, encoding: .utf8)
             }
+            failed = image == nil && text == nil
         }
     }
 }

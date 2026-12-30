@@ -208,9 +208,23 @@ struct IngredientGraphData: Equatable {
 //* reads the ingredient names on each recipe's saved page, and reads a page again only after it changes on disk
 enum IngredientGraphMarkdown {
     private struct Page {
-        let modified: Date
-        let size: Int
+        let version: Version
         let ingredients: Ingredients
+    }
+
+    private struct Version: Equatable {
+        let seconds: Int
+        let nanoseconds: Int
+        let size: Int
+
+        //! FileManager also reads extended attributes, which takes 20 times as long on an iPhone
+        init?(path: String) {
+            var info = stat()
+            guard stat(path, &info) == 0 else { return nil }
+            seconds = info.st_mtimespec.tv_sec
+            nanoseconds = info.st_mtimespec.tv_nsec
+            size = Int(info.st_size)
+        }
     }
 
     struct Ingredients: Equatable {
@@ -239,6 +253,15 @@ enum IngredientGraphMarkdown {
         return pages.mapValues(\.ingredients).filter { !$0.value.names.isEmpty }
     }
 
+    //* reads the pages ahead of time with a pause after each, so a tap meanwhile isn't held up
+    @MainActor
+    static func warm(_ recipes: [SavedRecipe]) async {
+        for recipe in recipes where pages[recipe.id] == nil {
+            pages[recipe.id] = page(for: recipe)
+            guard (try? await Task.sleep(for: .milliseconds(2))) != nil else { return }
+        }
+    }
+
     @MainActor
     private static func page(for recipe: SavedRecipe) -> Page? {
         guard !recipe.isBlank, !recipe.fileName.isEmpty else {
@@ -246,12 +269,10 @@ enum IngredientGraphMarkdown {
         }
 
         let path = libraryURL.appendingPathComponent(recipe.fileName, isDirectory: false).path
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-              let modified = attributes[.modificationDate] as? Date,
-              let size = attributes[.size] as? Int else {
+        guard let version = Version(path: path) else {
             return nil
         }
-        if let known = pages[recipe.id], known.modified == modified, known.size == size {
+        if let known = pages[recipe.id], known.version == version {
             return known
         }
 
@@ -267,7 +288,7 @@ enum IngredientGraphMarkdown {
         let names = RecipeMarkdownIngredientsParser.ingredients(from: body)
             .flatMap { RecipeMarkdownIngredientsParser.ingredientNames(inLine: $0) }
         return Page(
-            modified: modified, size: size,
+            version: version,
             ingredients: Ingredients(names: names, language: RecipeMarkdownIngredientsParser.language(of: body))
         )
     }

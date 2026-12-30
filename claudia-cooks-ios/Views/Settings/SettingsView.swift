@@ -43,17 +43,19 @@ struct CardToggle: View {
     let title: String
     var icon: RowIcon?
     @Binding var isOn: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Toggle(isOn: $isOn) {
             HStack(spacing: 12) {
-                if let icon { RowIconView(icon: icon) }
+                if let icon, !textSize.isAccessibilitySize { RowIconView(icon: icon) }
                 Text(title)
             }
         }
-            .tint(.appControl)
-            .padding(.horizontal, 16)
-            .frame(minHeight: 54)
+        .tint(.appControl)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(minHeight: 54)
     }
 }
 

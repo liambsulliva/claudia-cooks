@@ -414,6 +414,7 @@ enum RecipeMarkdownRichChips {
             background: color-mix(in srgb, var(--chip-fill) 42%, transparent);
             color: var(--chip-color);
             cursor: pointer;
+            touch-action: manipulation;
             font-size: .92em;
             font-weight: 500;
             font-variant-numeric: tabular-nums;
@@ -480,6 +481,28 @@ enum RecipeMarkdownRichChips {
             function chip(event) {
                 return event.target.closest ? event.target.closest('.rich-chip') : null;
             }
+            let tap;
+            function moved(point) {
+                return !point || point.identifier !== tap.start.identifier
+                    || Math.hypot(point.clientX - tap.start.clientX, point.clientY - tap.start.clientY) > 8;
+            }
+            document.addEventListener('touchstart', function(event) {
+                const element = chip(event);
+                tap = element && event.touches.length === 1 ? { element, start: event.touches[0], time: event.timeStamp } : null;
+            }, { passive: true });
+            document.addEventListener('touchmove', function(event) {
+                if (tap && moved(event.touches[0])) tap = null;
+            }, { passive: true });
+            document.addEventListener('touchcancel', function() { tap = null; }, { passive: true });
+            document.addEventListener('touchend', function(event) {
+                if (!tap) return;
+                const isTap = !moved(event.changedTouches[0]) && event.timeStamp - tap.time < 450;
+                const hit = tap;
+                tap = null;
+                if (!isTap || chip(event) !== hit.element || !event.cancelable || event.defaultPrevented) return;
+                event.preventDefault();
+                hit.element.click();
+            }, { passive: false });
             document.addEventListener('mousedown', function(event) {
                 if (event.button === 0 && chip(event)) event.preventDefault();
             });

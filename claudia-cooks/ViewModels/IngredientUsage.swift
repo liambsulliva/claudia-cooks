@@ -76,7 +76,7 @@ extension IngredientFacts {
     //* the lines of an ingredient's details, without the empty ones
     var rows: [(label: String, text: String, source: String?)] {
         var rows: [(String, String, String?)] = [
-            ("Flavour", flavour, nil),
+            ("Flavor", flavour, nil),
             ("Storage", storage, nil),
             ("Prep", prep, nil),
         ]

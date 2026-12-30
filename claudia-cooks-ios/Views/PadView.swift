@@ -13,17 +13,18 @@ struct PadView: View {
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
     //* nil until it is picked, so the list follows the width of the window
     @State private var showsRecipes: Bool?
     @State private var showsOriginal = false
     @State private var isStarting = false
     @State private var settings: [AppScreen]?
 
-    private static let sidebarWidth: CGFloat = 268
+    private var sidebarWidth: CGFloat { textSize.isAccessibilitySize ? 410 : 268 }
 
     var body: some View {
         GeometryReader { window in
-            let isWide = window.size.width >= 1000
+            let isWide = window.size.width >= 732 + sidebarWidth
             let isOpen = showsRecipes ?? isWide
 
             HStack(spacing: 0) {
@@ -88,7 +89,7 @@ struct PadView: View {
             onStart: { isStarting = true },
             onOpen: { if !isWide { toggleRecipes(false) } }
         )
-        .frame(width: Self.sidebarWidth)
+        .frame(width: sidebarWidth)
         .background(Color.appBand.ignoresSafeArea())
         .background(Color.appBackground.ignoresSafeArea())
     }

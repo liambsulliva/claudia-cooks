@@ -84,7 +84,7 @@ struct PaperColumn: View {
             .padding(.bottom, 8)
         }
         .sheet(item: $tapped) { tapped in
-            ChipSheet(chip: tapped.chip)
+            ChipSheet(chip: tapped.chip, details: tapped.details)
         }
         .ingredientDetails(session: session)
         #if DEBUG

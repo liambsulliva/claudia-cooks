@@ -749,7 +749,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "claudia-cooks-ios/Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Claudia Cooks";
+				INFOPLIST_KEY_CFBundleDisplayName = Claudia;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.food-and-drink";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Liam Sullivan";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -792,7 +792,7 @@
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "claudia-cooks-ios/Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Claudia Cooks";
+				INFOPLIST_KEY_CFBundleDisplayName = Claudia;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.food-and-drink";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Liam Sullivan";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -831,7 +831,7 @@
 				DEVELOPMENT_TEAM = BQ2S2H874P;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "claudia-cooks-ios-timers/Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Claudia Cooks";
+				INFOPLIST_KEY_CFBundleDisplayName = Claudia;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -861,7 +861,7 @@
 				DEVELOPMENT_TEAM = BQ2S2H874P;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "claudia-cooks-ios-timers/Info.plist";
-				INFOPLIST_KEY_CFBundleDisplayName = "Claudia Cooks";
+				INFOPLIST_KEY_CFBundleDisplayName = Claudia;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",

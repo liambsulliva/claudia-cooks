@@ -11,12 +11,15 @@ struct ModelDownloadView: View {
 
     @AppStorage(TurboFieldfareModelStore.cellularDownloadsKey) private var usesCellular = false
     @State private var obstacle: ModelDownload.Obstacle?
+    @State private var canResume = false
     @State private var bandHeight: CGFloat = 0
     @State private var settings: [AppScreen]?
     @Environment(\.openURL) private var openURL
     private let download = ModelDownload.shared
     private let coordinator = ModelInstallCoordinator.shared
     private let device = UIDevice.current.model
+    private let defaultName = "Gemma\u{a0}4\u{a0}26B"
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var isDownloading: Bool { coordinator.isDownloading }
     private var setup: MLXSetupViewModel { session.mlxSetup }
@@ -45,25 +48,33 @@ struct ModelDownloadView: View {
         .interactiveDismissDisabled(!isDownloading || download.holdsRecipes)
         .settingsSheet(path: $settings, session: session)
         .onAppear(perform: download.pageDidOpen)
-        .task {
+        .task(id: isDownloading) {
             // room can be made in Settings while the page stays open
             while !Task.isCancelled {
-                obstacle = download.obstacle(allowsCellular: usesCellular)
+                canResume = !isDownloading && TurboFieldfareModelStore.hasResumableDownload()
+                checkRequirements()
                 try? await Task.sleep(for: .seconds(2))
             }
         }
         .onChange(of: usesCellular) {
-            obstacle = download.obstacle(allowsCellular: usesCellular)
+            checkRequirements()
             download.cellularRuleDidChange()
         }
+        .onChange(of: download.connection) { checkRequirements() }
+    }
+
+    private func checkRequirements() {
+        obstacle = download.obstacle(allowsCellular: usesCellular, needsSpace: !isDownloading && !canResume)
     }
 
     // MARK: - Before
 
     @ViewBuilder
     private var offer: some View {
-        title("Download Gemma 4 26B")
-        text("Claudia writes recipes on this \(device), with no internet after this. The download is 14.6 GB, and you can pause it anytime.")
+        title("Download \(defaultName)")
+        text("Claudia uses Gemma to write recipes offline on this \(device).")
+        text("You can pause the 14.6 GB download and resume it later.")
+            .padding(.top, 12)
         Spacer(minLength: 24)
 
         if let error = coordinator.downloadError, obstacle == nil {
@@ -82,7 +93,7 @@ struct ModelDownloadView: View {
         case .unsupported:
             EmptyView()
         default:
-            Button(coordinator.downloadError == nil ? "Download" : "Try again") { download.start() }
+            Button(downloadTitle) { download.start() }
                 .buttonStyle(.wide(.main))
                 .disabled(obstacle != nil)
         }
@@ -91,18 +102,24 @@ struct ModelDownloadView: View {
             .padding(.top, 8)
     }
 
+    private var downloadTitle: String {
+        if coordinator.downloadError != nil { return "Try again" }
+        return canResume ? "Resume" : "Download"
+    }
+
     // MARK: - During
 
     @ViewBuilder
     private var progress: some View {
         let share = download.fraction
 
-        title("Downloading \(coordinator.activeName)")
-        HStack {
+        title("Downloading \(download.holdsRecipes ? defaultName : coordinator.activeName)")
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())
+        layout {
             if let total = coordinator.activeBytes {
                 Text("\((Double(total) * share / 1_000_000_000).formatted(.number.precision(.fractionLength(1)))) of \(total.gigabytes) GB")
             }
-            Spacer()
+            if !textSize.isAccessibilitySize { Spacer() }
             Text(share, format: .percent.precision(.fractionLength(0)))
         }
         .font(.body.weight(.semibold).monospacedDigit())

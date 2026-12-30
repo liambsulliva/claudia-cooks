@@ -84,7 +84,7 @@ enum StartScreen: String {
         guard let recipe = library.recipes.first else { return [] }
         session.open(recipe.id)
         if self == .review, let markdown = library.recipeMarkdown(for: recipe),
-           let page = RecipeMarkdownRecipeParser.parse(markdown, framework: recipe.framework) {
+           let page = RecipeMarkdownRecipeParser.parse(markdown, framework: recipe.framework), page.ingredients.count >= 5 {
             var edit = RecipeEditPendingDiff(recipe: page)
             edit.merge([
                 RecipeEditAppliedChange(section: .ingredients, index: 1, before: page.ingredients[1], after: "1 lb extra-firm tofu, crumbled"),

@@ -103,6 +103,23 @@ let edited = try await js("""
     })()
     """) as? String
 precondition(edited == "3|3|3|Stir well|counter(list-item)", "an emptied step came back as \(edited ?? "nothing")")
+let readable = try await js("""
+    (() => {
+        document.documentElement.style.fontSize = '32pt';
+        const item = document.querySelector('ol > li');
+        const tile = getComputedStyle(item, '::before');
+        const indent = parseFloat(getComputedStyle(item.parentElement).paddingLeft);
+        const list = document.body.appendChild(document.createElement('ul'));
+        const bullets = getComputedStyle(list);
+        const isInside = parseFloat(bullets.paddingLeft) >= parseFloat(bullets.fontSize);
+        list.remove();
+        return isInside && parseFloat(tile.height) >= parseFloat(tile.fontSize)
+            && indent > parseFloat(tile.width)
+            && Math.abs(parseFloat(tile.lineHeight) - parseFloat(tile.height)) < 1
+            && document.body.scrollWidth <= document.body.clientWidth;
+    })()
+    """) as? Bool
+precondition(readable == true, "step numbers and bullets must fit at large text sizes")
 print("Step tiles are painted with their steps through", total, "updates")
 SWIFT
 sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownToHTML.swift)

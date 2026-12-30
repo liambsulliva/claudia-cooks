@@ -140,10 +140,10 @@ extension ModelDownload {
         case offline
     }
 
-    func obstacle(allowsCellular: Bool) -> Obstacle? {
+    func obstacle(allowsCellular: Bool, needsSpace: Bool) -> Obstacle? {
         guard TurboFieldfareModelStore.isHardwareSupported else { return .unsupported }
         let needed = TurboFieldfareModelStore.requiredFreeDiskBytes
-        if !TurboFieldfareModelStore.hasResumableDownload(), let free = TurboFieldfareModelStore.availableDiskBytes, free < needed {
+        if needsSpace, let free = TurboFieldfareModelStore.availableDiskBytes, free < needed {
             return .room(free: free, missing: needed - free)
         }
         switch connection {

@@ -68,9 +68,13 @@ struct HoverBrightness: ViewModifier {
     @State private var isHovered = false
 
     func body(content: Content) -> some View {
-        content
-            .brightness(isOn && isHovered && isEnabled ? 0.05 : 0)
-            .onHover { isHovered = $0 }
+        if isOn {
+            content
+                .brightness(isHovered && isEnabled ? 0.05 : 0)
+                .onHover { isHovered = $0 }
+        } else {
+            content
+        }
     }
 }
 

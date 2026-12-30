@@ -80,13 +80,15 @@ enum RecipeMarkdownDocument {
         bodyHTML: String,
         isInteractive: Bool,
         scroll: RecipePageScroll,
-        drawChart: Bool = false
+        drawChart: Bool = false,
+        framework: RecipeFramework? = nil
     ) -> String? {
         guard let encodedHTML = jsStringLiteral(bodyHTML),
               let encodedScroll = jsStringLiteral(scroll.attribute) else {
             return nil
         }
-        return "window.claudiaUpdateBody ? window.claudiaUpdateBody(\(encodedHTML), \(isInteractive ? "true" : "false"), \(encodedScroll), \(drawChart)) : false;"
+        let colors = framework.map { "{ accent: '\($0.htmlAccentHex)', fill: '\($0.htmlFillHex)' }" } ?? "null"
+        return "window.claudiaUpdateBody ? window.claudiaUpdateBody(\(encodedHTML), \(isInteractive ? "true" : "false"), \(encodedScroll), \(drawChart), \(colors)) : false;"
     }
 
     private static func jsStringLiteral(_ value: String) -> String? {
@@ -188,7 +190,7 @@ enum RecipeMarkdownDocument {
         >
         <main id="claudia-content">\(body)</main>
         <script>
-        \(includesEditScript ? editScript(framework: framework) : "")
+        \(includesEditScript ? editScript : "")
         \(reviewScript)
         \(scrollScript)
         \(focusScript)
@@ -389,7 +391,7 @@ enum RecipeMarkdownDocument {
 
     private static let updateBodyScript = """
         (function() {
-            window.claudiaUpdateBody = function(html, isInteractive, scrollTarget, drawChart) {
+            window.claudiaUpdateBody = function(html, isInteractive, scrollTarget, drawChart, colors) {
                 var root = document.getElementById('claudia-content');
                 if (!root) {
                     return false;
@@ -398,14 +400,20 @@ enum RecipeMarkdownDocument {
                     window.claudiaCancelPendingEdit();
                 }
                 var caret = window.claudiaReadCaret ? window.claudiaReadCaret() : null;
-                window.claudiaMotion.remember(root);
+                // a page waiting for its first recipe has nothing to animate from
+                var isFirst = !root.hasChildNodes();
+                if (!isFirst) window.claudiaMotion.remember(root);
+                if (colors) {
+                    document.documentElement.style.setProperty('--accent', colors.accent);
+                    document.documentElement.style.setProperty('--fill', colors.fill);
+                }
                 root.innerHTML = html;
                 document.body.dataset.interactive = isInteractive ? 'true' : 'false';
                 document.body.dataset.scroll = scrollTarget || '';
                 if (window.claudiaArrange) {
                     window.claudiaArrange();
                 }
-                window.claudiaMotion.play(root, drawChart);
+                if (!isFirst || drawChart) window.claudiaMotion.play(root, drawChart);
                 if (window.claudiaInitScene) {
                     window.claudiaInitScene();
                 }
@@ -430,7 +438,7 @@ enum RecipeMarkdownDocument {
         /* a finger needs more room than the icon takes */
         .ingredient-bullet-icon {
             box-sizing: content-box;
-            margin: calc(-.2rem - 5px) calc(.38em - 6px) calc(-.2rem - 5px) -14px;
+            margin: calc(-.2rem - 5px) calc(.5rem - 6px) calc(-.2rem - 5px) calc(-14px - var(--hang));
             padding: 5px 6px 5px 14px;
             background-origin: content-box;
         }
@@ -514,8 +522,7 @@ enum RecipeMarkdownDocument {
         })();
         """
 
-    private static func editScript(framework: RecipeFramework) -> String {
-        """
+    private static let editScript = """
         (function() {
             var pendingPost = null;
 
@@ -533,7 +540,7 @@ enum RecipeMarkdownDocument {
                 return canPost() ? serializeMarkdown() : null;
             };
 
-            \(serializeScript(framework: framework))
+            \(serializeScript)
 
             //! a diff holds both versions of a line, so never save its text
             function canPost() {
@@ -596,11 +603,9 @@ enum RecipeMarkdownDocument {
             \(paperScript)
         })();
         """
-    }
 
     //* reads the paper back into Markdown, where text typed with a * or ~~ comes out escaped
-    private static func serializeScript(framework: RecipeFramework) -> String {
-        #"""
+    private static let serializeScript = #"""
         var BOLD = 1, ITALIC = 2, STRIKE = 4;
             var MARKS = { 1: '**', 2: '*', 4: '~~' };
             var BLOCK = /^(P|DIV|H[1-6]|UL|OL|LI|FIGURE|BLOCKQUOTE|PRE|TABLE|TBODY|THEAD|TR|TD|TH|SECTION|ARTICLE|HR)$/;
@@ -800,8 +805,10 @@ enum RecipeMarkdownDocument {
                 var blocks = [];
                 var loose = [];
 
+                // the page can change to another framework after it loads
+                function accent() { return getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(); }
                 function titleBlock(title) {
-                    return '<h1 class="recipe-title" style="color: \#(framework.htmlAccentHex)">' + escapeHTML(title) + '</h1>';
+                    return '<h1 class="recipe-title" style="color: ' + accent() + '">' + escapeHTML(title) + '</h1>';
                 }
                 // lines that read as a list, a heading or a title when they are drawn again each stand alone
                 function addParagraph(lines, isPlain) {
@@ -905,7 +912,6 @@ enum RecipeMarkdownDocument {
                 });
             }
         """#
-    }
 
     //* runs inside the edit script, whose canPost and postMarkdownChange it uses
     private static let formatScript = #"""
@@ -1907,6 +1913,7 @@ enum RecipeMarkdownDocument {
             height: 100%;
             overflow-x: hidden;
             overflow-y: auto;
+            overflow-wrap: anywhere;
             overscroll-behavior: contain;
             padding: 14px 16px 18px;
             font-size: 1rem;
@@ -1956,7 +1963,7 @@ enum RecipeMarkdownDocument {
             margin: 0 0 8px;
             /* a saved recipe names the color it was written in */
             color: var(--accent) !important;
-            font-size: 1.5rem;
+            font-size: min(1.5rem, 1rem + 12px);
             font-weight: 680;
             line-height: 1.15;
         }
@@ -1981,14 +1988,18 @@ enum RecipeMarkdownDocument {
             color: #54604d;
         }
         ul, ol {
+            --bullet: max(16px, 1.1rem);
             margin: 0 0 8px;
-            padding-left: 16px;
+            padding-left: var(--bullet);
         }
         li {
+            --hang: 0px;
             margin-bottom: 4px;
+            padding-left: var(--hang);
         }
         ol {
-            padding-left: 26px;
+            --tile: max(18px, 1.2rem);
+            padding-left: calc(var(--tile) + 8px);
             list-style: none;
         }
         ol > li {
@@ -1996,13 +2007,14 @@ enum RecipeMarkdownDocument {
         }
         ol > li::before, ol > li > .diff-marker:not(:empty) {
             box-sizing: border-box;
-            min-width: 18px;
-            height: 18px;
+            min-width: var(--tile);
+            height: var(--tile);
             margin-top: 1px;
             border-radius: 3px 8px 3px 8px;
             background: var(--fill);
             color: #263e32;
-            font: 600 .8rem/18px -apple-system, sans-serif;
+            font: 600 .8rem/var(--tile) -apple-system, sans-serif;
+            white-space: nowrap;
             font-variant-numeric: tabular-nums;
             text-align: center;
             -webkit-print-color-adjust: exact;
@@ -2011,8 +2023,8 @@ enum RecipeMarkdownDocument {
             content: counter(list-item);
             /* a positioned tile gets a layer of its own, which WebKit can paint later than the step while a recipe streams in */
             float: left;
-            width: 18px;
-            margin: 1px 8px 0 -26px;
+            width: var(--tile);
+            margin: 1px 8px 0 calc(-8px - var(--tile));
         }
         li:last-child {
             margin-bottom: 0;
@@ -2029,10 +2041,10 @@ enum RecipeMarkdownDocument {
         }
         .diff-list > li {
             position: relative;
-            padding-left: 16px;
+            padding-left: calc(var(--bullet) + var(--hang));
         }
         ol.diff-list > li {
-            padding-left: 26px;
+            padding-left: calc(var(--tile) + 8px);
         }
         ol.diff-list > li::before {
             content: none;
@@ -2046,6 +2058,19 @@ enum RecipeMarkdownDocument {
             -webkit-user-select: none;
             user-select: none;
         }
+        /* drawn at the size of a list's own bullet, since the character is smaller */
+        ul > li > .diff-marker {
+            top: calc(.5lh - .19em);
+            left: calc(var(--bullet) - 1.08em);
+            width: .38em;
+            height: .38em;
+            padding: 0;
+            overflow: hidden;
+            border-radius: 50%;
+            background: currentColor;
+            text-indent: 1em;
+            -webkit-print-color-adjust: exact;
+        }
         ol > li > .diff-marker:not(:empty) {
             left: 0;
             width: auto;
@@ -2057,17 +2082,18 @@ enum RecipeMarkdownDocument {
         }
         .diff-list > li:is([data-diff="added"], [data-diff="removed"]) {
             margin: -2px -6px 2px;
-            padding: 2px 58px 2px 22px;
+            padding: 2px 58px 2px calc(var(--bullet) + 6px + var(--hang));
             border-radius: 3px 9px 9px 9px;
         }
         .diff-list > li:is([data-diff="added"], [data-diff="removed"]):last-child {
             margin-bottom: -2px;
         }
-        .diff-list > li:is([data-diff="added"], [data-diff="removed"]) > .diff-marker {
-            left: -2px;
+        ul.diff-list > li:is([data-diff="added"], [data-diff="removed"]) > .diff-marker {
+            top: calc(.5lh - .19em + 2px);
+            left: calc(var(--bullet) - 1.08em + 6px);
         }
         ol.diff-list > li:is([data-diff="added"], [data-diff="removed"]) {
-            padding-left: 32px;
+            padding-left: calc(var(--tile) + 14px);
         }
         ol.diff-list > li:is([data-diff="added"], [data-diff="removed"]) > .diff-marker {
             left: 6px;
@@ -2094,7 +2120,7 @@ enum RecipeMarkdownDocument {
             text-decoration-color: currentColor;
         }
         del .rich-chip, [data-diff="removed"] .rich-chip { text-decoration: line-through; }
-        :is(ins, del) .rich-chip { color: inherit; background: none; }
+        :is(ins, del) .rich-chip { display: inline; color: inherit; background: none; }
         ins, del {
             padding: 0 2px;
             border-radius: 3px;

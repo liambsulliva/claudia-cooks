@@ -8,6 +8,10 @@ import SwiftUI
 //* the recipe as MyFitnessPal takes it, a list of weights and plain foods to paste
 struct DiaryExportSheet: View {
     @Bindable var export: DiaryExport
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.verticalSizeClass) private var heightClass
+
+    private var scrollsFooter: Bool { textSize >= .xxLarge || heightClass == .compact }
 
     var body: some View {
         ScrollView {
@@ -29,13 +33,16 @@ struct DiaryExportSheet: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
+            if scrollsFooter { footer }
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) {
             SheetTitle(title: "Send to MyFitnessPal", onDone: export.close)
                 .background(Color.appBackground)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) { footer }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !scrollsFooter { footer }
+        }
         .foregroundStyle(Color.appText)
         .tint(.appText)
         .presentationDetents([.large])
@@ -130,6 +137,7 @@ private struct LineRow: View {
                 Text(line.doubt?.label ?? line.original)
                     .font(.subheadline)
                     .foregroundStyle(line.doubt == nil ? Color.appSecondaryText : .appWarning)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .opacity(line.isIncluded ? 1 : 0.5)
         }

@@ -271,6 +271,7 @@ enum RecipeMarkdownMacroChart {
         .macro-value { position: relative; }
         @container paper (max-width: 18rem) {
             .macro-chart { float: none; margin-inline: auto; }
+            .macro-row { flex-wrap: wrap; white-space: normal; }
         }
         .macro-chart.is-entering { animation: macro-enter .8s cubic-bezier(.3, .6, .2, 1) var(--chip-delay, 0s) backwards; }
         @keyframes macro-enter {

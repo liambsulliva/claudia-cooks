@@ -9,16 +9,22 @@ import SwiftUI
 struct TappedChip: Identifiable {
     let id = UUID()
     let chip: InspectedChip
+    let details: ChipDetails
+
+    init(chip: InspectedChip) {
+        self.chip = chip
+        details = ChipDetails(chip: chip) { IngredientFactsLibrary.shared.facts(for: $0)?.gramsPerCup }
+    }
 }
 
 //* the timer of a time on the paper, or the same amount or heat written another way
 struct ChipSheet: View {
     let chip: InspectedChip
+    let details: ChipDetails
 
     @State private var height: CGFloat = 320
 
     var body: some View {
-        let details = ChipDetails(chip: chip) { IngredientFactsLibrary.shared.facts(for: $0)?.gramsPerCup }
         let countsDown = details.duration?.canCountDown == true
 
         ScrollView {
@@ -58,7 +64,7 @@ struct ChipSheet: View {
     private func rows(_ rows: [ChipRow]) -> some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 20, verticalSpacing: 12) {
             ForEach(rows, id: \.label) { row in
-                GridRow {
+                DetailRow {
                     Text(row.label)
                         .foregroundStyle(Color.appSecondaryText)
                     Text(row.value)
@@ -66,7 +72,6 @@ struct ChipSheet: View {
                         .monospacedDigit()
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -81,45 +86,51 @@ private struct TimerPanel: View {
     private let timers = KitchenTimers.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        let timer = timers.timer(for: chip)
+        if let timer = timers.timer(for: chip), timer.isRunning {
+            TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
+                controls(left: timer.remaining(at: max(timeline.date, .now)))
+            }
+        } else {
+            controls(left: timers.timer(for: chip)?.remaining(at: .now) ?? chosen ?? duration)
+        }
+    }
+
+    private func controls(left: TimeInterval) -> some View {
         let words = chip.language.chipWords
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
 
-        TimelineView(.periodic(from: .now, by: timer?.isRunning == true ? 0.25 : 60)) { timeline in
-            // the timeline's first date can be older than a countdown that just started
-            let left = timer?.remaining(at: max(timeline.date, .now)) ?? chosen ?? duration
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(ChipDuration.clock(left))
+                .font(.system(size: 76, weight: .semibold, design: .rounded).monospacedDigit())
+                .tracking(-1.5)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .accessibilityLabel(words.timeLeft)
+                .accessibilityValue(ChipDuration.split(left.rounded(.up), words: words))
 
-            VStack(alignment: .leading, spacing: 0) {
-                Text(ChipDuration.clock(left))
-                    .font(.system(size: 76, weight: .semibold, design: .rounded).monospacedDigit())
-                    .tracking(-1.5)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-                    .accessibilityLabel(words.timeLeft)
-                    .accessibilityValue(ChipDuration.split(left.rounded(.up), words: words))
-
-                if timer?.phase != .finished {
-                    HStack(spacing: 8) {
-                        minuteButton(-60, isEnabled: left > 60)
-                        minuteButton(60, isEnabled: left < 86_400)
-                    }
-                    .padding(.top, 14)
+            if timers.timer(for: chip)?.phase != .finished {
+                layout {
+                    minuteButton(-60, isEnabled: left > 60)
+                    minuteButton(60, isEnabled: left < 86_400)
                 }
+                .padding(.top, 14)
+            }
 
-                mainButton
-                    .buttonStyle(.wide(.main))
-                    .padding(.top, 8)
+            mainButton
+                .buttonStyle(.wide(.main))
+                .padding(.top, 8)
 
-                if !timers.isAllowed {
-                    Text("Claudia can only ring while it's open, because alarms are turned off for it.")
-                        .font(.subheadline)
-                        .foregroundStyle(Color.appWarning)
-                        .padding(.top, 16)
-                        .padding(.bottom, 8)
-                    Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
-                        .buttonStyle(.slim())
-                }
+            if !timers.isAllowed {
+                Text("Claudia can only ring while it's open, because alarms are turned off for it.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color.appWarning)
+                    .padding(.top, 16)
+                    .padding(.bottom, 8)
+                Button("Open Settings") { openURL(URL(string: UIApplication.openSettingsURLString)!) }
+                    .buttonStyle(.slim())
             }
         }
     }

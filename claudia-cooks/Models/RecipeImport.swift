@@ -56,6 +56,7 @@ struct RecipeImportText: Equatable, Sendable {
 
 enum RecipeImportError: LocalizedError, Equatable {
     case locked
+    case couldNotSave
     case unreadable
     case noRecipe
     case noSteps
@@ -66,6 +67,7 @@ enum RecipeImportError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .locked: "It's locked with a password, so unlock it in Preview and try again."
+        case .couldNotSave: "Claudia couldn't save a copy of the file in your recipe library."
         case .unreadable: "The app can't find any text in it."
         case .noRecipe: "The model couldn't find ingredients and steps in it."
         case .noSteps: "It has ingredients but no steps, so import it together with a photo of the steps."

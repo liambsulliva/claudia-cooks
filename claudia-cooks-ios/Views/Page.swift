@@ -22,6 +22,7 @@ struct Page<Content: View>: View {
                     .padding(.bottom, 16)
                 content
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .padding(.bottom, 32)
         }
@@ -38,7 +39,9 @@ struct PageTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             BackButton(label: back)
+            // any larger, and a long word breaks in two
             Heading(title, size: 36, weight: 720)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility3)
                 .accessibilityAddTraits(.isHeader)
         }
         .padding(.bottom, 14)
@@ -87,22 +90,43 @@ struct RowIconView: View {
 struct CardRow<Trailing: View>: View {
     let title: String
     var icon: RowIcon?
+    var value: String?
     @ViewBuilder let trailing: Trailing
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack(spacing: 12) {
-            if let icon {
+            if let icon, !textSize.isAccessibilitySize {
                 RowIconView(icon: icon)
             }
-            Text(title)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .multilineTextAlignment(.leading)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    Text(title).fixedSize()
+                    Spacer(minLength: 0)
+                    detail.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    detail
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .multilineTextAlignment(.leading)
             trailing
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .frame(minHeight: 54)
         .contentShape(.rect)
+    }
+
+    @ViewBuilder
+    private var detail: some View {
+        if let value {
+            Text(value)
+                .font(.subheadline)
+                .foregroundStyle(Color.appSecondaryText)
+        }
     }
 }
 
@@ -115,13 +139,7 @@ struct CardLink: View {
 
     var body: some View {
         NavigationLink(value: screen) {
-            CardRow(title: title, icon: icon) {
-                if let value {
-                    Text(value)
-                        .font(.subheadline)
-                        .foregroundStyle(Color.appSecondaryText)
-                        .multilineTextAlignment(.trailing)
-                }
+            CardRow(title: title, icon: icon, value: value) {
                 Image(systemName: "chevron.forward")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Color.appSecondaryText)
@@ -200,6 +218,8 @@ struct ActionButtonStyle: ButtonStyle {
         configuration.label
             .font(isWide ? .body.weight(.semibold) : .subheadline.weight(.semibold))
             .foregroundStyle(kind == .main ? Color.appInk : kind == .destructive ? .appBad : .appText)
+            .multilineTextAlignment(.center)
+            .padding(.vertical, 5)
             .padding(.horizontal, isWide ? 16 : 13)
             .frame(maxWidth: isWide ? .infinity : nil, minHeight: isWide ? 54 : 44)
             .background(kind == .main ? Color.appOn : kind == .bare ? .clear : .appFaint, in: shape)

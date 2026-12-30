@@ -51,9 +51,16 @@ struct ThemePage: View {
 struct UnitsPage: View {
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var units: CookingMeasurementSystem?
+    @Environment(\.horizontalSizeClass) private var widthClass
 
     var body: some View {
         Page(title: "Measurement units", back: "Settings") {
+            Text(widthClass == .regular
+                 ? "Choose the units for new recipes and for the recipe open in the editor."
+                 : "Choose units for new recipes here or change them on a saved recipe.")
+                .font(.subheadline)
+                .foregroundStyle(Color.appSecondaryText)
+                .padding(.bottom, 16)
             Card {
                 CardChoice(title: "No preference", isPicked: units == nil) { units = nil }
                 ForEach(CookingMeasurementSystem.allCases) { system in

@@ -32,6 +32,7 @@ struct FileSystemSection: View {
     let isModelReady: Bool
     let recipeMarkdown: (SavedRecipe) -> String?
     let isBlank: (SavedRecipe) -> Bool
+    var listTitle: (SavedRecipe) -> String = { $0.title }
     let fileURL: (SavedRecipe) -> URL?
     let libraryFolderURL: URL
     let onSelectRecipe: (SavedRecipe) -> Void
@@ -175,8 +176,8 @@ struct FileSystemSection: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { recipes in
-            let subject = recipes.count == 1 ? "\"\(recipes[0].title)\"" : "\(recipes.count) recipes"
-            Text("Are you sure you want to delete \(subject)? This cannot be undone.")
+            let subject = recipes.count == 1 ? "\"\(listTitle(recipes[0]))\"" : "\(recipes.count) recipes"
+            Text("Deleting \(subject) is permanent.")
         }
     }
 
@@ -343,11 +344,11 @@ struct FileSystemSection: View {
 
                 Group {
                     if isRenaming {
-                        RecipeTitleField(title: recipe.title) { title in
+                        RecipeTitleField(title: listTitle(recipe)) { title in
                             finishRenaming(recipe, to: title)
                         }
                     } else {
-                        Text(recipe.title)
+                        Text(listTitle(recipe))
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .onTapGesture { handleTap(on: recipe, isOnTitle: true) }
@@ -392,7 +393,7 @@ struct FileSystemSection: View {
         .pointerStyle(.link)
         .onTapGesture { handleTap(on: recipe, isOnTitle: false) }
         .accessibilityElement(children: isRenaming ? .contain : .combine)
-        .accessibilityLabel("\(recipe.title), \(recipe.framework.title)")
+        .accessibilityLabel("\(listTitle(recipe)), \(recipe.framework.title)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .onDrag {
             clearHover(for: recipe)
@@ -523,6 +524,7 @@ struct FileSystemSection: View {
     private func searchableText(for recipe: SavedRecipe) -> String {
         var parts: [String] = [
             recipe.title,
+            listTitle(recipe),
             recipe.framework.title
         ]
 

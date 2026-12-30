@@ -72,7 +72,7 @@ enum RecipeMarkdownIngredientIcons {
             display: inline-block;
             width: 1.2rem;
             height: 1.2rem;
-            margin: -.2rem .38em -.2rem 0;
+            margin: -.2rem .5rem -.2rem calc(-1 * var(--hang));
             padding: 0;
             border: 0;
             border-radius: 3px;
@@ -83,6 +83,8 @@ enum RecipeMarkdownIngredientIcons {
             -webkit-user-select: none;
             user-select: none;
         }
+        /* a line that wraps starts under the text, not under the icon */
+        li:has(> .ingredient-bullet-icon) { --hang: 1.7rem; }
         .ingredient-bullet-icon:hover { opacity: 1; }
         .ingredient-bullet-icon:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
         .ingredient-bullet-icon.is-entering {

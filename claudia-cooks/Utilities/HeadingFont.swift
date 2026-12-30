@@ -51,6 +51,9 @@ enum HeadingFont {
 //* text in the heading font
 struct Heading: View {
     let text: String
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
+    #endif
     let size: CGFloat
     var weight: CGFloat = 650
 
@@ -61,6 +64,9 @@ struct Heading: View {
     }
 
     var body: some View {
+        #if os(iOS)
+        let size = self.size * scale
+        #endif
         Text(text)
             .font(HeadingFont.font(for: text, size: size, weight: weight))
             .tracking(HeadingFont.canWrite(text) ? size * -0.02 : 0)

@@ -185,6 +185,8 @@ final class RecipeLibraryStore {
     @ObservationIgnored private var knownDocuments: [String: String] = [:]
     @ObservationIgnored private var pendingMarkdownSave: PendingMarkdownSave?
     @ObservationIgnored private var markdownSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingDraft: (recipeID: UUID, selections: RecipeSelections)?
+    @ObservationIgnored private var draftSaveTask: Task<Void, Never>?
     @ObservationIgnored private var directoryWatcher: RecipeLibraryDirectoryWatcher?
     @ObservationIgnored private var syncDebounceTask: Task<Void, Never>?
     @ObservationIgnored private var isSyncingFromDisk = false
@@ -307,7 +309,31 @@ final class RecipeLibraryStore {
         }
     }
 
+    //* saves a request while it's typed, so it comes back after a relaunch
+    func scheduleDraftSave(_ selections: RecipeSelections, for recipeID: UUID) {
+        if pendingDraft?.recipeID != recipeID { flushPendingDraft() }
+        draftSaveTask?.cancel()
+        pendingDraft = (recipeID, selections)
+        draftSaveTask = Task { [weak self] in
+            guard (try? await Task.sleep(for: .milliseconds(350))) != nil else { return }
+            self?.flushPendingDraft()
+        }
+    }
+
+    private func flushPendingDraft() {
+        guard let pending = pendingDraft else { return }
+        dropPendingDraft(for: pending.recipeID)
+        updateSelections(pending.selections, for: pending.recipeID)
+    }
+
+    private func dropPendingDraft(for recipeID: UUID) {
+        guard pendingDraft?.recipeID == recipeID else { return }
+        draftSaveTask?.cancel()
+        pendingDraft = nil
+    }
+
     func flushPendingMarkdownSave() {
+        flushPendingDraft()
         guard let pending = pendingMarkdownSave else {
             return
         }
@@ -466,6 +492,7 @@ final class RecipeLibraryStore {
     }
 
     func updateSelections(_ selections: RecipeSelections, for recipeID: UUID) {
+        dropPendingDraft(for: recipeID)
         flushPendingMarkdownSave()
         guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
             return
@@ -495,6 +522,7 @@ final class RecipeLibraryStore {
         ingredientEntries: [GeneratedIngredient] = [],
         original: RecipeOriginal? = nil
     ) {
+        dropPendingDraft(for: sessionID)
         dropPendingMarkdownSave(for: sessionID)
 
         do {
@@ -503,43 +531,42 @@ final class RecipeLibraryStore {
 
             let now = Date()
             let existingIndex = recipes.firstIndex(where: { $0.id == sessionID })
-            let previousFileName = existingIndex.map { recipes[$0].fileName } ?? ""
             let body = RecipeMarkdownFrontmatter.renderableBody(recipeMarkdown)
 
+            var recipe: SavedRecipe
             if let existingIndex {
-                recipes[existingIndex].title = title
-                recipes[existingIndex].framework = framework
-                recipes[existingIndex].updatedAt = now
-                recipes[existingIndex].isBlank = false
-                recipes[existingIndex].selections = selections.stored
-                recipes[existingIndex].original = original
-                recipes[existingIndex].source?.isRead = true
+                recipe = recipes[existingIndex]
+                recipe.title = title
+                recipe.framework = framework
+                recipe.updatedAt = now
+                recipe.isBlank = false
+                recipe.selections = selections.stored
+                recipe.original = original
+                recipe.source?.isRead = true
                 if !ingredientEntries.isEmpty {
-                    recipes[existingIndex].ingredientEntries = ingredientEntries
+                    recipe.ingredientEntries = ingredientEntries
                 }
             } else {
-                recipes.append(
-                    SavedRecipe(
-                        id: sessionID,
-                        title: title,
-                        framework: framework,
-                        createdAt: now,
-                        updatedAt: now,
-                        fileName: previousFileName,
-                        isBlank: false,
-                        selections: selections.stored,
-                        ingredientEntries: ingredientEntries,
-                        original: original
-                    )
+                recipe = SavedRecipe(
+                    id: sessionID,
+                    title: title,
+                    framework: framework,
+                    createdAt: now,
+                    updatedAt: now,
+                    fileName: "",
+                    isBlank: false,
+                    selections: selections.stored,
+                    ingredientEntries: ingredientEntries,
+                    original: original
                 )
             }
 
-            guard let index = recipes.firstIndex(where: { $0.id == sessionID }) else {
-                return
+            recipe.fileName = try writeRecipeDocument(recipe, body: body)
+            if let existingIndex {
+                recipes[existingIndex] = recipe
+            } else {
+                recipes.append(recipe)
             }
-
-            let fileName = try writeRecipeDocument(recipes[index], body: body)
-            recipes[index].fileName = fileName
             recipes = ordered(recipes)
             markdownCache[sessionID] = body
             errorMessage = nil
@@ -558,17 +585,21 @@ final class RecipeLibraryStore {
 
     //* copies the files into the library and puts a page for them in the sidebar, or takes over an untouched blank page
     func addImport(of files: [URL], kind: RecipeSourceKind, for recipeID: UUID, framework: RecipeFramework) -> Bool {
+        guard let first = files.first, recipe(for: recipeID)?.source == nil else { return false }
         do {
             let paths = try files.map { try keepOriginal($0, for: recipeID) }
             let source = RecipeSource(kind: kind, files: paths)
-            let title = files[0].deletingPathExtension().lastPathComponent
+            let title = first.deletingPathExtension().lastPathComponent
             guard let index = recipes.firstIndex(where: { $0.id == recipeID }) else {
                 ensureBlankSession(sessionID: recipeID, framework: framework, title: title, source: source)
-                return recipe(for: recipeID) != nil
+                guard recipe(for: recipeID) != nil else { throw RecipeImportError.couldNotSave }
+                return true
             }
-            recipes[index].title = title
-            recipes[index].source = source
-            recipes[index].fileName = try writeRecipeDocument(recipes[index], body: "")
+            var draft = recipes[index]
+            draft.title = title
+            draft.source = source
+            draft.fileName = try writeRecipeDocument(draft, body: "")
+            recipes[index] = draft
             errorMessage = nil
             return true
         } catch {
@@ -595,14 +626,25 @@ final class RecipeLibraryStore {
     }
 
     //* moves the photo of a further page to the recipe it belongs to
-    func joinImport(_ pageID: UUID, to recipeID: UUID) {
-        guard let page = recipe(for: pageID), let index = recipes.firstIndex(where: { $0.id == recipeID }), let source = page.source else {
-            return
+    func joinImport(_ pageID: UUID, to recipeID: UUID) -> Bool {
+        guard pageID != recipeID, let page = recipe(for: pageID), let index = position(of: recipeID),
+              let source = page.source, !source.files.isEmpty, recipes[index].source != nil else { return false }
+        var copies: [String] = []
+        do {
+            for file in source.files {
+                copies.append(try keepOriginal(libraryURL.appendingPathComponent(file), for: recipeID))
+            }
+            var joined = recipes[index]
+            joined.source?.files += copies
+            joined.fileName = try writeRecipeDocument(joined, body: recipeBody(for: joined))
+            recipes[index] = joined
+        } catch {
+            for copy in copies { try? fileManager.removeItem(at: libraryURL.appendingPathComponent(copy)) }
+            errorMessage = "Claudia couldn't save the next page."
+            return false
         }
-        let moved = source.files.compactMap { try? keepOriginal(libraryURL.appendingPathComponent($0), for: recipeID) }
-        recipes[index].source?.files += moved
         delete(recipe: page)
-        saveDetails(at: position(of: recipeID))
+        return true
     }
 
     //* turns an import that was stopped back into the blank page it took over
@@ -657,6 +699,7 @@ final class RecipeLibraryStore {
     }
 
     func delete(recipe: SavedRecipe) {
+        dropPendingDraft(for: recipe.id)
         dropPendingMarkdownSave(for: recipe.id)
 
         do {
@@ -755,15 +798,15 @@ final class RecipeLibraryStore {
             }
 
             loadedDocuments[fileName] = contents
-            let body = RecipeMarkdownFrontmatter.renderableBody(contents)
             let knownRecipe = recipes.first { $0.fileName == fileName }
 
             // an unchanged file keeps the recipe in memory, whose dates are finer than the ones on disk
             if let knownRecipe, knownDocuments[fileName] == contents {
                 loadedRecipes.append(knownRecipe)
-                loadedMarkdownCache[knownRecipe.id] = body
+                loadedMarkdownCache[knownRecipe.id] = markdownCache[knownRecipe.id] ?? RecipeMarkdownFrontmatter.renderableBody(contents)
                 continue
             }
+            let body = RecipeMarkdownFrontmatter.renderableBody(contents)
 
             guard var recipe = savedRecipe(
                 fromFileName: fileName,
@@ -846,7 +889,7 @@ final class RecipeLibraryStore {
         for recipe in loadedRecipes {
             guard let previousBody = previousMarkdownCache[recipe.id],
                   let updatedBody = loadedMarkdownCache[recipe.id],
-                  !RecipeMarkdownFrontmatter.hasSameBody(previousBody, updatedBody) else {
+                  previousBody != updatedBody, !RecipeMarkdownFrontmatter.hasSameBody(previousBody, updatedBody) else {
                 continue
             }
 

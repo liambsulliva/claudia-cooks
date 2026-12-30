@@ -9,6 +9,7 @@ struct PreferencesPage: View {
     @State private var notes = RecipePreferenceCache.cachedPreferenceBullets()
     @State private var isClearing = false
     @State private var error: String?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -16,20 +17,29 @@ struct PreferencesPage: View {
                 PageTitle(title: "Saved preferences", back: "Settings")
                     .padding(.top, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("Claudia learns up to \(RecipePreferenceCache.maxPromptBullets) notes from your edits and uses them in new recipes.")
-                    .font(.subheadline)
-                    .foregroundStyle(Color.appSecondaryText)
-                    .padding(.bottom, 16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                if !textSize.isAccessibilitySize {
+                    explanation.padding(.bottom, 16)
+                }
             }
             .padding(.horizontal, 16)
             .background(Color.appBand)
             List {
+                if textSize.isAccessibilitySize {
+                    explanation
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
                 // the button is in the footer, since a row is clipped to the rounded corners of its section
                 Section {
                     ForEach(notes, id: \.self) { note in
                         Text(note)
-                            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                            .listRowInsets(EdgeInsets())
+                            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+                            .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
                     }
                     .onDelete { rows in
                         change { for row in rows.reversed() { try RecipePreferenceCache.removePreferenceBullet(at: row) } }
@@ -64,6 +74,13 @@ struct PreferencesPage: View {
         }
         .fixedBand(height: 1)
         .toolbar(.hidden, for: .navigationBar)
+    }
+
+    private var explanation: some View {
+        Text("Claudia learns up to \(RecipePreferenceCache.maxPromptBullets) notes from your edits and uses them in new recipes.")
+            .font(.subheadline)
+            .foregroundStyle(Color.appSecondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func change(_ action: () throws -> Void) {

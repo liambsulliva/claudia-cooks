@@ -57,7 +57,7 @@
     },
     "beef": {
       "name": "Beef",
-      "flavour": "Deep, savoury red meat that develops browned crust flavour under high heat.",
+      "flavour": "Deep, savory red meat that develops browned crust flavour under high heat.",
       "storage": "Store wrapped on the bottom fridge shelf and cook steaks or roasts within five days.",
       "prep": "Blot the surface dry, season generously with salt, and slice across the grain after resting.",
       "per100g": {
@@ -93,9 +93,9 @@
     },
     "turkey": {
       "name": "Turkey",
-      "flavour": "Lean, lightly savoury poultry with a slightly earthier taste than chicken.",
+      "flavour": "Lean, lightly savory poultry with a slightly earthier taste than chicken.",
       "storage": "Refrigerate on the lowest shelf and cook fresh cuts within two days.",
-      "prep": "Dry the surface well and avoid overcooking lean breast meat past 165 F.",
+      "prep": "Dry the surface well and avoid overcooking lean breast meat past 165°F.",
       "per100g": {
         "kcal": 115,
         "protein": 22.6,
@@ -270,7 +270,7 @@
     },
     "seitan": {
       "name": "Seitan",
-      "flavour": "Chewy, savoury wheat protein that browns well and absorbs bold glazes.",
+      "flavour": "Chewy, savory wheat protein that browns well and absorbs bold glazes.",
       "storage": "Keep refrigerated in its broth or airtight container and use within a week.",
       "prep": "Blot dry before searing or slice thin so sauces cling to the edges.",
       "per100g": null,
@@ -489,7 +489,7 @@
     },
     "plantain": {
       "name": "Plantain",
-      "flavour": "Starchy and savoury when green, turning sweet and caramel-like as the peel blackens.",
+      "flavour": "Starchy and savory when green, turning sweet and caramel-like as the peel blackens.",
       "storage": "Ripen at room temperature on the counter, then refrigerate ripe fruit up to five days.",
       "prep": "Trim both ends, slit the thick skin lengthwise, peel off in strips, and slice diagonally.",
       "per100g": {
@@ -669,7 +669,7 @@
     },
     "tomato": {
       "name": "Tomatoes",
-      "flavour": "Juicy, sweet-tart fruit packed with savoury glutamates that concentrate when cooked.",
+      "flavour": "Juicy, sweet-tart fruit packed with savory glutamates that concentrate when cooked.",
       "storage": "Keep ripe whole tomatoes stem-side down at room temperature, and chill only after cutting.",
       "prep": "Core out the stem scar and salt sliced raw tomatoes briefly to draw out excess water.",
       "per100g": {
@@ -722,7 +722,7 @@
     },
     "mushroom": {
       "name": "Mushrooms",
-      "flavour": "Earthy, deeply savoury fungi that brown intensely once their moisture cooks off.",
+      "flavour": "Earthy, deeply savory fungi that brown intensely once their moisture cooks off.",
       "storage": "Keep in a paper bag in the fridge so condensation does not make them slimy.",
       "prep": "Brush off dirt or rinse quickly and dry, then sear in an uncrowded pan before salting.",
       "per100g": {
@@ -758,7 +758,7 @@
     },
     "celery": {
       "name": "Celery",
-      "flavour": "Crisp, watery stalks with a clean, savoury, lightly salty taste.",
+      "flavour": "Crisp, watery stalks with a clean, savory, lightly salty taste.",
       "storage": "Wrap in foil or a damp towel in the crisper for up to two weeks.",
       "prep": "Trim the base, rinse grit from between the stalks, and slice across the strings.",
       "per100g": {
@@ -866,7 +866,7 @@
     },
     "beet": {
       "name": "Beets",
-      "flavour": "Sweet, earthy root with deep colour that balances sharp goat cheese and vinegar.",
+      "flavour": "Sweet, earthy root with deep color that balances sharp goat cheese and vinegar.",
       "storage": "Trim greens leaving an inch of stem and keep roots in a bag in the crisper.",
       "prep": "Scrub well, roast wrapped in foil until tender, then rub off the skins while warm.",
       "per100g": {
@@ -884,7 +884,7 @@
     },
     "celery root": {
       "name": "Celery Root",
-      "flavour": "Nutty, savoury root with gentle celery aroma that purees smooth and creamy.",
+      "flavour": "Nutty, savory root with gentle celery aroma that purees smooth and creamy.",
       "storage": "Keep wrapped in the crisper drawer for about a week.",
       "prep": "Slice off the knobby peel with a chef knife and hold cut pieces in lemon water to prevent browning.",
       "per100g": {
@@ -938,7 +938,7 @@
     },
     "parmesan": {
       "name": "Parmesan",
-      "flavour": "Salty, nutty aged cheese packed with savoury bite that finishes pasta and soups.",
+      "flavour": "Salty, nutty aged cheese packed with savory bite that finishes pasta and soups.",
       "storage": "Wrap the wedge in parchment and loose foil in the fridge, and save the rind for soup.",
       "prep": "Grate finely right before using and stir into sauces off the heat so it melts smoothly.",
       "per100g": {
@@ -1341,7 +1341,7 @@
     },
     "lard": {
       "name": "Lard",
-      "flavour": "Clean, savoury rendered pork fat that makes flaky pastry and crisp tortillas.",
+      "flavour": "Clean, savory rendered pork fat that makes flaky pastry and crisp tortillas.",
       "storage": "Keep sealed in a cool dark cupboard or refrigerate for longer storage.",
       "prep": "Keep cold for doughs or heat until shimmering for frying and refried beans.",
       "per100g": {
@@ -1393,7 +1393,7 @@
     },
     "onion": {
       "name": "Onion",
-      "flavour": "Crisp and sharp raw, turning deeply sweet and savoury when sweated or browned.",
+      "flavour": "Crisp and sharp raw, turning deeply sweet and savory when sweated or browned.",
       "storage": "Keep whole onions dry in an airy dark spot, and refrigerate cut halves wrapped tight.",
       "prep": "Trim stem end, halve through the root, peel, and slice or dice evenly.",
       "per100g": {
@@ -1565,8 +1565,8 @@
     },
     "paprika": {
       "name": "Paprika",
-      "flavour": "Sweet, peppery red spice that adds colour and gentle smoke or heat by variety.",
-      "storage": "Keep sealed in a cool, dark cupboard so colour and aroma do not fade.",
+      "flavour": "Sweet, peppery red spice that adds color and gentle smoke or heat by variety.",
+      "storage": "Keep sealed in a cool, dark cupboard so color and aroma do not fade.",
       "prep": "Bloom briefly in warm fat over low heat so it releases flavour without turning bitter.",
       "per100g": {
         "kcal": 282,
@@ -1633,7 +1633,7 @@
     },
     "black pepper": {
       "name": "Black Pepper",
-      "flavour": "Sharp, woody, pungent heat that wakes up nearly every savoury dish.",
+      "flavour": "Sharp, woody, pungent heat that wakes up nearly every savory dish.",
       "storage": "Store whole peppercorns in a sealed jar away from heat and grind fresh.",
       "prep": "Crack coarse for searing and cacio e pepe, or grind fine for soups and dressings.",
       "per100g": {
@@ -1667,7 +1667,7 @@
     },
     "oregano": {
       "name": "Oregano",
-      "flavour": "Earthy, slightly bitter herb with strong savoury aroma that holds up to long heat.",
+      "flavour": "Earthy, slightly bitter herb with strong savory aroma that holds up to long heat.",
       "storage": "Keep dried leaves sealed in a cool dark cupboard and replace when aroma fades.",
       "prep": "Rub dried leaves between your palms over the pot to wake up their oils.",
       "per100g": {
@@ -1871,7 +1871,7 @@
       "name": "Apple Cider Vinegar",
       "flavour": "Crisp, fruity tang with light apple notes suited to slaws, braises, and vinaigrettes.",
       "storage": "Store tightly capped in a cool pantry out of direct sunlight.",
-      "prep": "Splash in near the end of cooking a teaspoon at a time to lift heavy flavours.",
+      "prep": "Splash in near the end of cooking a teaspoon at a time to lift heavy flavors.",
       "per100g": {
         "kcal": 21,
         "protein": 0,
@@ -1904,7 +1904,7 @@
     },
     "white wine vinegar": {
       "name": "White Wine Vinegar",
-      "flavour": "Crisp, bright, clean acidity without dark colour, ideal for pan sauces and salads.",
+      "flavour": "Crisp, bright, clean acidity without dark color, ideal for pan sauces and salads.",
       "storage": "Keep capped in a cool dark pantry.",
       "prep": "Whisk with olive oil and mustard for a quick dressing or deglaze a skillet.",
       "per100g": null,
@@ -2013,7 +2013,7 @@
     },
     "chicken broth": {
       "name": "Chicken Broth",
-      "flavour": "Light, savoury poultry liquid that builds soups, pan sauces, and braised grains.",
+      "flavour": "Light, savory poultry liquid that builds soups, pan sauces, and braised grains.",
       "storage": "Store unopened cartons in the pantry and refrigerate opened broth for up to four days.",
       "prep": "Taste before seasoning the dish because commercial broths vary widely in salt.",
       "per100g": {
@@ -2049,7 +2049,7 @@
     },
     "beef broth": {
       "name": "Beef Broth",
-      "flavour": "Dark, roasted, savoury base for beef stews, French onion soup, and rich braises.",
+      "flavour": "Dark, roasted, savory base for beef stews, French onion soup, and rich braises.",
       "storage": "Store unopened in the pantry and refrigerate leftover broth for up to four days.",
       "prep": "Use low-sodium broth when reducing sauces or long braises so salt does not concentrate.",
       "per100g": {
@@ -2131,7 +2131,7 @@
     },
     "sherry": {
       "name": "Sherry",
-      "flavour": "Nutty, savoury fortified wine that adds rich warmth to mushroom soups and braises.",
+      "flavour": "Nutty, savory fortified wine that adds rich warmth to mushroom soups and braises.",
       "storage": "Keep dry sherry tightly capped in the fridge after opening so it stays crisp.",
       "prep": "Add a splash to deglaze mushrooms or stir a spoonful into soup just before serving.",
       "per100g": {
@@ -2192,7 +2192,7 @@
     },
     "stock concentrate": {
       "name": "Stock Concentrate",
-      "flavour": "Salty, deeply savoury reduced stock paste that boosts broths and pan sauces fast.",
+      "flavour": "Salty, deeply savory reduced stock paste that boosts broths and pan sauces fast.",
       "storage": "Keep jars tightly lidded in the fridge after opening.",
       "prep": "Dissolve in hot water according to the label and hold back extra salt until tasting.",
       "per100g": null,
@@ -2202,7 +2202,7 @@
     },
     "tomato juice": {
       "name": "Tomato Juice",
-      "flavour": "Bright, savoury, lightly tart liquid that thins stews and braises with tomato depth.",
+      "flavour": "Bright, savory, lightly tart liquid that thins stews and braises with tomato depth.",
       "storage": "Store unopened cans in the pantry and chill opened juice in a covered pitcher up to a week.",
       "prep": "Shake well before pouring and check sodium before salting the pot.",
       "per100g": {
@@ -2220,7 +2220,7 @@
     },
     "soy sauce": {
       "name": "Soy Sauce",
-      "flavour": "Salty, roasted fermented soy condiment rich in savoury umami.",
+      "flavour": "Salty, roasted fermented soy condiment rich in savory umami.",
       "storage": "Keep tightly capped in the fridge after opening to preserve its aroma.",
       "prep": "Add to marinades, stir-fries, or braises and cut back added table salt accordingly.",
       "per100g": {
@@ -2257,7 +2257,7 @@
     "hot sauce": {
       "name": "Hot Sauce",
       "flavour": "Sharp vinegar tang and direct chili heat for finishing eggs, tacos, and bowls.",
-      "storage": "Keep tightly capped in a cool cupboard or the fridge to maintain bright colour.",
+      "storage": "Keep tightly capped in a cool cupboard or the fridge to maintain bright color.",
       "prep": "Shake well before using and dash over finished plates or swirl into butter sauces.",
       "per100g": {
         "kcal": 11,
@@ -2291,7 +2291,7 @@
     },
     "peanut butter": {
       "name": "Peanut Butter",
-      "flavour": "Rich, roasted nutty paste that makes thick, savoury noodle sauces and dressings.",
+      "flavour": "Rich, roasted nutty paste that makes thick, savory noodle sauces and dressings.",
       "storage": "Keep natural peanut butter refrigerated after opening so oil stays blended and fresh.",
       "prep": "Loosen with warm water, soy sauce, and lime juice a splash at a time until pourable.",
       "per100g": {
@@ -2309,7 +2309,7 @@
     },
     "tomato paste": {
       "name": "Tomato Paste",
-      "flavour": "Dense, sweet-tart concentrated tomato that brings deep savoury body to stews and braises.",
+      "flavour": "Dense, sweet-tart concentrated tomato that brings deep savory body to stews and braises.",
       "storage": "Chill leftover paste in a small sealed container for up to five days or freeze by the tablespoon.",
       "prep": "Cook in hot oil for a minute until brick-red and fragrant before adding liquid.",
       "per100g": {
@@ -2344,7 +2344,7 @@
     },
     "fish sauce": {
       "name": "Fish Sauce",
-      "flavour": "Pungent, intensely salty fermented fish condiment that melts into clean savoury depth.",
+      "flavour": "Pungent, intensely salty fermented fish condiment that melts into clean savory depth.",
       "storage": "Keep tightly capped in a cool dark cupboard or the fridge after opening.",
       "prep": "Measure by the teaspoon into broths, dressings, or stir-fries rather than pouring straight.",
       "per100g": {
@@ -2361,7 +2361,7 @@
     },
     "miso": {
       "name": "Miso",
-      "flavour": "Salty, funky, deeply savoury fermented soybean paste ranging from sweet white to bold red.",
+      "flavour": "Salty, funky, deeply savory fermented soybean paste ranging from sweet white to bold red.",
       "storage": "Press parchment against the surface, seal tightly, and refrigerate for up to a year.",
       "prep": "Dissolve in a ladle of warm liquid first and stir into soups off a rolling boil.",
       "per100g": {
@@ -2396,7 +2396,7 @@
     },
     "anchovy paste": {
       "name": "Anchovy Paste",
-      "flavour": "Intensely salty, savoury cured fish paste that dissolves cleanly without tasting fishy.",
+      "flavour": "Intensely salty, savory cured fish paste that dissolves cleanly without tasting fishy.",
       "storage": "Keep the cap tight and refrigerate the tube after opening.",
       "prep": "Squeeze a short ribbon into warm oil with garlic so it melts into sauces and dressings.",
       "per100g": null,
@@ -2406,7 +2406,7 @@
     },
     "nutritional yeast": {
       "name": "Nutritional Yeast",
-      "flavour": "Nutty, savoury, mildly cheesy yellow flakes that season vegetables, pasta, and soups.",
+      "flavour": "Nutty, savory, mildly cheesy yellow flakes that season vegetables, pasta, and soups.",
       "storage": "Keep tightly sealed in a cool, dark cupboard away from light and moisture.",
       "prep": "Sprinkle directly over finished bowls or stir into sauces right before serving.",
       "per100g": null,

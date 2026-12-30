@@ -162,7 +162,7 @@ struct WritingMark: View {
             .map { IngredientContextSubject.Pick(name: $0.0, category: $0.1) }
     )
     let texts = [
-        "chicken": "The chicken is the main protein, seared first so its browned bits flavour the glaze. Swap: tofu would make the bowl vegetarian and softer.",
+        "chicken": "The chicken is the main protein, seared first so its browned bits flavor the glaze. Swap: tofu would make the bowl vegetarian and softer.",
         "jasmine rice": "The rice is the base that soaks up the garlic glaze."
     ]
     let store = IngredientContextStore(

@@ -50,13 +50,25 @@ struct RecipeRows: View {
         let words = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return libraryStore.recipes }
         return libraryStore.recipes.filter {
-            $0.title.localizedStandardContains(words) || $0.framework.title.localizedStandardContains(words)
+            session.listTitle(for: $0).localizedStandardContains(words) || $0.framework.title.localizedStandardContains(words)
         }
     }
 
     var body: some View {
         list
-            .overlay(alignment: .bottomTrailing) { if !isPicking { addButton } }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !isPicking {
+                    addButton
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.top, 4)
+                        .background {
+                            let color = isSidebar ? Color.appBand : .appBackground
+                            LinearGradient(colors: [color.opacity(0), color], startPoint: .top, endPoint: .center)
+                                .ignoresSafeArea(edges: .bottom)
+                                .allowsHitTesting(false)
+                        }
+                }
+            }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if isPicking {
                     pickedBar
@@ -67,12 +79,8 @@ struct RecipeRows: View {
                         .background((isSidebar ? Color.clear : .appBackground).ignoresSafeArea())
                 }
             }
-            .alert("Rename", isPresented: Binding(get: { renamed != nil }, set: { if !$0 { renamed = nil } }), presenting: renamed) { recipe in
-                TextField("Title", text: $newTitle)
-                Button("Save") { session.rename(recipe.id, to: newTitle) }
-                Button("Cancel", role: .cancel) {}
-            }
-            .recipeDeletion(of: $deleted) { session.delete($0) }
+            .recipeRename(of: $renamed, title: $newTitle, session: session)
+            .recipeDeletion(of: $deleted, session: session)
             .alert(
                 pickedRecipes.count == 1 ? "Delete Recipe?" : "Delete \(pickedRecipes.count) Recipes?",
                 isPresented: $deletesPicked, presenting: pickedRecipes
@@ -83,8 +91,8 @@ struct RecipeRows: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { recipes in
-                let subject = recipes.count == 1 ? "\"\(recipes[0].title)\"" : "\(recipes.count) recipes"
-                Text("Are you sure you want to delete \(subject)? This cannot be undone.")
+                let subject = recipes.count == 1 ? "\"\(session.listTitle(for: recipes[0]))\"" : "\(recipes.count) recipes"
+                Text("Deleting \(subject) is permanent.")
             }
             .onChange(of: isPicking) { if !isPicking { picked = [] } }
             // a recipe that a search hides isn't deleted by surprise
@@ -102,13 +110,12 @@ struct RecipeRows: View {
                 }
                 Heading("Recipes", size: isSidebar ? 28 : 36, weight: 720)
                     .accessibilityAddTraits(.isHeader)
+                    .padding(.leading, isSidebar ? 8 : 0)
+                SearchField(text: $search, fill: .appBandControl)
+                    .padding(.top, 8)
             }
-            // the title with the search field and the space around both
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bandHeight = $0 + 8 + 14 + 40 + 16 }
-            .plainRow(EdgeInsets(top: isSidebar ? 4 : 8, leading: isSidebar ? 20 : 16, bottom: 14, trailing: 16))
-
-            SearchField(text: $search, fill: .appBandControl)
-                .plainRow(EdgeInsets(top: 0, leading: margin, bottom: isSidebar ? 10 : 26, trailing: margin))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bandHeight = $0 + 8 + 16 }
+            .plainRow(EdgeInsets(top: isSidebar ? 4 : 8, leading: margin, bottom: isSidebar ? 10 : 26, trailing: margin))
 
             ForEach(recipes) { recipe in
                 row(recipe)
@@ -130,7 +137,6 @@ struct RecipeRows: View {
         .environment(\.editMode, $editMode)
         // the tick in a picked row's circle is always white
         .tint(.appControl)
-        .contentMargins(.bottom, 80, for: .scrollContent)
         .modifier(ListBand(height: isSidebar ? nil : bandHeight))
     }
 
@@ -151,7 +157,7 @@ struct RecipeRows: View {
                         withAnimation { editMode = .active }
                     }
                     Button("Rename", systemImage: "pencil") {
-                        newTitle = recipe.title
+                        newTitle = session.listTitle(for: recipe)
                         renamed = recipe
                     }
                     .disabled(session.isBusy(recipe.id))
@@ -168,7 +174,7 @@ struct RecipeRows: View {
         HStack(spacing: isSidebar ? 11 : 14) {
             RecipeThumbnail(framework: recipe.framework)
             VStack(alignment: .leading, spacing: 1) {
-                Text(recipe.title)
+                Text(session.listTitle(for: recipe))
                     .font((isSidebar ? Font.subheadline : .body).weight(.semibold))
                     .multilineTextAlignment(.leading)
                 Text(recipe.updatedAt, format: .relative(presentation: .named))
@@ -183,7 +189,8 @@ struct RecipeRows: View {
             }
         }
         .foregroundStyle(isOpen ? Color.appInk : .appText)
-        .padding(isSidebar ? 9 : 10)
+        .padding(.horizontal, isSidebar ? 9 : 0)
+        .padding(.vertical, isSidebar ? 9 : 10)
         .background(isOpen ? Color.appSelectedRow : .clear, in: .leaf(7, 20))
         .contentShape(.leaf(7, 20))
     }
@@ -194,6 +201,7 @@ struct RecipeRows: View {
         return HStack(spacing: 8) {
             Button("Done", action: stopPicking)
                 .buttonStyle(.slim())
+                .accessibilityShowsLargeContentViewer()
             Spacer(minLength: 0)
             ShareLink(items: files) {
                 Image(systemName: "square.and.arrow.up")
@@ -205,7 +213,9 @@ struct RecipeRows: View {
                 .buttonStyle(.slim(.destructive))
                 .monospacedDigit()
                 .disabled(picked.isEmpty)
+                .accessibilityShowsLargeContentViewer()
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .padding(.horizontal, margin)
         .padding(.vertical, 12)
         .background((isSidebar ? Color.appBand : .appBackground).ignoresSafeArea())
@@ -283,16 +293,33 @@ struct RecipeThumbnail: View {
 }
 
 extension View {
-    func recipeDeletion(of recipe: Binding<SavedRecipe?>, onDelete: @escaping (SavedRecipe) -> Void) -> some View {
+    func recipeRename(of recipe: Binding<SavedRecipe?>, title: Binding<String>, session: RecipeSessionController) -> some View {
+        alert(
+            "Rename",
+            isPresented: Binding(get: { recipe.wrappedValue != nil }, set: { if !$0 { recipe.wrappedValue = nil } }),
+            presenting: recipe.wrappedValue
+        ) { recipe in
+            let changed = SidebarRecipeRename.newTitle(from: title.wrappedValue, replacing: session.listTitle(for: recipe))
+            TextField("Title", text: title)
+            Button("Save") { session.rename(recipe.id, to: title.wrappedValue) }
+                .disabled(changed == nil || changed == recipe.title)
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    func recipeDeletion(of recipe: Binding<SavedRecipe?>, session: RecipeSessionController, onDelete: @escaping () -> Void = {}) -> some View {
         alert(
             "Delete Recipe?",
             isPresented: Binding(get: { recipe.wrappedValue != nil }, set: { if !$0 { recipe.wrappedValue = nil } }),
             presenting: recipe.wrappedValue
         ) { recipe in
-            Button("Delete", role: .destructive) { onDelete(recipe) }
+            Button("Delete", role: .destructive) {
+                onDelete()
+                session.delete(recipe)
+            }
             Button("Cancel", role: .cancel) {}
         } message: { recipe in
-            Text("Are you sure you want to delete \"\(recipe.title)\"? This cannot be undone.")
+            Text("Deleting \"\(session.listTitle(for: recipe))\" is permanent.")
         }
     }
 

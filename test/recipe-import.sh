@@ -324,6 +324,26 @@ func joinsPhotoPages() async {
     await until("both end") { kitchen.session.generatingRecipeIDs.isEmpty && !kitchen.store.recipes.contains(where: \.isImporting) }
 }
 
+func reportsMissingPages() {
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    let draft = kitchen.open
+    let missing = kitchen.desk.appendingPathComponent("Missing.jpg")
+    kitchen.session.importFiles([missing])
+    precondition(kitchen.session.importFailures.first?.error == .couldNotSave)
+    precondition(kitchen.session.importFailures.first?.fileName == "Missing.jpg")
+    precondition(kitchen.open == draft && kitchen.copies.isEmpty)
+    let next = UUID()
+    precondition(kitchen.store.addImport(of: [kitchen.file("First.jpg")], kind: .photo, for: draft.id, framework: .bowls))
+    precondition(!kitchen.store.addImport(of: [missing], kind: .photo, for: draft.id, framework: .bowls))
+    precondition(kitchen.store.originals(of: kitchen.open).count == 1 && kitchen.copies.count == 1)
+    precondition(kitchen.store.addImport(of: [kitchen.file("Next.jpg")], kind: .photo, for: next, framework: .bowls))
+    let original = kitchen.store.originals(of: kitchen.store.recipe(for: next)!).first!
+    try! FileManager.default.removeItem(at: original)
+    precondition(!kitchen.store.joinImport(next, to: draft.id))
+    precondition(kitchen.store.recipe(for: next) != nil && kitchen.open.source?.files.count == 1)
+}
+
 func takesItsOwnFiles() async {
     let kitchen = Kitchen()
     defer { kitchen.close() }
@@ -331,8 +351,21 @@ func takesItsOwnFiles() async {
     let copy = kitchen.desk.appendingPathComponent("Pasta.md")
     try! FileManager.default.copyItem(at: kitchen.store.fileURL(for: kitchen.open)!, to: copy)
     let count = kitchen.store.recipes.count
+    if geteuid() != 0 {
+        let previous = kitchen.open
+        try! FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: kitchen.url.path)
+        kitchen.session.importFiles([copy])
+        precondition(kitchen.session.importFailures.first?.error == .couldNotSave)
+        precondition(kitchen.store.recipes.count == count && kitchen.open == previous)
+        kitchen.store.upsert(
+            sessionID: pasta, title: "Unsaved", framework: .bowls, recipeMarkdown: "# Unsaved", selections: RecipeSelections()
+        )
+        precondition(kitchen.store.errorMessage != nil && kitchen.open == previous)
+        try! FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: kitchen.url.path)
+    }
     kitchen.session.importFiles([copy])
     await settle()
+    precondition(kitchen.session.importFailures.isEmpty)
     precondition(kitchen.session.activeRecipeID != pasta && kitchen.store.recipes.count == count + 1)
     precondition(kitchen.open.title == "Pasta" && kitchen.open.framework == .sautes && kitchen.builder.recipeMarkdown.contains("Boil the pasta."))
     precondition(kitchen.service.writings.isEmpty && !kitchen.builder.isBusy)
@@ -423,6 +456,7 @@ func titlesMatch() async {
 }
 
 readsServings()
+reportsMissingPages()
 takesPhotoTypes()
 readsMisreadLines()
 await triesAgain()

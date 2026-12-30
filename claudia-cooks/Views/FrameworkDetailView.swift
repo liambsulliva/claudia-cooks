@@ -439,6 +439,7 @@ struct FrameworkDetailView: View {
             isModelReady: mlxSetup.modelAvailability == nil,
             recipeMarkdown: session.markdown,
             isBlank: session.isBlankSheet,
+            listTitle: session.listTitle,
             fileURL: { recipe in
                 libraryStore.fileURL(for: recipe)
             },

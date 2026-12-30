@@ -68,13 +68,21 @@ struct ActionLabel: View {
 struct FlowLayout: Layout {
     var spacing: CGFloat = 7
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let frames = frames(for: subviews, width: proposal.width ?? .infinity)
+    //* the frames for the last width, since one layout asks for them several times
+    struct Cache {
+        var width: CGFloat?
+        var frames: [CGRect] = []
+    }
+
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        let frames = frames(for: subviews, width: proposal.width ?? .infinity, cache: &cache)
         return CGSize(width: proposal.width ?? frames.map(\.maxX).max() ?? 0, height: frames.map(\.maxY).max() ?? 0)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (subview, frame) in zip(subviews, frames(for: subviews, width: bounds.width)) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        for (subview, frame) in zip(subviews, frames(for: subviews, width: bounds.width, cache: &cache)) {
             subview.place(
                 at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
                 proposal: ProposedViewSize(frame.size)
@@ -82,10 +90,11 @@ struct FlowLayout: Layout {
         }
     }
 
-    private func frames(for subviews: Subviews, width: CGFloat) -> [CGRect] {
+    private func frames(for subviews: Subviews, width: CGFloat, cache: inout Cache) -> [CGRect] {
+        if cache.width == width { return cache.frames }
         var origin = CGPoint.zero
         var rowHeight: CGFloat = 0
-        return subviews.map { subview in
+        let frames = subviews.map { subview in
             let size = subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
             if origin.x > 0, origin.x + size.width > width {
                 origin = CGPoint(x: 0, y: origin.y + rowHeight + spacing)
@@ -97,5 +106,7 @@ struct FlowLayout: Layout {
             }
             return CGRect(origin: origin, size: size)
         }
+        cache = Cache(width: width, frames: frames)
+        return frames
     }
 }

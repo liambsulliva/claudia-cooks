@@ -10,9 +10,16 @@ struct ModelPage: View {
 
     @State private var models = MLXModelSettingsViewModel.shared
     @State private var removed: MLXModelSettingsItem?
+    @Environment(\.dynamicTypeSize) private var textSize
     @AppStorage(TurboFieldfareModelStore.cellularDownloadsKey) private var usesCellular = false
     private let sizes = ModelSizes.shared
     private let download = ModelDownload.shared
+
+    private var rowLayout: AnyLayout {
+        textSize >= .xxLarge
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 8))
+    }
 
     var body: some View {
         Page(title: "Model", back: "Settings") {
@@ -25,10 +32,10 @@ struct ModelPage: View {
                 .padding(.top, 8)
                 .padding(.bottom, 10)
             Card {
-                HStack(spacing: 12) {
+                rowLayout {
                     TextField(
                         "Model", text: $models.customModelDraft,
-                        prompt: Text("organization/model-name").foregroundStyle(Color.appSecondaryText)
+                        prompt: Text(textSize.isAccessibilitySize ? "Org/model" : "organization/model-name").foregroundStyle(Color.appSecondaryText)
                     )
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -75,7 +82,7 @@ struct ModelPage: View {
     }
 
     private func row(_ item: MLXModelSettingsItem) -> some View {
-        HStack(spacing: 8) {
+        rowLayout {
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.option.shortName)
                 status(item)

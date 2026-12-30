@@ -178,9 +178,13 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
     #if os(iOS)
     func makeUIView(context: Context) -> RecipePreviewWebView { makeWebView(context: context) }
 
+    static func dismantleUIView(_ webView: RecipePreviewWebView, coordinator: Coordinator) { PaperPages.shared.giveBack(webView, from: coordinator) }
+
     func updateUIView(_ webView: RecipePreviewWebView, context: Context) { update(webView, context: context) }
     #else
     func makeNSView(context: Context) -> RecipePreviewWebView { makeWebView(context: context) }
+
+    static func dismantleNSView(_ webView: RecipePreviewWebView, coordinator: Coordinator) { PaperPages.shared.giveBack(webView, from: coordinator) }
 
     func updateNSView(_ webView: RecipePreviewWebView, context: Context) { update(webView, context: context) }
 
@@ -194,7 +198,11 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
     #endif
 
     private func makeWebView(context: Context) -> RecipePreviewWebView {
-        let webView = RecipePreviewWebView(messageHandler: context.coordinator)
+        let (webView, isLoaded) = PaperPages.shared.take()
+        webView.messageHandler = context.coordinator
+        context.coordinator.hasPage = true
+        context.coordinator.loadedIncludesEditScript = true
+        context.coordinator.isDocumentLoaded = isLoaded
         webView.recipeEditUndoManager = recipeEditUndoManager
         webView.navigationDelegate = context.coordinator
         webView.onTypedMarkdown = { [weak coordinator = context.coordinator] in coordinator?.receiveTypedMarkdown($0) }
@@ -320,14 +328,15 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
         }
 
         let needsEditScript = shownDiff == nil
-        let canPatchInPlace = coordinator.loadedFramework == framework
+        let canPatchInPlace = coordinator.hasPage
             && (!effectiveInteractive || coordinator.loadedIncludesEditScript)
         if canPatchInPlace,
            let patchScript = RecipeMarkdownDocument.updateBodyJavaScript(
                bodyHTML: bodyHTML,
                isInteractive: effectiveInteractive,
                scroll: scroll,
-               drawChart: drawChart
+               drawChart: drawChart,
+               framework: framework
            ) {
             if coordinator.isDocumentLoaded {
                 coordinator.applyDOMPatch(
@@ -347,7 +356,7 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
             return
         }
 
-        coordinator.loadedFramework = framework
+        coordinator.hasPage = true
         coordinator.loadedIncludesEditScript = needsEditScript
         coordinator.isDocumentLoaded = false
         coordinator.pendingDOMPatch = nil
@@ -357,7 +366,8 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var lastMarkdown: String?
         var lastFramework: RecipeFramework?
-        var loadedFramework: RecipeFramework?
+        //* false until a page is in the web view, and after iOS ended the page's process
+        var hasPage = false
         var loadedIncludesEditScript = false
         var isDocumentLoaded = false
         var pendingDOMPatch: (script: String, fallbackHTML: () -> String, fallbackIncludesEditScript: Bool)?
@@ -417,7 +427,7 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
             guard let preview = webView as? RecipePreviewWebView else { return }
             isDocumentLoaded = true
             preview.prepareInlineScrolling()
-            preview.syncTypographyToViewport()
+            preview.syncTypographyToViewport(newDocument: true)
             if let pending = pendingDOMPatch {
                 pendingDOMPatch = nil
                 applyDOMPatch(
@@ -440,7 +450,7 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
 
         //! iOS ends the page's process when memory runs low, which leaves the paper blank
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            loadedFramework = nil
+            hasPage = false
             pendingDOMPatch = nil
             reload?()
         }
@@ -611,14 +621,92 @@ private final class ChipDetector: NSObject, WKScriptMessageHandlerWithReply {
     }
 }
 
+//* passes what the page says to the paper that shows it
+private final class PaperMessages: NSObject, WKScriptMessageHandler {
+    weak var target: WKScriptMessageHandler?
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        target?.userContentController(userContentController, didReceive: message)
+    }
+}
+
+//* keeps an empty page loaded, since WebKit takes a moment to start and to run the page's scripts
+final class PaperPages: NSObject, WKNavigationDelegate {
+    static let shared = PaperPages()
+
+    private var spare: RecipePreviewWebView?
+    private var isLoaded = false
+
+    func prepare() {
+        guard spare == nil else { return }
+        let page = RecipePreviewWebView()
+        page.frame.size = CGSize(width: 400, height: 700)
+        keep(page)
+    }
+
+    //* an empty page, which can still be loading
+    func take() -> (page: RecipePreviewWebView, isLoaded: Bool) {
+        prepare()
+        guard let page = spare else { return (RecipePreviewWebView(), false) }
+        spare = nil
+        #if os(iOS)
+        // on an iPhone the page always comes back before the next recipe opens
+        let needsAnother = UIDevice.current.userInterfaceIdiom == .pad
+        #else
+        let needsAnother = true
+        #endif
+        if needsAnother {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.prepare() }
+        }
+        return (page, isLoaded)
+    }
+
+    //* saves the last typed text, then loads an empty page in place of the recipe
+    func giveBack(_ page: RecipePreviewWebView, from coordinator: MarkdownRecipePreview.Coordinator) {
+        page.evaluateJavaScript("window.claudiaFlushPendingEdit ? window.claudiaFlushPendingEdit() : null") { result, _ in
+            if let markdown = result as? String { coordinator.receiveTypedMarkdown(markdown) }
+            guard self.spare == nil else { return }
+            page.forget()
+            self.keep(page)
+        }
+    }
+
+    private func keep(_ page: RecipePreviewWebView) {
+        spare = page
+        isLoaded = false
+        page.navigationDelegate = self
+        page.loadHTMLString(
+            RecipeMarkdownDocument.html(body: "", framework: .bowls, isInteractive: false, scroll: .top, drawChart: false), baseURL: nil
+        )
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === spare else { return }
+        isLoaded = true
+        spare?.prepareInlineScrolling()
+        spare?.syncTypographyToViewport(newDocument: true)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        if webView === spare { spare = nil }
+    }
+}
+
 /// WKWebView that scrolls recipe pages inside the paper frame with viewport-aware type.
 final class RecipePreviewWebView: WKWebView {
     private static let typographyReferenceWidth: CGFloat = 320
     private static let minimumRootFontPoints: CGFloat = 9
     private static let maximumRootFontPoints: CGFloat = 11
     private static let baseRootFontPoints: CGFloat = 10
+    private var appliedRootFontPoints: CGFloat?
 
     weak var recipeEditUndoManager: UndoManager?
+    //* the paper that shows this page now, since a page goes on to other recipes
+    weak var messageHandler: WKScriptMessageHandler? {
+        get { messages.target }
+        set { messages.target = newValue }
+    }
+    private let messages = PaperMessages()
     //* takes text the page had typed but not yet posted when an undo arrived
     var onTypedMarkdown: ((String) -> Void)?
     private let chipDetector = ChipDetector()
@@ -631,20 +719,21 @@ final class RecipePreviewWebView: WKWebView {
     //* every page copies this one, since a new configuration starts its own set of WebKit processes
     private static let sharedConfiguration = WKWebViewConfiguration()
 
-    init(messageHandler: WKScriptMessageHandler) {
+    init(messageHandler: WKScriptMessageHandler? = nil) {
         let configuration = Self.sharedConfiguration.copy() as! WKWebViewConfiguration
         configuration.userContentController = WKUserContentController()
         configuration.suppressesIncrementalRendering = false
-        configuration.userContentController.add(messageHandler, name: "inspectIngredient")
-        configuration.userContentController.add(messageHandler, name: "inspectChip")
+        configuration.userContentController.add(messages, name: "inspectIngredient")
+        configuration.userContentController.add(messages, name: "inspectChip")
         configuration.userContentController.addScriptMessageHandler(chipDetector, contentWorld: .page, name: "detectChips")
-        configuration.userContentController.add(messageHandler, name: "pickFramework")
-        configuration.userContentController.add(messageHandler, name: "formatState")
-        configuration.userContentController.add(messageHandler, name: "markdownChange")
-        configuration.userContentController.add(messageHandler, name: "scrollChange")
-        configuration.userContentController.add(messageHandler, name: "acceptChange")
-        configuration.userContentController.add(messageHandler, name: "denyChange")
+        configuration.userContentController.add(messages, name: "pickFramework")
+        configuration.userContentController.add(messages, name: "formatState")
+        configuration.userContentController.add(messages, name: "markdownChange")
+        configuration.userContentController.add(messages, name: "scrollChange")
+        configuration.userContentController.add(messages, name: "acceptChange")
+        configuration.userContentController.add(messages, name: "denyChange")
         super.init(frame: .zero, configuration: configuration)
+        messages.target = messageHandler
         paperUndoManager.view = self
         configure()
     }
@@ -677,6 +766,14 @@ final class RecipePreviewWebView: WKWebView {
         return super.performKeyEquivalent(with: event)
     }
     #endif
+
+    //* drops everything that belongs to the recipe the page showed
+    func forget() {
+        messageHandler = nil
+        onTypedMarkdown = nil
+        recipeEditUndoManager = nil
+        paperUndoManager.removeAllActions()
+    }
 
     //* undoes or redoes one step on the recipe, after taking in any text the page hasn't posted yet
     func stepRecipeEdit(isRedo: Bool) {
@@ -724,12 +821,20 @@ final class RecipePreviewWebView: WKWebView {
         configureContentScrollViewIfNeeded()
     }
 
-    func syncTypographyToViewport() {
+    func syncTypographyToViewport(newDocument: Bool = false) {
+        if newDocument { appliedRootFontPoints = nil }
         guard bounds.width > 1 else { return }
 
         let widthScale = bounds.width / Self.typographyReferenceWidth
         let clampedScale = min(max(widthScale, Self.minimumRootFontPoints / Self.baseRootFontPoints), Self.maximumRootFontPoints / Self.baseRootFontPoints)
-        let rootFontPoints = Self.baseRootFontPoints * clampedScale
+        let base = Self.baseRootFontPoints * clampedScale
+        #if os(iOS)
+        let rootFontPoints = UIFontMetrics(forTextStyle: .body).scaledValue(for: base, compatibleWith: traitCollection)
+        #else
+        let rootFontPoints = base
+        #endif
+        guard appliedRootFontPoints != rootFontPoints else { return }
+        appliedRootFontPoints = rootFontPoints
         let script = "document.documentElement.style.fontSize = '\(rootFontPoints)pt';"
 
         evaluateJavaScript(script, completionHandler: nil)
@@ -739,6 +844,9 @@ final class RecipePreviewWebView: WKWebView {
         #if os(iOS)
         isOpaque = false
         backgroundColor = .clear
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: RecipePreviewWebView, _: UITraitCollection) in
+            view.syncTypographyToViewport()
+        }
         #else
         setValue(false, forKey: "drawsBackground")
         #endif

@@ -81,6 +81,7 @@ final class RecipeBuilderViewModel {
             if Self.isBlank(promptDraft) != Self.isBlank(oldValue) {
                 prewarmSelectionsIfNeeded()
             }
+            if promptDraft != oldValue, holdsDraft { onDraftChanged?(acceptedSelections) }
         }
     }
     var editPromptDraft = ""
@@ -167,6 +168,7 @@ final class RecipeBuilderViewModel {
     @ObservationIgnored var onRecipeTextRestored: ((String) -> Void)?
     @ObservationIgnored var onRecipeDocumentCleared: (() -> Void)?
     @ObservationIgnored var onSelectionsChanged: ((RecipeSelections) -> Void)?
+    @ObservationIgnored var onDraftChanged: ((RecipeSelections) -> Void)?
     @ObservationIgnored var onImportReviewChanged: ((RecipeEditPendingDiff?) -> Void)?
     //* gives nil when the import was stopped
     @ObservationIgnored var onImportFailed: ((RecipeImportError?) -> Void)?
@@ -322,6 +324,7 @@ final class RecipeBuilderViewModel {
         onRecipeTextRestored = nil
         onRecipeDocumentCleared = nil
         onSelectionsChanged = nil
+        onDraftChanged = nil
         onImportReviewChanged = nil
         onImportFailed = nil
         recipeImport = nil
@@ -915,9 +918,18 @@ final class RecipeBuilderViewModel {
         let language: RecipeGenerationLanguage?
     }
 
+    //* true for a page with no recipe on it, whose typed request is saved before it's sent
+    private var holdsDraft: Bool {
+        !isGenerating && recipeImport == nil && Self.isBlank(recipeMarkdown)
+    }
+
     //* the chips without any change still in review, which is what gets saved
     var acceptedSelections: RecipeSelections {
-        guard let editChips, let currentRecipe else { return selections }
+        guard let editChips, let currentRecipe else {
+            var saved = selections
+            if holdsDraft { saved.customPrompt = Self.isBlank(promptDraft) ? "" : promptDraft }
+            return saved
+        }
         return follow(editChips.selections, in: editChips, to: currentRecipe)
     }
 
@@ -1711,6 +1723,6 @@ final class RecipeBuilderViewModel {
             return description
         }
 
-        return "Recipe generation failed. Try again from the builder panel."
+        return "Claudia couldn't finish the recipe."
     }
 }

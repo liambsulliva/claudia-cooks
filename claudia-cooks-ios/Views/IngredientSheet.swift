@@ -9,6 +9,7 @@ struct IngredientSheet: View {
     let viewModel: RecipeBuilderViewModel
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         IngredientPicker(viewModel: viewModel)
@@ -20,11 +21,12 @@ struct IngredientSheet: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 PromptBar(viewModel: viewModel, showsMessage: false)
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
+                    .padding(.vertical, 8)
+                    .background(Color.appBackground)
             }
             .foregroundStyle(Color.appText)
             .tint(.appText)
-            .presentationDetents([.fraction(0.76), .large])
+            .presentationDetents(textSize.isAccessibilitySize ? [.large] : [.fraction(0.76), .large])
             .presentationDragIndicator(.visible)
             .presentationBackground(Color.appBackground)
     }
@@ -37,25 +39,37 @@ struct IngredientPicker: View {
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
     @State private var libraryPairings = IngredientPairings()
+    @State private var hasPairings = false
+    //* false for the first frame, which only has room for one card on a phone
+    @State private var showsEveryCard = false
     @AppStorage(ChipTip.seenKey) private var knowsMenus = false
 
     var body: some View {
-        let suggestions = suggestions
+        let suggestions = hasPairings ? suggestions : [:]
 
         ScrollView {
-            VStack(spacing: 10) {
+            // every card at once takes longer to build than the sheet takes to open
+            LazyVStack(spacing: 10) {
                 if !knowsMenus { ChipTip { knowsMenus = true } }
-                ForEach(viewModel.framework.applicableCategories) { category in
+                ForEach(viewModel.framework.applicableCategories.prefix(showsEveryCard ? .max : 1)) { category in
                     IngredientCard(category: category, viewModel: viewModel, suggestions: suggestions[category, default: []])
                 }
             }
             .padding(.bottom, 12)
         }
         .scrollDismissesKeyboard(.interactively)
+        .task {
+            await Task.yield()
+            showsEveryCard = true
+        }
         .task(id: pairingSource) {
+            guard (try? await Task.sleep(for: .milliseconds(hasPairings ? 250 : 20))) != nil else { return }
             let source = pairingSource
-            let graph = IngredientGraphBuilder.build(recipes: source.recipes)
+            let graph = IngredientGraphBuilder.build(
+                recipes: source.recipes, language: RecipeGenerationLanguagePreferenceStore.preferredLanguage
+            )
             libraryPairings = IngredientPairings(recipes: Array(graph.nodeIDsByRecipe.values), catalogue: source.catalogue)
+            hasPairings = true
         }
     }
 
@@ -85,11 +99,13 @@ struct IngredientPicker: View {
 //* says once that a chip can be held, until its menu is used or the tip is closed
 private struct ChipTip: View {
     static let seenKey = "knowsIngredientMenus"
+    static func markSeen() { UserDefaults.standard.set(true, forKey: seenKey) }
+
     let onClose: () -> Void
 
     var body: some View {
         HStack(spacing: 4) {
-            Text("Hold an ingredient, or tap its arrow, for its types and details.")
+            Text("Hold an ingredient or tap its arrow for types and details.")
                 .font(.subheadline.weight(.medium))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 10)
@@ -123,6 +139,7 @@ private struct IngredientCard: View {
     @State private var isAddingCustom = false
     @State private var customDraft = ""
     @FocusState private var isCustomFieldFocused: Bool
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private var selections: RecipeSelections { viewModel.selections }
     private var kept: [String] { ingredientCatalog.keptItems(for: category) }
@@ -131,10 +148,12 @@ private struct IngredientCard: View {
         let canSelectMore = selections.canSelectMore(in: category)
 
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
+            let header = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            header {
                 Heading(category.title, size: 19)
                     .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
+                if !textSize.isAccessibilitySize { Spacer(minLength: 8) }
                 Text("\(selections.selectionCount(for: category)) of \(category.maxSelectionCount)")
                     .font(.subheadline.weight(.medium).monospacedDigit())
                     .foregroundStyle(Color.appSecondaryText)
@@ -210,7 +229,7 @@ private struct IngredientCard: View {
     private var customField: some View {
         let title = "Add \(category.title.lowercased())"
 
-        return TextField(title, text: $customDraft, prompt: Text(title).foregroundStyle(Color.appSecondaryText))
+        return TextField(title, text: $customDraft, prompt: Text(textSize.isAccessibilitySize ? "Custom" : title).foregroundStyle(Color.appSecondaryText))
             .font(.subheadline)
             .focused($isCustomFieldFocused)
             .submitLabel(.done)
@@ -219,7 +238,7 @@ private struct IngredientCard: View {
                 if !isFocused, isAddingCustom { commitCustom() }
             }
             .padding(.horizontal, 13)
-            .frame(width: 200)
+            .frame(maxWidth: textSize.isAccessibilitySize ? .infinity : 200)
             .frame(minHeight: 44)
             .background(Color.appInset, in: .leaf(4, 16))
             .overlay { UnevenRoundedRectangle.leaf(4, 16).strokeBorder(category.signColor, lineWidth: 1.5) }
@@ -251,12 +270,10 @@ private struct IngredientChip: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(IngredientInspector.self) private var inspector: IngredientInspector?
-    @AppStorage(ChipTip.seenKey) private var knowsMenus = false
 
     private var isPicked: Bool { state.isBaseSelected || !state.variants.isEmpty }
     private var isDimmed: Bool { !isPicked && !canSelectMore }
 
-    //* the picked type takes the arrow's place, and a count stands for any after the first
     private var variantLabel: String? {
         guard let first = state.variants.first else { return nil }
         let others = state.variants.count - 1
@@ -264,37 +281,51 @@ private struct IngredientChip: View {
     }
 
     var body: some View {
-        chip
+        HStack(spacing: 0) {
+            Button(action: onToggle) {
+                HStack(spacing: 7) {
+                    IngredientIconView(ingredient: name, size: 20)
+                    Text(name)
+                        .font(.subheadline.weight(isPicked ? .semibold : .medium))
+                        .multilineTextAlignment(.leading)
+                }
+                .foregroundStyle(isPicked ? Color.appInk : Color.appText)
+                .padding(.leading, 10)
+                .padding(.vertical, 4)
+                .frame(minHeight: 44)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.press)
             .accessibilityLabel(name)
             .accessibilityValue(state.variants.joined(separator: ", "))
             .accessibilityHint(isSuggested && !isPicked ? "Suggested, it goes well with what you have picked." : "")
             .accessibilityAddTraits(isPicked ? .isSelected : [])
-            .overlay(alignment: .trailing) { options }
-            .opacity(isDimmed ? 0.42 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isPicked)
-    }
-
-    private var chip: some View {
-        Menu {
-            menu
-        } label: {
-            label
-        } primaryAction: {
-            onToggle()
+            .contextMenu { menu }
+            Menu { menu } label: { arrow }
+                .accessibilityLabel("Options for \(name)")
         }
-        .buttonStyle(.press)
+        .background(isPicked ? category.accentColor : .appChip, in: .leaf(4, 16))
+        .overlay {
+            if isSuggested, !isPicked, !isDimmed {
+                UnevenRoundedRectangle.leaf(4, 16)
+                    .strokeBorder(category.signColor, style: StrokeStyle(lineWidth: 1.25, dash: [3, 2.5]))
+                    .allowsHitTesting(false)
+            }
+        }
+        .opacity(isDimmed ? 0.42 : 1)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: isPicked)
     }
 
     @ViewBuilder
     private var menu: some View {
         Button("Details", systemImage: "info.circle") {
-            knowsMenus = true
+            ChipTip.markSeen()
             inspector?.inspect(name, category: category)
         }
         Divider()
         ForEach(variants, id: \.self) { variant in
             Toggle(variant, isOn: Binding(get: { state.isVariantSelected(variant) }, set: { _ in
-                knowsMenus = true
+                ChipTip.markSeen()
                 onToggleVariant(variant)
             }))
             .disabled(!canToggleVariant(variant))
@@ -304,60 +335,25 @@ private struct IngredientChip: View {
         }
     }
 
-    private var options: some View {
-        Menu {
-            menu
-        } label: {
-            Group {
-                if let variantLabel {
-                    typeText(variantLabel)
-                        .padding(.trailing, 13)
-                        .frame(height: 44)
-                } else {
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(isPicked ? Color.appInk : Color.appSecondaryText)
-                        .frame(width: 34, height: 44)
-                }
-            }
-            .contentShape(.rect)
-        }
-        .accessibilityLabel("Options for \(name)")
-    }
-
-    private func typeText(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote.weight(.medium))
-            .foregroundStyle(Color.appInk.opacity(0.65))
-            .lineLimit(1)
-    }
-
-    private var label: some View {
-        HStack(spacing: 7) {
-            IngredientIconView(ingredient: name, size: 20)
-            Text(name)
-                .font(.subheadline.weight(isPicked ? .semibold : .medium))
-                .lineLimit(1)
+    private var arrow: some View {
+        Group {
             if let variantLabel {
-                // only keeps the room, since the text itself opens the options
-                typeText(variantLabel)
-                    .hidden()
-                    .layoutPriority(1)
+                Text(variantLabel)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(Color.appInk.opacity(0.7))
+                    .padding(.leading, 7)
+                    .padding(.trailing, 13)
+                    .frame(minWidth: 44, minHeight: 44)
+            } else {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(isPicked ? Color.appInk : Color.appSecondaryText)
+                    .frame(width: 32, height: 44)
             }
         }
-        .foregroundStyle(isPicked ? Color.appInk : Color.appText)
-        .padding(.leading, 10)
-        .padding(.trailing, variantLabel == nil ? 32 : 13)
-        .frame(minHeight: 44)
-        .background(isPicked ? category.accentColor : .appChip, in: .leaf(4, 16))
-        .overlay {
-            if isSuggested, !isPicked, !isDimmed {
-                UnevenRoundedRectangle.leaf(4, 16)
-                    .strokeBorder(category.signColor, style: StrokeStyle(lineWidth: 1.25, dash: [3, 2.5]))
-            }
-        }
-        .contentShape(.leaf(4, 16))
+        .contentShape(.rect)
     }
+
 }
 
 private struct IngredientPairingSource: Equatable {

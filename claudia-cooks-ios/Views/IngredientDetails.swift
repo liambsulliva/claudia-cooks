@@ -38,6 +38,7 @@ private struct IngredientDetails: View {
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(IngredientCatalogStore.self) private var ingredientCatalog
+    @Environment(\.dynamicTypeSize) private var textSize
     //* what the sheet shows, which stays while it slides away
     @State private var shown: InspectedIngredient?
     @State private var usage: IngredientLibraryUsage?
@@ -63,7 +64,7 @@ private struct IngredientDetails: View {
         }
         .foregroundStyle(Color.appText)
         .tint(.appText)
-        .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad ? [.large] : [.fraction(0.66), .large])
+        .presentationDetents(UIDevice.current.userInterfaceIdiom == .pad || textSize.isAccessibilitySize ? [.large] : [.fraction(0.66), .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.appBackground)
     }
@@ -75,6 +76,11 @@ private struct IngredientDetails: View {
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 26) {
+                if textSize.isAccessibilitySize, let subtitle = subtitle(identity, recipeCount: usage.recipes.count) {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(Color.appSecondaryText)
+                }
                 if let facts = facts(of: shown, identity: identity) {
                     FactRows(facts: facts)
                 }
@@ -147,8 +153,9 @@ private struct IngredientDetails: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Heading(identity.name, size: 26, weight: 680)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .accessibilityAddTraits(.isHeader)
-                if let subtitle = subtitle(identity, recipeCount: recipeCount) {
+                if !textSize.isAccessibilitySize, let subtitle = subtitle(identity, recipeCount: recipeCount) {
                     Text(subtitle)
                         .font(.subheadline)
                         .foregroundStyle(Color.appSecondaryText)
@@ -240,18 +247,20 @@ private struct IngredientDetails: View {
     // MARK: - Footer
 
     private func footer(_ picked: ActiveIngredientItem, identity: IngredientIdentity) -> some View {
-        HStack {
+        let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout())
+        return layout {
             if !picked.isCustom, let base = identity.catalogueOption,
                let variants = ingredientCatalog.variants(for: base), !variants.isEmpty {
                 typeMenu(variants, base: base, picked: picked)
             }
-            Spacer(minLength: 8)
+            if !textSize.isAccessibilitySize { Spacer(minLength: 8) }
             Button("Remove") {
                 viewModel.removeActiveIngredient(picked)
                 inspector.close()
             }
             .buttonStyle(.slim(.destructive))
         }
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(Color.appBackground, ignoresSafeAreaEdges: .bottom)
@@ -290,7 +299,7 @@ private struct FactRows: View {
     var body: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 10) {
             ForEach(facts.rows, id: \.label) { row in
-                GridRow {
+                DetailRow {
                     Text(row.label)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Color.appSecondaryText)
@@ -298,9 +307,24 @@ private struct FactRows: View {
                         .lineSpacing(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .accessibilityElement(children: .combine)
             }
         }
+    }
+}
+
+struct DetailRow<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        Group {
+            if textSize >= .xxLarge {
+                VStack(alignment: .leading, spacing: 2) { content }
+            } else {
+                GridRow { content }
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

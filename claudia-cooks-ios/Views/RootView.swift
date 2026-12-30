@@ -44,6 +44,7 @@ struct RootView: View {
                 path = StartScreen.chosen?.open(in: session, library: libraryStore) ?? path
                 #endif
             }
+            .task { await FirstUse.prepare(for: libraryStore) }
             .onAppear { KitchenTimers.shared.appDidOpen() }
             .onChange(of: libraryStore.recipes) { previous, _ in
                 session.libraryDidChange(from: previous)
@@ -68,6 +69,8 @@ struct RootView: View {
             .onChange(of: coordinator.downloadProgress) { ModelDownload.shared.progressDidChange() }
             .onChange(of: scenePhase) { _, phase in
                 if phase != .active { libraryStore.flushPendingMarkdownSave() }
+                // iOS can end the waiting page while the app is in the background
+                if phase == .active, FirstUse.isPrepared { PaperPages.shared.prepare() }
             }
     }
 
@@ -110,14 +113,41 @@ private struct ModelDownloadPage: ViewModifier {
     }
 }
 
-//* the swipe back that a hidden navigation bar turns off
+//* the swipes back that a hidden navigation bar turns off, from the edge and from anywhere on the page
 extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    private static let firstPageSwipe = "first page swipe"
+
     override open func viewDidLoad() {
         super.viewDidLoad()
         interactivePopGestureRecognizer?.delegate = self
+        interactiveContentPopGestureRecognizer?.delegate = self
+
+        // one swipe too many would count as a tap on the row under it
+        let swipe = UIPanGestureRecognizer()
+        swipe.name = Self.firstPageSwipe
+        swipe.maximumNumberOfTouches = 1
+        swipe.delegate = self
+        view.addGestureRecognizer(swipe)
     }
 
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        viewControllers.count > 1
+        if gestureRecognizer.name == Self.firstPageSwipe, let swipe = gestureRecognizer as? UIPanGestureRecognizer {
+            let speed = swipe.velocity(in: view)
+            return viewControllers.count == 1 && speed.x > abs(speed.y)
+        }
+        // a swipe during a push would leave the stack stuck
+        return viewControllers.count > 1 && transitionCoordinator == nil
+    }
+
+    //* a switch and a text field keep their own drags
+    public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer !== interactivePopGestureRecognizer else { return true }
+        return !sequence(first: touch.view, next: { $0?.superview }).contains { $0 is UISwitch || $0 is UITextField || $0 is UITextView }
+    }
+
+    public func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+        gestureRecognizer.name == Self.firstPageSwipe && other is UIPanGestureRecognizer
     }
 }

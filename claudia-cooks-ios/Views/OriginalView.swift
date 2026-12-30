@@ -29,15 +29,24 @@ struct OriginalSheet: View {
 struct SheetTitle: View {
     let title: String
     let onDone: () -> Void
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         HStack {
             Heading(title, size: 22, weight: 680)
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            Button("Done", action: onDone)
-                .font(.body.weight(.semibold))
-                .frame(minWidth: 44, minHeight: 44)
+            Button(action: onDone) {
+                if textSize.isAccessibilitySize {
+                    TopButtonLabel(systemImage: "checkmark")
+                } else {
+                    Text("Done")
+                        .font(.body.weight(.semibold))
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+            }
+            .accessibilityLabel("Done")
         }
         .padding(.horizontal, 18)
         .padding(.top, 16)
@@ -78,6 +87,7 @@ struct OriginalPage: View {
 
     @State private var image: UIImage?
     @State private var text: String?
+    @State private var failed = false
 
     var body: some View {
         Group {
@@ -92,25 +102,38 @@ struct OriginalPage: View {
                     .textSelection(.enabled)
                     .padding(20)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
+            } else if failed {
+                Text("Claudia couldn't open \(file.lastPathComponent).")
+                    .foregroundStyle(.black)
+                    .padding(20)
             } else {
-                Color.clear
+                ProgressView().tint(.black).padding()
             }
         }
         .task(id: file) {
+            failed = false
+            image = nil
+            text = nil
             switch RecipeSourceKind(fileExtension: file.pathExtension) {
             case .pdf:
                 image = PDFDocument(url: file)?.page(at: 0)?.thumbnail(of: CGSize(width: 1400, height: 1800), for: .cropBox)
             case .photo:
                 // a photo at full size takes over 100 MB, which the model needs
-                image = await UIImage(contentsOfFile: file.path)?.byPreparingThumbnail(ofSize: size(of: file))
+                if let photo = UIImage(contentsOfFile: file.path) {
+                    let preview = await photo.byPreparingThumbnail(ofSize: size(of: photo))
+                    guard !Task.isCancelled else { return }
+                    image = preview
+                }
             default:
                 text = try? String(contentsOf: file, encoding: .utf8)
             }
+            failed = image == nil && text == nil
         }
     }
 
-    private func size(of file: URL) -> CGSize {
-        guard let size = UIImage(contentsOfFile: file.path)?.size, size.width > 0 else { return CGSize(width: 1, height: 1) }
+    private func size(of photo: UIImage) -> CGSize {
+        let size = photo.size
+        guard size.width > 0, size.height > 0 else { return CGSize(width: 1, height: 1) }
         let scale = min(1600 / max(size.width, size.height), 1)
         return CGSize(width: size.width * scale, height: size.height * scale)
     }

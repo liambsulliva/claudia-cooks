@@ -16,6 +16,7 @@ struct ClaudiasCookingApp: App {
             ContentView(libraryStore: libraryStore)
                 .environment(libraryStore)
                 .environment(ingredientCatalog)
+                .task { await FirstUse.prepare(for: libraryStore) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     libraryStore.flushPendingMarkdownSave()
                 }

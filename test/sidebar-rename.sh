@@ -199,6 +199,56 @@ func renamesOpenRecipe() {
     precondition(session.activeBuilder.recipeMarkdown == page("Pilaf", step: "Fry it.") && kitchen.saved(id).title == "Pilaf")
 }
 
+func distinguishesDrafts() {
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    let (session, blank) = (kitchen.session, kitchen.blank)
+    precondition(session.listTitle(for: kitchen.saved(blank)) == "Bowls draft")
+    session.startRecipe(with: .bowls)
+    precondition(session.activeRecipeID == blank)
+    session.activeBuilder.promptDraft = "  Quick\n lunch "
+    precondition(session.listTitle(for: kitchen.saved(blank)) == "Quick lunch")
+    session.startRecipe(with: .bowls)
+    let next = session.activeRecipeID
+    precondition(next != blank)
+    session.activeBuilder.toggle("Chicken", in: .protein)
+    precondition(session.listTitle(for: kitchen.saved(next)) == "Chicken")
+    precondition(kitchen.saved(next).title == RecipeLibraryStore.blankPageTitle)
+    session.open(blank)
+    precondition(session.activeBuilder.promptDraft == "  Quick\n lunch ")
+    session.rename(blank, to: "Friday dinner")
+    precondition(session.listTitle(for: kitchen.saved(blank)) == "Friday dinner")
+}
+
+func keepsUnsentPrompts() async {
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    let (session, blank) = (kitchen.session, kitchen.blank)
+    func relaunched() -> RecipeSessionController {
+        RecipeSessionController(recipeID: blank, framework: .bowls, libraryStore: kitchen.reopened(), generationService: kitchen.service)
+    }
+    session.activeBuilder.promptDraft = "Quick lunch"
+    await settle(500)
+    precondition(relaunched().activeBuilder.promptDraft == "Quick lunch", "a request that wasn't sent is lost")
+    session.rename(blank, to: "Friday")
+    session.activeBuilder.promptDraft = "Quick lunch without beans"
+    kitchen.store.flushPendingMarkdownSave()
+    let next = relaunched()
+    precondition(kitchen.reopened().recipe(for: blank)?.title == "Friday" && kitchen.saved(blank).isBlank)
+    precondition(next.activeBuilder.promptDraft == "Quick lunch without beans", "a renamed page lost its request")
+
+    session.activeBuilder.promptDraft = ""
+    session.startRecipe(with: .sautes)
+    precondition(kitchen.saved(blank).selections.customPrompt.isEmpty, "a cleared request came back")
+
+    // a pending save can't bring back a page that was deleted, and reopening the library doesn't either
+    let page = session.activeRecipeID
+    session.activeBuilder.promptDraft = "Beans"
+    session.delete(kitchen.saved(page))
+    kitchen.store.flushPendingMarkdownSave()
+    precondition(kitchen.store.recipe(for: page) == nil && kitchen.reopened().recipe(for: page) == nil)
+}
+
 func renamesBlankRecipe() {
     let kitchen = Kitchen()
     defer { kitchen.close() }
@@ -530,6 +580,8 @@ titles()
 headings()
 renames()
 renamesOpenRecipe()
+distinguishesDrafts()
+await keepsUnsentPrompts()
 renamesBlankRecipe()
 keepsOtherAppsText()
 await waitsForPrompts()

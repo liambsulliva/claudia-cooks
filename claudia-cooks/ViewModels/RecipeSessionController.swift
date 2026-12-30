@@ -125,6 +125,7 @@ final class RecipeSessionController {
                 && isBlankSheet(recipe)
                 && recipe.title == RecipeLibraryStore.blankPageTitle
                 && builders[recipe.id]?.isBusy != true
+                && builders[recipe.id]?.promptDraft.allSatisfy(\.isWhitespace) != false
                 && !RecipeSelections(stored: recipe.selections).hasGenerationInput
         }
         if let untouched {
@@ -207,6 +208,9 @@ final class RecipeSessionController {
         builder.onSelectionsChanged = { selections in
             libraryStore.updateSelections(selections, for: recipeID)
         }
+        builder.onDraftChanged = { selections in
+            libraryStore.scheduleDraftSave(selections, for: recipeID)
+        }
         builder.onRecipeDocumentCleared = {
             libraryStore.clearRecipeDocument(for: recipeID)
         }
@@ -244,19 +248,33 @@ final class RecipeSessionController {
         let files = droppedFiles.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         importFailures = []
         var pages: [(id: UUID, kind: RecipeSourceKind)] = []
-        let opened = files.compactMap(importOwnRecipe)
+        var opened: UUID?
+        var sources: [(file: URL, kind: RecipeSourceKind)] = []
+        for file in files {
+            if let (recipe, body) = ownRecipe(in: file) {
+                if let id = importOwnRecipe(recipe, body: body) {
+                    if opened == nil { opened = id }
+                } else {
+                    importFailures.append(RecipeImportFailure(fileName: file.lastPathComponent, error: .couldNotSave))
+                }
+            } else if let kind = RecipeSourceKind(fileExtension: file.pathExtension) {
+                sources.append((file, kind))
+            }
+        }
         // each new row goes on top, so the last file goes first
-        for file in files.reversed() where !isOwnRecipe(file) {
-            guard let kind = RecipeSourceKind(fileExtension: file.pathExtension) else { continue }
-            let isFirst = file == files.first { !isOwnRecipe($0) && RecipeSourceKind(fileExtension: $0.pathExtension) != nil }
-            let blankID = isFirst ? untouchedPageID : nil
+        for (index, source) in sources.enumerated().reversed() {
+            let (file, kind) = source
+            let blankID = index == 0 ? untouchedPageID : nil
             let recipeID = blankID ?? UUID()
-            guard libraryStore.addImport(of: [file], kind: kind, for: recipeID, framework: activeBuilder.framework) else { continue }
+            guard libraryStore.addImport(of: [file], kind: kind, for: recipeID, framework: activeBuilder.framework) else {
+                importFailures.append(RecipeImportFailure(fileName: file.lastPathComponent, error: .couldNotSave))
+                continue
+            }
             importReturns[recipeID] = .some(blankID == nil ? activeRecipeID : nil)
             pages.insert((recipeID, kind), at: 0)
         }
         for page in pages { holdImport(page.id) }
-        if let first = pages.first?.id ?? opened.first { open(first) }
+        if let first = pages.first?.id ?? opened { open(first) }
 
         start(pages)
     }
@@ -276,8 +294,6 @@ final class RecipeSessionController {
         return recipe.id
     }
 
-    private func isOwnRecipe(_ file: URL) -> Bool { ownRecipe(in: file) != nil }
-
     private func ownRecipe(in file: URL) -> (recipe: SavedRecipe, body: String)? {
         guard RecipeSourceKind(fileExtension: file.pathExtension) == .markdown else { return nil }
         let isScoped = file.startAccessingSecurityScopedResource()
@@ -289,8 +305,7 @@ final class RecipeSessionController {
     }
 
     //* a file this app saved goes in without the model, and only its title line can change
-    private func importOwnRecipe(_ file: URL) -> UUID? {
-        guard let (recipe, body) = ownRecipe(in: file) else { return nil }
+    private func importOwnRecipe(_ recipe: SavedRecipe, body: String) -> UUID? {
         let language = RecipeMarkdownRecipeParser.parse(body, framework: recipe.framework)?.writtenLanguage()
         let title = RecipeTitleCase.title(recipe.title, in: language)
         let recipeID = UUID()
@@ -348,7 +363,12 @@ final class RecipeSessionController {
                 var text = texts[lead]
                 for page in pages.dropFirst() {
                     let wasOpen = activeRecipeID == recipeIDs[page]
-                    libraryStore.joinImport(recipeIDs[page], to: first)
+                    guard libraryStore.joinImport(recipeIDs[page], to: first) else {
+                        let name = self.libraryStore.recipe(for: recipeIDs[page])?.title ?? "Photo"
+                        importFailures.append(RecipeImportFailure(fileName: name, error: .couldNotSave))
+                        runImport(recipeIDs[page], text: texts[page])
+                        continue
+                    }
                     if wasOpen { open(first) }
                     drop([recipeIDs[page]])
                     text = text + texts[page]
@@ -409,6 +429,18 @@ final class RecipeSessionController {
 
     func isBusy(_ recipeID: UUID) -> Bool {
         builders[recipeID]?.isBusy == true
+    }
+
+    func listTitle(for recipe: SavedRecipe) -> String {
+        guard recipe.isBlank, !recipe.isImporting, recipe.title == RecipeLibraryStore.blankPageTitle else {
+            return recipe.title
+        }
+        let prompt = builders[recipe.id]?.promptDraft ?? recipe.selections.customPrompt
+        let request = prompt.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        if !request.isEmpty { return request }
+        let selections = RecipeSelections(stored: recipe.selections)
+        let foods = selections.activeIngredients(for: recipe.framework.applicableCategories).map(\.label)
+        return foods.isEmpty ? "\(recipe.framework.title) draft" : foods.joined(separator: ", ")
     }
 
     func rename(_ recipeID: UUID, to title: String) {

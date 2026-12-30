@@ -454,7 +454,7 @@ struct MiseEnPlaceDock: View {
         }
 
         return !viewModel.promptDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || viewModel.selections.hasGenerationInput
+            || !viewModel.selections.ingredientMakeup.isEmpty
     }
 
     private func submitPrompt() {
