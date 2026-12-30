@@ -970,6 +970,20 @@ final class RecipePreviewWebView: WKWebView {
         super.layoutSubviews()
         syncTypographyToViewport()
     }
+
+    //* WebKit's bar over the keyboard steps through form fields, and a recipe has none
+    override var inputAccessoryView: UIView? { nil }
+
+    //* the page scrolls in a view WebKit makes, which has to let a drag put the keyboard away now that the bar's checkmark is gone
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        let hit = super.hitTest(point, with: event)
+        var view = hit
+        while let current = view, current !== self {
+            (current as? UIScrollView)?.keyboardDismissMode = .interactive
+            view = current.superview
+        }
+        return hit
+    }
     #else
     override var acceptsFirstResponder: Bool { true }
 
