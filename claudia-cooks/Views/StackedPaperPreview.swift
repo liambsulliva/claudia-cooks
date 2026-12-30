@@ -224,34 +224,37 @@ struct StackedPaperPreview: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .clipped()
                     .accessibilityHidden(true)
+            } else if !isActive {
+                // nothing of a covered sheet can be read, and a page for each made switching slow
+                Color.paperBehind
             } else if let markdown = sheet.markdown {
                 FramedMarkdownPreview(
                     markdown: markdown,
                     framework: sheet.framework,
-                    pendingDiff: isActive ? pendingDiff : nil,
-                    isInteractive: isActive && !isGenerating && pendingDiff == nil,
+                    recipeID: sheet.id,
+                    pendingDiff: pendingDiff,
+                    isInteractive: !isGenerating && pendingDiff == nil,
                     isReviewEnabled: isReviewEnabled,
-                    // a sheet just left behind still reports its last typed text
-                    onMarkdownChange: isActive && (isGenerating || pendingDiff != nil) ? nil : { updatedMarkdown in
+                    onMarkdownChange: isGenerating || pendingDiff != nil ? nil : { updatedMarkdown in
                         onMarkdownChange?(sheet.id, updatedMarkdown)
                     },
-                    onAcceptPendingChange: isActive ? { changeID in
+                    onAcceptPendingChange: { changeID in
                         onAcceptPendingChange?(changeID)
-                    } : nil,
-                    onDenyPendingChange: isActive ? { changeID in
+                    },
+                    onDenyPendingChange: { changeID in
                         onDenyPendingChange?(changeID)
-                    } : nil,
-                    recipeEditUndoManager: isActive ? recipeEditUndoManager : nil,
+                    },
+                    recipeEditUndoManager: recipeEditUndoManager,
                     recipeEditReviewUndoRevision: recipeEditReviewUndoRevision,
-                    scene: scene(isActive: isActive),
-                    introRevision: isActive ? sceneIntroRevision : 0,
-                    consumeIntro: isActive ? onConsumeSceneIntro : nil,
+                    scene: scene(isActive: true),
+                    introRevision: sceneIntroRevision,
+                    consumeIntro: onConsumeSceneIntro,
                     onInspectIngredient: ingredientInspector?.inspect,
                     onInspectChip: chipInspector?.inspect,
-                    formatter: isActive ? formatter : nil,
-                    onPickFramework: isActive && !isGenerating ? onPickFramework : nil
+                    formatter: formatter,
+                    onPickFramework: isGenerating ? nil : onPickFramework
                 )
-            } else if isActive, let pendingDiff, pendingDiff.hasChanges {
+            } else if let pendingDiff, pendingDiff.hasChanges {
                 FramedMarkdownPreview(
                     markdown: "",
                     framework: sheet.framework,
@@ -273,10 +276,6 @@ struct StackedPaperPreview: View {
             } else {
                 FramedBlankPagePreview(framework: sheet.framework)
             }
-        }
-        .overlay {
-            // the web view stays loaded underneath, so a sheet has its text the moment it comes to the front
-            if !isActive { Color.paperBehind }
         }
         .background(.white, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay {

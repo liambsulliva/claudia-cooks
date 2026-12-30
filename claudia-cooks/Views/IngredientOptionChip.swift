@@ -16,8 +16,10 @@ struct IngredientOptionChip: View {
     var isDimmedAtCap: Bool = false
     var capHelpText: String? = nil
     var isSuggested: Bool = false
-    @Binding var isMenuPresented: Bool
-    //* the menu state this chip was made with, since a binding always reads the latest one
+    //! not a Binding, since one made of closures counts as changed on every update of the window and redrew every chip
+    private let readMenu: () -> Bool
+    private let writeMenu: (Bool) -> Void
+    //* the menu state this chip was made with, since readMenu always gives the latest one
     private let wasMenuPresented: Bool
     let onToggle: () -> Void
     let onToggleVariant: (String) -> Void
@@ -36,7 +38,8 @@ struct IngredientOptionChip: View {
         self.isDimmedAtCap = isDimmedAtCap
         self.capHelpText = capHelpText
         self.isSuggested = isSuggested
-        _isMenuPresented = isMenuPresented
+        readMenu = { isMenuPresented.wrappedValue }
+        writeMenu = { isMenuPresented.wrappedValue = $0 }
         wasMenuPresented = isMenuPresented.wrappedValue
         self.onToggle = onToggle
         self.onToggleVariant = onToggleVariant
@@ -51,6 +54,11 @@ struct IngredientOptionChip: View {
     @State private var hops = 0
     @State private var dragGlobalLocation: CGPoint?
     @State private var chipGlobalFrame: CGRect = .zero
+
+    private var isMenuPresented: Bool {
+        get { readMenu() }
+        nonmutating set { writeMenu(newValue) }
+    }
 
     private var variants: [String]? {
         onRemove == nil ? ingredientCatalog.variants(for: option) : nil

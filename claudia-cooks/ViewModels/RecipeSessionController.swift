@@ -139,6 +139,7 @@ final class RecipeSessionController {
     }
 
     private func closeActiveRecipe() {
+        SwitchPacer.hold()
         libraryStore.flushPendingMarkdownSave()
         if let saved = libraryStore.recipe(for: activeRecipeID),
            RecipeSelections(stored: saved.selections) != activeBuilder.acceptedSelections {
@@ -148,7 +149,8 @@ final class RecipeSessionController {
     }
 
     private func activate(_ builder: RecipeBuilderViewModel, for recipeID: UUID) {
-        builders[recipeID] = builder
+        // writing the same builder again would redraw everything that looks through them
+        if builders[recipeID] !== builder { builders[recipeID] = builder }
         activeBuilder = builder
         activeRecipeID = recipeID
         mlxSetup.onModelReady = { [weak builder] in
@@ -396,7 +398,9 @@ final class RecipeSessionController {
         if !importFailures.isEmpty { importFailures.removeFirst() }
     }
 
-    func changeFramework(to framework: RecipeFramework) {
+    //* `recipeID` is the page the choice was made on, which another recipe can have replaced by now
+    func changeFramework(to framework: RecipeFramework, for recipeID: UUID? = nil) {
+        guard recipeID == nil || recipeID == activeRecipeID else { return }
         libraryStore.flushPendingMarkdownSave()
         activeBuilder.changeFramework(to: framework)
     }
@@ -464,12 +468,26 @@ final class RecipeSessionController {
     #if os(macOS)
     //* the open recipe's sheet shows the live text, which runs ahead of the saved one while typing or streaming
     var paperSheets: [PaperSheet] {
-        libraryStore.recipes.map { recipe in
-            PaperSheet(
-                id: recipe.id,
-                markdown: markdown(for: recipe),
-                isBlank: isBlankSheet(recipe),
-                framework: recipe.id == activeRecipeID ? activeBuilder.framework : recipe.framework
+        paperSheets(open: activeRecipeID, activeBuilder, depth: libraryStore.recipes.count)
+    }
+
+    //* the sheets of a recipe that is or was open, with the last ones of the library behind it
+    func paperSheets(open openID: UUID, _ builder: RecipeBuilderViewModel, depth: Int) -> [PaperSheet] {
+        var behind = libraryStore.recipes.filter { $0.id != openID }.suffix(depth)[...]
+        return libraryStore.recipes.compactMap { recipe in
+            if recipe.id == openID {
+                let markdown = builder.recipeMarkdown
+                return PaperSheet(
+                    id: recipe.id,
+                    markdown: markdown.isEmpty ? nil : markdown,
+                    isBlank: markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    framework: builder.framework
+                )
+            }
+            guard behind.first?.id == recipe.id else { return nil }
+            behind.removeFirst()
+            return PaperSheet(
+                id: recipe.id, markdown: libraryStore.recipeMarkdown(for: recipe), isBlank: recipe.isBlank, framework: recipe.framework
             )
         }
     }
@@ -527,7 +545,8 @@ final class RecipeSessionController {
     }
 
     func libraryDidChange(from previousRecipes: [SavedRecipe]) {
-        drop(Set(previousRecipes.map(\.id)).filter { builders[$0] != nil && libraryStore.recipe(for: $0) == nil })
+        let recipes = Dictionary(libraryStore.recipes.map { ($0.id, $0) }) { first, _ in first }
+        drop(Set(previousRecipes.map(\.id)).filter { builders[$0] != nil && recipes[$0] == nil })
 
         // a file added to an empty library opens, since no page was open
         if previousRecipes.isEmpty, libraryStore.recipe(for: activeRecipeID) == nil, let first = libraryStore.recipes.first {
@@ -535,7 +554,7 @@ final class RecipeSessionController {
         }
 
         for previous in previousRecipes where builders[previous.id] != nil {
-            guard let updated = libraryStore.recipe(for: previous.id) else {
+            guard let updated = recipes[previous.id] else {
                 continue
             }
 

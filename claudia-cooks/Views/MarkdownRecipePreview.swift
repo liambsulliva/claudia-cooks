@@ -63,6 +63,12 @@ final class RecipeTextFormatter {
         }
     }
 
+    //* reads the state again once the web view shows another recipe
+    func pageDidTurn(in webView: RecipePreviewWebView) {
+        guard self.webView === webView else { return }
+        run("window.claudiaReportFormat ? window.claudiaReportFormat() : null", in: webView)
+    }
+
     func apply(_ format: RecipeTextFormat) {
         guard let webView else { return }
         #if os(iOS)
@@ -91,6 +97,7 @@ final class RecipeTextFormatter {
 struct FramedMarkdownPreview: View {
     let markdown: String
     let framework: RecipeFramework
+    var recipeID: UUID? = nil
     var pendingDiff: RecipeEditPendingDiff? = nil
     var isInteractive: Bool = true
     var isReviewEnabled: Bool = true
@@ -111,6 +118,7 @@ struct FramedMarkdownPreview: View {
         MarkdownRecipePreview(
             markdown: markdown,
             framework: framework,
+            recipeID: recipeID,
             pendingDiff: pendingDiff,
             isInteractive: isInteractive,
             isReviewEnabled: isReviewEnabled,
@@ -134,9 +142,11 @@ struct FramedMarkdownPreview: View {
     }
 }
 
-struct MarkdownRecipePreview: PaperViewRepresentable {
+struct MarkdownRecipePreview: View {
     let markdown: String
     let framework: RecipeFramework
+    //* keeps the recipe's place on the page for the next time it opens
+    var recipeID: UUID? = nil
     var pendingDiff: RecipeEditPendingDiff? = nil
     var isInteractive: Bool = true
     var isReviewEnabled: Bool = true
@@ -166,89 +176,104 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
         return chip
     }
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(
-            onMarkdownChange: onMarkdownChange,
-            onAcceptPendingChange: onAcceptPendingChange,
-            onDenyPendingChange: onDenyPendingChange,
-            onInspectIngredient: onInspectIngredient
-        )
+    @Environment(\.recipePages) private var pages
+
+    var body: some View {
+        PaperSheetHost(preview: self, pages: pages)
     }
 
-    #if os(iOS)
-    func makeUIView(context: Context) -> RecipePreviewWebView { makeWebView(context: context) }
-
-    func updateUIView(_ webView: RecipePreviewWebView, context: Context) { update(webView, context: context) }
-    #else
-    func makeNSView(context: Context) -> RecipePreviewWebView { makeWebView(context: context) }
-
-    func updateNSView(_ webView: RecipePreviewWebView, context: Context) { update(webView, context: context) }
-
-    static func sizeThatFits(
-        _ proposal: ProposedViewSize,
-        nsView: RecipePreviewWebView,
-        context: Context
-    ) -> CGSize? {
-        proposal.replacingUnspecifiedDimensions(by: .zero)
-    }
-    #endif
-
-    private func makeWebView(context: Context) -> RecipePreviewWebView {
-        let webView = RecipePreviewWebView(messageHandler: context.coordinator)
-        webView.recipeEditUndoManager = recipeEditUndoManager
-        webView.navigationDelegate = context.coordinator
-        webView.onTypedMarkdown = { [weak coordinator = context.coordinator] in coordinator?.receiveTypedMarkdown($0) }
-        context.coordinator.webView = webView
-        context.coordinator.onInspectChip = onInspectChip
-        context.coordinator.formatter = formatter
-        context.coordinator.onPickFramework = onPickFramework
-        formatter?.attach(to: webView)
-        load(into: webView, coordinator: context.coordinator)
-        return webView
-    }
-
-    private func update(_ webView: RecipePreviewWebView, context: Context) {
-        context.coordinator.onMarkdownChange = onMarkdownChange
-        context.coordinator.onAcceptPendingChange = onAcceptPendingChange
-        context.coordinator.onDenyPendingChange = onDenyPendingChange
-        context.coordinator.onInspectIngredient = onInspectIngredient
-        context.coordinator.onInspectChip = onInspectChip
-        context.coordinator.formatter = formatter
-        context.coordinator.onPickFramework = onPickFramework
-        formatter?.attach(to: webView)
-        webView.recipeEditUndoManager = recipeEditUndoManager
+    //* hands the page this sheet's text and actions, as long as it already shows this sheet's recipe
+    fileprivate func update(_ webView: RecipePreviewWebView, coordinator: Coordinator) {
+        connect(webView, to: coordinator)
 
         let shouldReload: Bool
 
-        let undoRevisionChanged = context.coordinator.lastRecipeEditReviewUndoRevision != recipeEditReviewUndoRevision
-        let sceneChanged = context.coordinator.lastScene != scene || context.coordinator.lastIntroRevision != introRevision
+        let undoRevisionChanged = coordinator.lastRecipeEditReviewUndoRevision != recipeEditReviewUndoRevision
+        let sceneChanged = coordinator.lastScene != scene || coordinator.lastIntroRevision != introRevision
 
         if let shownDiff {
             shouldReload = undoRevisionChanged || sceneChanged
-                || context.coordinator.lastPendingDiff != shownDiff
-                || context.coordinator.lastFramework != framework
-                || context.coordinator.lastIsReviewEnabled != isReviewEnabled
+                || coordinator.lastPendingDiff != shownDiff
+                || coordinator.lastFramework != framework
+                || coordinator.lastIsReviewEnabled != isReviewEnabled
         } else {
             shouldReload = undoRevisionChanged || sceneChanged
-                || context.coordinator.lastMarkdown != markdown
-                || context.coordinator.lastFramework != framework
-                || context.coordinator.lastIsInteractive != isInteractive
-                || context.coordinator.lastPendingDiff != nil
+                || coordinator.lastMarkdown != markdown
+                || coordinator.lastFramework != framework
+                || coordinator.lastIsInteractive != isInteractive
+                || coordinator.lastPendingDiff != nil
         }
 
         if shouldReload {
-            load(into: webView, coordinator: context.coordinator)
+            load(into: webView, coordinator: coordinator)
         } else {
             webView.prepareInlineScrolling()
             webView.syncTypographyToViewport()
         }
     }
 
+    fileprivate func connect(_ webView: RecipePreviewWebView, to coordinator: Coordinator) {
+        coordinator.onMarkdownChange = onMarkdownChange
+        coordinator.onAcceptPendingChange = onAcceptPendingChange
+        coordinator.onDenyPendingChange = onDenyPendingChange
+        coordinator.onInspectIngredient = onInspectIngredient
+        coordinator.onInspectChip = onInspectChip
+        coordinator.formatter = formatter
+        coordinator.onPickFramework = onPickFramework
+        formatter?.attach(to: webView)
+        webView.recipeEditUndoManager = recipeEditUndoManager
+    }
+
+    fileprivate func remember(in webView: RecipePreviewWebView, coordinator: Coordinator) {
+        coordinator.lastMarkdown = markdown
+        coordinator.lastFramework = framework
+        coordinator.lastIsInteractive = isInteractive
+        coordinator.lastIsReviewEnabled = isReviewEnabled
+        coordinator.lastPendingDiff = shownDiff
+        coordinator.lastRecipeEditReviewUndoRevision = recipeEditReviewUndoRevision
+        coordinator.lastScene = scene
+        coordinator.lastIntroRevision = introRevision
+        coordinator.consumeIntro = consumeIntro
+        coordinator.focusedChangeID = focusedChangeID
+        coordinator.reload = { [weak webView, weak coordinator] in
+            if let webView, let coordinator { load(into: webView, coordinator: coordinator) }
+        }
+    }
+
+    //* the script that swaps in another recipe, and gives back what was typed on the one before
+    //* nil means the budget ran out, before the chart's intro was used up
+    fileprivate func turnScript(scrollOffset: Double?, budget: Double) -> String? {
+        let scroll: RecipePageScroll = shownDiff != nil ? .firstChange : scrollOffset.map { .offset($0) } ?? .top
+        guard let bodyHTML = shownDiff.map(diffBody)
+            ?? RecipeMarkdownDocument.bodyHTML(markdown: markdown, framework: framework, scene: scene, budget: budget) else { return nil }
+        return RecipeMarkdownDocument.turnPageJavaScript(
+            bodyHTML: bodyHTML,
+            framework: framework,
+            isInteractive: shownDiff == nil && isInteractive,
+            scroll: scroll,
+            drawChart: shownDiff == nil && drawsChart(in: bodyHTML)
+        )
+    }
+
+    private func diffBody(_ diff: RecipeEditPendingDiff) -> String {
+        RecipeMarkdownDiffRenderer.body(
+            pendingDiff: diff,
+            framework: framework,
+            isReviewEnabled: isReviewEnabled,
+            showsScene: scene != .off,
+            markdown: markdown
+        )
+    }
+
+    private func drawsChart(in bodyHTML: String) -> Bool {
+        introRevision > 0 && bodyHTML.contains("class=\"macro-slice\"") && consumeIntro?() == true
+    }
+
     private var shownDiff: RecipeEditPendingDiff? {
         pendingDiff?.hasChanges == true ? pendingDiff : nil
     }
 
-    private func load(into webView: RecipePreviewWebView, coordinator: Coordinator) {
+    fileprivate func load(into webView: RecipePreviewWebView, coordinator: Coordinator) {
         let isStreamingSameRecipe = shownDiff == nil
             && !isInteractive
             && !coordinator.lastIsInteractive
@@ -267,19 +292,7 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
             coordinator.scrollOffset = 0
         }
 
-        coordinator.lastMarkdown = markdown
-        coordinator.lastFramework = framework
-        coordinator.lastIsInteractive = isInteractive
-        coordinator.lastIsReviewEnabled = isReviewEnabled
-        coordinator.lastPendingDiff = shownDiff
-        coordinator.lastRecipeEditReviewUndoRevision = recipeEditReviewUndoRevision
-        coordinator.lastScene = scene
-        coordinator.lastIntroRevision = introRevision
-        coordinator.consumeIntro = consumeIntro
-        coordinator.focusedChangeID = focusedChangeID
-        coordinator.reload = { [weak webView, weak coordinator] in
-            if let webView, let coordinator { load(into: webView, coordinator: coordinator) }
-        }
+        remember(in: webView, coordinator: coordinator)
         let drawChart: Bool
 
         let effectiveInteractive = shownDiff == nil && isInteractive
@@ -287,13 +300,7 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
         let fullHTML: () -> String
         if let shownDiff {
             drawChart = false
-            bodyHTML = RecipeMarkdownDiffRenderer.body(
-                pendingDiff: shownDiff,
-                framework: framework,
-                isReviewEnabled: isReviewEnabled,
-                showsScene: scene != .off,
-                markdown: markdown
-            )
+            bodyHTML = diffBody(shownDiff)
             fullHTML = {
                 RecipeMarkdownDocument.diffHTML(
                     body: bodyHTML,
@@ -307,7 +314,7 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
                 framework: framework,
                 scene: scene
             )
-            drawChart = introRevision > 0 && bodyHTML.contains("class=\"macro-slice\"") && consumeIntro?() == true
+            drawChart = drawsChart(in: bodyHTML)
             fullHTML = {
                 RecipeMarkdownDocument.html(
                     body: bodyHTML,
@@ -351,9 +358,11 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
         coordinator.loadedIncludesEditScript = needsEditScript
         coordinator.isDocumentLoaded = false
         coordinator.pendingDOMPatch = nil
+        coordinator.patches += 1
         webView.loadHTMLString(fullHTML(), baseURL: nil)
     }
 
+    //* one web view with the recipe it shows, which goes from sheet to sheet
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var lastMarkdown: String?
         var lastFramework: RecipeFramework?
@@ -372,6 +381,16 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
         var lastIntroRevision = 0
         var lastScene: RecipeSceneMode?
         weak var webView: RecipePreviewWebView?
+        //* the sheet whose text the page holds, which gets everything the page reports until another recipe has replaced it
+        fileprivate weak var writer: PaperSheetHost.Coordinator?
+        //* the sheet the web view is in, which can still be waiting for its text
+        fileprivate weak var holder: PaperSheetHost.Coordinator?
+        //* the recipe whose text the page holds, which can outlast its sheet
+        fileprivate var textID: UUID?
+        fileprivate var isTurning = false
+        fileprivate var turns = 0
+        //* counts every new text for the page
+        fileprivate var patches = 0
         //* nil on every sheet but the active one
         weak var formatter: RecipeTextFormatter?
         var onMarkdownChange: ((String) -> Void)?
@@ -399,8 +418,11 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
             fallbackIncludesEditScript: Bool,
             in webView: RecipePreviewWebView
         ) {
+            patches += 1
+            let patch = patches
             webView.evaluateJavaScript(script) { [weak self, weak webView] result, error in
-                guard let self, let webView else { return }
+                // a patch that failed after a newer text came in has nothing left to put back
+                guard let self, let webView, patches == patch else { return }
                 let applied = (result as? Bool) == true && error == nil
                 guard !applied else {
                     self.focusChange(in: webView)
@@ -417,7 +439,7 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
             guard let preview = webView as? RecipePreviewWebView else { return }
             isDocumentLoaded = true
             preview.prepareInlineScrolling()
-            preview.syncTypographyToViewport()
+            preview.syncTypographyToViewport(isNewDocument: true)
             if let pending = pendingDOMPatch {
                 pendingDOMPatch = nil
                 applyDOMPatch(
@@ -431,6 +453,69 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
                 webView.evaluateJavaScript("window.claudiaApplyScroll && window.claudiaApplyScroll();", completionHandler: nil)
                 focusChange(in: preview)
             }
+            if let holder, !holder.isOnPage { holder.turnPage() }
+            revealWhenDrawn()
+        }
+
+        // MARK: - Going from recipe to recipe
+
+        //* asks for text typed in the last moments, since the page may show another recipe before it would send it
+        fileprivate func saveTyping() {
+            webView?.evaluateJavaScript("window.claudiaFlushPendingEdit ? window.claudiaFlushPendingEdit() : null") { [self] result, _ in
+                if let markdown = result as? String { receiveTypedMarkdown(markdown) }
+            }
+        }
+
+        //* puts the holder's recipe on the page
+        //! the page's reports go to the recipe before it until the script answers, so nothing typed there lands in this one
+        //* gives false when the page takes longer to make than a part of a frame, to be asked again in the next one
+        fileprivate func turn(to preview: MarkdownRecipePreview, for sheet: PaperSheetHost.Coordinator) -> Bool {
+            guard let webView, let script = preview.turnScript(
+                scrollOffset: sheet.pages.scrollOffsets[preview.recipeID], budget: SwitchPacer.frame / 4
+            ) else { return false }
+            isTurning = true
+            patches += 1
+            webView.evaluateJavaScript(script) { [self] result, _ in
+                isTurning = false
+                let answer = result as? [String: Any]
+                if let markdown = answer?["typed"] as? String { receiveTypedMarkdown(markdown) }
+                if let offset = answer?["offset"] as? NSNumber { sheet.pages.scrollOffsets[textID] = offset.doubleValue }
+
+                writer = sheet
+                textID = preview.recipeID
+                scrollOffset = sheet.pages.scrollOffsets[textID] ?? 0
+                preview.connect(webView, to: self)
+                if answer?["isTurned"] as? Bool == true {
+                    preview.remember(in: webView, coordinator: self)
+                    loadedFramework = preview.framework
+                    focusChange(in: webView)
+                    preview.formatter?.pageDidTurn(in: webView)
+                } else {
+                    loadedFramework = nil
+                    preview.load(into: webView, coordinator: self)
+                }
+                // the sheet can have new text by now, or the web view another sheet
+                holder?.turnPage()
+                revealWhenDrawn()
+            }
+            return true
+        }
+
+        //* takes the cover off once the web view has drawn the holder's recipe
+        fileprivate func revealWhenDrawn() {
+            guard let webView, let holder, holder.isOnPage, isDocumentLoaded, !isTurning else { return }
+            turns += 1
+            let turn = turns
+            let reveal = { [weak self, weak holder] in
+                guard let self, let holder, turns == turn, self.holder === holder, holder.isOnPage else { return }
+                holder.host?.isCovered = false
+            }
+            webView.callAsyncJavaScript(
+                "await new Promise(function(done) { requestAnimationFrame(function() { setTimeout(done, 0); }); });",
+                arguments: [:], in: nil, in: .page
+            ) { _ in reveal() }
+            // a page in a hidden window draws no frames
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: reveal)
         }
 
         private func focusChange(in webView: RecipePreviewWebView) {
@@ -442,7 +527,12 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             loadedFramework = nil
             pendingDOMPatch = nil
-            reload?()
+            isTurning = false
+            patches += 1
+            writer = nil
+            textID = nil
+            //! the sheet has the text as it is now, and `reload` only has what the page was loaded with
+            if let holder { holder.turnPage() } else { reload?() }
         }
 
         //* text typed on the paper, which the page already shows
@@ -568,6 +658,225 @@ struct MarkdownRecipePreview: PaperViewRepresentable {
     }
 }
 
+//* the web views the paper shows recipes in, kept because WebKit takes longer than several frames to make one
+final class RecipePages {
+    private typealias Page = (coordinator: MarkdownRecipePreview.Coordinator, webView: RecipePreviewWebView)
+
+    #if os(iOS)
+    static let limit = 1
+    #else
+    //* a sheet on its way out keeps its text while the next one comes in
+    static let limit = 2
+    #endif
+
+    let pacer = SwitchPacer()
+    //* where each recipe was scrolled to when another one took its place, since launch
+    fileprivate var scrollOffsets: [UUID?: Double] = [:] {
+        didSet { scrollOffsets[nil] = nil }
+    }
+    private let limit: Int
+    //* the one used last is at the end
+    private var pages: [Page] = []
+
+    init(limit: Int = RecipePages.limit) { self.limit = limit }
+
+    //* gives the web view that still has this recipe's text, then one no sheet is using, then the one used longest ago
+    fileprivate func take(for sheet: PaperSheetHost.Coordinator, recipeID: UUID?) -> (coordinator: MarkdownRecipePreview.Coordinator, webView: RecipePreviewWebView) {
+        let index = pages.firstIndex { recipeID != nil && $0.coordinator.textID == recipeID }
+            ?? pages.firstIndex { $0.coordinator.holder == nil }
+            ?? (pages.count < limit ? nil : 0)
+        let page = index.map { pages.remove(at: $0) } ?? Self.makePage()
+        page.coordinator.holder?.leavePage()
+        pages.append(page)
+        page.coordinator.holder = sheet
+        return page
+    }
+
+    //* makes the web views that are missing, for a moment when nothing else is going on
+    func fill(for framework: RecipeFramework) {
+        while pages.count < limit {
+            let page = Self.makePage()
+            page.coordinator.loadedFramework = framework
+            page.coordinator.loadedIncludesEditScript = true
+            page.webView.loadHTMLString(RecipeMarkdownDocument.html(markdown: "", framework: framework), baseURL: nil)
+            pages.insert(page, at: 0)
+        }
+    }
+
+    private static func makePage() -> Page {
+        let coordinator = MarkdownRecipePreview.Coordinator(
+            onMarkdownChange: nil, onAcceptPendingChange: nil, onDenyPendingChange: nil, onInspectIngredient: nil
+        )
+        let webView = RecipePreviewWebView(messageHandler: coordinator)
+        webView.navigationDelegate = coordinator
+        webView.onTypedMarkdown = { [weak coordinator] in coordinator?.receiveTypedMarkdown($0) }
+        coordinator.webView = webView
+        return (coordinator, webView)
+    }
+}
+
+private struct RecipePagesKey: EnvironmentKey {
+    static let defaultValue: RecipePages? = nil
+}
+
+extension EnvironmentValues {
+    //* nil gives each paper a web view of its own
+    var recipePages: RecipePages? {
+        get { self[RecipePagesKey.self] }
+        set { self[RecipePagesKey.self] = newValue }
+    }
+}
+
+//* the place on a sheet where the web view goes
+private struct PaperSheetHost: PaperViewRepresentable {
+    let preview: MarkdownRecipePreview
+    let pages: RecipePages?
+
+    func makeCoordinator() -> Coordinator { Coordinator(pages: pages ?? RecipePages(limit: 1)) }
+
+    #if os(iOS)
+    func makeUIView(context: Context) -> PaperHostView { makeHost(context.coordinator) }
+    func updateUIView(_ host: PaperHostView, context: Context) { context.coordinator.show(preview) }
+    static func dismantleUIView(_ host: PaperHostView, coordinator: Coordinator) { coordinator.leavePage() }
+    #else
+    func makeNSView(context: Context) -> PaperHostView { makeHost(context.coordinator) }
+    func updateNSView(_ host: PaperHostView, context: Context) { context.coordinator.show(preview) }
+    static func dismantleNSView(_ host: PaperHostView, coordinator: Coordinator) { coordinator.leavePage() }
+
+    static func sizeThatFits(_ proposal: ProposedViewSize, nsView: PaperHostView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions(by: .zero)
+    }
+    #endif
+
+    private func makeHost(_ coordinator: Coordinator) -> PaperHostView {
+        let host = PaperHostView()
+        coordinator.host = host
+        return host
+    }
+
+    //* one sheet of paper, which another sheet can take the web view from
+    final class Coordinator {
+        weak var host: PaperHostView?
+        let pages: RecipePages
+        private var page: MarkdownRecipePreview.Coordinator?
+        private var preview: MarkdownRecipePreview?
+
+        init(pages: RecipePages) { self.pages = pages }
+
+        //! a sheet can go on to another recipe, so having written the page isn't enough: the text on it has to be this recipe's
+        var isOnPage: Bool {
+            guard let page, let preview else { return false }
+            return page.writer === self && page.textID == preview.recipeID
+        }
+
+        func show(_ preview: MarkdownRecipePreview) {
+            self.preview = preview
+            if page == nil {
+                let taken = pages.take(for: self, recipeID: preview.recipeID)
+                page = taken.coordinator
+                host?.isCovered = true
+                host?.webView = taken.webView
+            }
+            turnPage()
+        }
+
+        //* puts this sheet's recipe on its page, now or once the page is done with the one before
+        func turnPage() {
+            guard let page, let preview, let webView = page.webView, !page.isTurning else { return }
+            if page.writer !== self, page.isDocumentLoaded, preview.recipeID != nil, page.textID == preview.recipeID {
+                page.writer = self
+                page.revealWhenDrawn()
+            }
+            if isOnPage {
+                preview.update(webView, coordinator: page)
+            } else if page.loadedFramework == nil {
+                page.writer = self
+                page.textID = preview.recipeID
+                preview.connect(webView, to: page)
+                preview.load(into: webView, coordinator: page)
+            } else if page.isDocumentLoaded {
+                pages.pacer.next("page") { [weak self] in self?.turnPageNow() }
+            }
+        }
+
+        private func turnPageNow() {
+            guard let page, let preview, !isOnPage, page.isDocumentLoaded, !page.isTurning else { return }
+            if !page.turn(to: preview, for: self) { turnPage() }
+        }
+
+        func leavePage() {
+            guard let page else { return }
+            self.page = nil
+            page.holder = nil
+            if page.writer === self { page.saveTyping() }
+            host?.webView = nil
+            host?.isCovered = true
+        }
+    }
+}
+
+#if os(iOS)
+typealias PaperBaseView = UIView
+#else
+typealias PaperBaseView = NSView
+#endif
+
+private final class PaperHostView: PaperBaseView {
+    private let cover = PaperBaseView()
+
+    var webView: RecipePreviewWebView? {
+        didSet {
+            guard oldValue !== webView else { return }
+            if oldValue?.superview === self { oldValue?.removeFromSuperview() }
+            guard let webView else { return }
+            webView.frame = bounds
+            #if os(iOS)
+            insertSubview(webView, belowSubview: cover)
+            #else
+            addSubview(webView, positioned: .below, relativeTo: cover)
+            #endif
+        }
+    }
+
+    //* true hides the web view, which can still hold another recipe
+    var isCovered = true {
+        didSet { cover.isHidden = !isCovered }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        #if os(iOS)
+        cover.backgroundColor = .white
+        #else
+        cover.wantsLayer = true
+        cover.layer?.backgroundColor = .white
+        #endif
+        addSubview(cover)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    #if os(iOS)
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        fit()
+    }
+    #else
+    override func layout() {
+        super.layout()
+        fit()
+    }
+    #endif
+
+    private func fit() {
+        cover.frame = bounds
+        webView?.frame = bounds
+    }
+}
+
 //* the manager the paper's web view sees: undo and redo go to the recipe's steps, and the web view's own typing steps never run
 private final class PaperUndoManager: UndoManager {
     weak var view: RecipePreviewWebView?
@@ -621,6 +930,7 @@ final class RecipePreviewWebView: WKWebView {
     weak var recipeEditUndoManager: UndoManager?
     //* takes text the page had typed but not yet posted when an undo arrived
     var onTypedMarkdown: ((String) -> Void)?
+    private var typographyWidth: CGFloat = 0
     private let chipDetector = ChipDetector()
     private let paperUndoManager = PaperUndoManager()
 
@@ -724,8 +1034,9 @@ final class RecipePreviewWebView: WKWebView {
         configureContentScrollViewIfNeeded()
     }
 
-    func syncTypographyToViewport() {
-        guard bounds.width > 1 else { return }
+    func syncTypographyToViewport(isNewDocument: Bool = false) {
+        guard bounds.width > 1, isNewDocument || bounds.width != typographyWidth else { return }
+        typographyWidth = bounds.width
 
         let widthScale = bounds.width / Self.typographyReferenceWidth
         let clampedScale = min(max(widthScale, Self.minimumRootFontPoints / Self.baseRootFontPoints), Self.maximumRootFontPoints / Self.baseRootFontPoints)

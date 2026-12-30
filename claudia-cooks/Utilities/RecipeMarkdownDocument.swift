@@ -25,9 +25,39 @@ enum RecipeMarkdownDocument {
         framework: RecipeFramework,
         scene: RecipeSceneMode = .off
     ) -> String {
-        let page = withScene(RecipeMarkdownFrontmatter.renderableBody(markdown), framework: framework, mode: scene)
-        let html = MarkdownToHTML.convert(RecipeMarkdownMacroChart.replacingNutrition(in: page))
-        return RecipeMarkdownIngredientIcons.annotate(RecipeMarkdownRichChips.annotate(html))
+        bodyHTML(markdown: markdown, framework: framework, scene: scene, budget: .infinity)!
+    }
+
+    private struct Page {
+        let markdown: String
+        let framework: RecipeFramework
+        let scene: RecipeSceneMode
+        let html: String
+    }
+
+    //* the pages made last, with the newest at the end
+    private static var pages: [Page] = []
+
+    //* gives nil when it takes longer than the seconds in the budget, and gets further each time, since the lines it read are remembered
+    static func bodyHTML(
+        markdown: String,
+        framework: RecipeFramework,
+        scene: RecipeSceneMode,
+        budget: Double
+    ) -> String? {
+        if let index = pages.lastIndex(where: { $0.framework == framework && $0.scene == scene && $0.markdown == markdown }) {
+            let page = pages.remove(at: index)
+            pages.append(page)
+            return page.html
+        }
+
+        let source = withScene(RecipeMarkdownFrontmatter.renderableBody(markdown), framework: framework, mode: scene)
+        let plain = MarkdownToHTML.convert(RecipeMarkdownMacroChart.replacingNutrition(in: source))
+        guard let chips = RecipeMarkdownRichChips.annotate(plain, until: CFAbsoluteTimeGetCurrent() + budget),
+              let html = RecipeMarkdownIngredientIcons.annotate(chips, until: CFAbsoluteTimeGetCurrent() + budget) else { return nil }
+        pages.append(Page(markdown: markdown, framework: framework, scene: scene, html: html))
+        if pages.count > 32 { pages.removeFirst() }
+        return html
     }
 
     static func html(
@@ -89,13 +119,33 @@ enum RecipeMarkdownDocument {
         return "window.claudiaUpdateBody ? window.claudiaUpdateBody(\(encodedHTML), \(isInteractive ? "true" : "false"), \(encodedScroll), \(drawChart)) : false;"
     }
 
-    private static func jsStringLiteral(_ value: String) -> String? {
-        guard let data = try? JSONSerialization.data(withJSONObject: [value]),
-              let arrayJSON = String(data: data, encoding: .utf8),
-              arrayJSON.count >= 2 else {
+    //* builds a JS call that puts another recipe on the page
+    //* it answers with the text typed on the recipe before that wasn't sent yet, and where that recipe was scrolled to
+    static func turnPageJavaScript(
+        bodyHTML: String,
+        framework: RecipeFramework,
+        isInteractive: Bool,
+        scroll: RecipePageScroll,
+        drawChart: Bool
+    ) -> String? {
+        guard let encodedHTML = jsStringLiteral(bodyHTML),
+              let encodedScroll = jsStringLiteral(scroll.attribute) else {
             return nil
         }
-        return String(arrayJSON.dropFirst().dropLast())
+        return """
+            window.claudiaTurnPage ? window.claudiaTurnPage(\(encodedHTML), \(isInteractive), \(encodedScroll), \(drawChart), \
+            '\(framework.htmlAccentHex)', '\(framework.htmlFillHex)') : null;
+            """
+    }
+
+    private static func jsStringLiteral(_ value: String) -> String? {
+        guard let data = try? JSONSerialization.data(withJSONObject: [value]),
+              data.count >= 2 else {
+            return nil
+        }
+        let literal = String(decoding: data.dropFirst().dropLast(), as: UTF8.self)
+        guard literal.utf8.contains(0xE2), literal.contains("\u{2028}") || literal.contains("\u{2029}") else { return literal }
+        return literal
             .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
             .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
     }
@@ -367,6 +417,11 @@ enum RecipeMarkdownDocument {
             }
 
             window.claudiaMotion = {
+                //* another recipe comes in whole, since its text isn't a change to the one before
+                forget: function() {
+                    shown = null;
+                    lastChart = null;
+                },
                 remember: function(root) {
                     lastChart = readChart(root);
                     if (root.querySelector('.diff-list, [data-change-id]')) return;
@@ -389,7 +444,7 @@ enum RecipeMarkdownDocument {
 
     private static let updateBodyScript = """
         (function() {
-            window.claudiaUpdateBody = function(html, isInteractive, scrollTarget, drawChart) {
+            window.claudiaUpdateBody = function(html, isInteractive, scrollTarget, drawChart, isNewRecipe) {
                 var root = document.getElementById('claudia-content');
                 if (!root) {
                     return false;
@@ -397,8 +452,8 @@ enum RecipeMarkdownDocument {
                 if (window.claudiaCancelPendingEdit) {
                     window.claudiaCancelPendingEdit();
                 }
-                var caret = window.claudiaReadCaret ? window.claudiaReadCaret() : null;
-                window.claudiaMotion.remember(root);
+                var caret = window.claudiaReadCaret && !isNewRecipe ? window.claudiaReadCaret() : null;
+                if (isNewRecipe) window.claudiaMotion.forget(); else window.claudiaMotion.remember(root);
                 root.innerHTML = html;
                 document.body.dataset.interactive = isInteractive ? 'true' : 'false';
                 document.body.dataset.scroll = scrollTarget || '';
@@ -419,6 +474,23 @@ enum RecipeMarkdownDocument {
                     window.claudiaReportFormat();
                 }
                 return true;
+            };
+
+            window.claudiaTurnPage = function(html, isInteractive, scrollTarget, drawChart, accent, fill) {
+                var answer = {
+                    typed: window.claudiaFlushPendingEdit ? window.claudiaFlushPendingEdit() : null,
+                    offset: document.body.scrollTop,
+                    isTurned: false
+                };
+                // a review has no edit script, so a recipe that can be typed in needs a new page
+                if (isInteractive && !window.claudiaForgetRecipe) return answer;
+                if (document.activeElement) document.activeElement.blur();
+                window.getSelection().removeAllRanges();
+                if (window.claudiaForgetRecipe) window.claudiaForgetRecipe();
+                document.documentElement.style.setProperty('--accent', accent);
+                document.documentElement.style.setProperty('--fill', fill);
+                answer.isTurned = window.claudiaUpdateBody(html, isInteractive, scrollTarget, drawChart, true);
+                return answer;
             };
         })();
         """
@@ -594,6 +666,16 @@ enum RecipeMarkdownDocument {
             });
             \(formatScript)
             \(paperScript)
+
+            window.claudiaForgetRecipe = function() {
+                savedRange = undefined;
+                savedActive = [];
+                held = null;
+                lastState = undefined;
+                lastInput = { isDelete: false, hitsChip: false };
+                // an answer about the recipe before is for text that is gone
+                chipRequest += 1;
+            };
         })();
         """
     }
@@ -801,7 +883,8 @@ enum RecipeMarkdownDocument {
                 var loose = [];
 
                 function titleBlock(title) {
-                    return '<h1 class="recipe-title" style="color: \#(framework.htmlAccentHex)">' + escapeHTML(title) + '</h1>';
+                    var accent = document.documentElement.style.getPropertyValue('--accent') || '\#(framework.htmlAccentHex)';
+                    return '<h1 class="recipe-title" style="color: ' + accent + '">' + escapeHTML(title) + '</h1>';
                 }
                 // lines that read as a list, a heading or a title when they are drawn again each stand alone
                 function addParagraph(lines, isPlain) {

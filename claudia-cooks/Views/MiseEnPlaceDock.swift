@@ -480,6 +480,15 @@ struct MiseEnPlaceDock: View {
     }
 }
 
+extension MiseEnPlaceDock: Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.framework == rhs.framework
+            && lhs.viewModel === rhs.viewModel
+            && lhs.isModelInUse == rhs.isModelInUse
+            && lhs.heightLimit == rhs.heightLimit
+    }
+}
+
 private struct PromptDockLayout: UnalignedLayout {
     let hasTags: Bool
 

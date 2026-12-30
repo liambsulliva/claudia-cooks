@@ -11,6 +11,7 @@ extension View {
     func ingredientModalHost(
         viewModel: RecipeBuilderViewModel,
         recipes: [SavedRecipe],
+        recipeID: UUID? = nil,
         onOpenRecipe: @escaping (SavedRecipe) -> Void,
         onShowInGraph: (() -> Void)? = nil
     ) -> some View {
@@ -18,6 +19,7 @@ extension View {
             IngredientModalHost(
                 viewModel: viewModel,
                 recipes: recipes,
+                recipeID: recipeID,
                 onOpenRecipe: onOpenRecipe,
                 onShowInGraph: onShowInGraph
             )
@@ -28,6 +30,7 @@ extension View {
 private struct IngredientModalHost: ViewModifier {
     let viewModel: RecipeBuilderViewModel
     let recipes: [SavedRecipe]
+    let recipeID: UUID?
     let onOpenRecipe: (SavedRecipe) -> Void
     let onShowInGraph: (() -> Void)?
 
@@ -47,6 +50,8 @@ private struct IngredientModalHost: ViewModifier {
                         onOpenRecipe: onOpenRecipe,
                         onShowInGraph: onShowInGraph
                     )
+                    //! only on the modal, since around the window a new recipe made every chip check its environment again
+                    .transformEnvironment(\.ingredientContextRecipeID) { if let recipeID { $0 = recipeID } }
                     .transition(.opacity)
                 }
             }

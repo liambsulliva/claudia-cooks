@@ -17,6 +17,7 @@ struct RootView: View {
     @State private var session: RecipeSessionController
     @State private var path: [AppScreen] = []
     @State private var hasSheet = false
+    @State private var recipePages = RecipePages()
 
     @Environment(RecipeLibraryStore.self) private var libraryStore
     @Environment(\.scenePhase) private var scenePhase
@@ -35,6 +36,7 @@ struct RootView: View {
 
     var body: some View {
         screens
+            .environment(\.recipePages, recipePages)
             .foregroundStyle(Color.appText)
             .tint(.appText)
             .modifier(ModelDownloadPage(session: session, setup: session.mlxSetup, isSheet: widthClass == .regular, waits: hasSheet))
@@ -43,6 +45,11 @@ struct RootView: View {
                 #if DEBUG
                 path = StartScreen.chosen?.open(in: session, library: libraryStore) ?? path
                 #endif
+            }
+            .task {
+                //! the first web view holds the main thread while WebKit sets itself up, so this waits until nobody is touching the screen
+                guard (try? await Task.sleep(for: .seconds(1))) != nil, await TouchWatch.quietMoment() else { return }
+                recipePages.fill(for: session.activeBuilder.framework)
             }
             .onAppear { KitchenTimers.shared.appDidOpen() }
             .onChange(of: libraryStore.recipes) { previous, _ in

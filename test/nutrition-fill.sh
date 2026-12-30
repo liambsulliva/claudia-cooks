@@ -298,7 +298,7 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
     Services/RecipePreferenceCache.swift Services/RecipeLibraryDirectoryWatcher.swift Services/RecipeLibraryStore.swift \
     Services/IngredientContextArchive.swift Services/IngredientContextStore.swift Services/RecipeNutritionFiller.swift \
-    Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift ViewModels/RecipeSessionController.swift \
+    Services/MacroCalculationsPreferenceStore.swift ViewModels/RecipeBuilderViewModel.swift Utilities/SwitchPacer.swift ViewModels/RecipeSessionController.swift \
     "$out/extracted.swift" "$out/main.swift" -o "$out/test"
 cp Resources/FoodNutrition.json Resources/IngredientFacts.json "$out/"
 "$out/test"

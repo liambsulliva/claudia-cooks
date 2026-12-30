@@ -209,10 +209,13 @@ struct EqualSizeBentoLayout: UnalignedLayout {
     }
 }
 
-//* what a chip click does, kept in one object so a chip that skips a redraw still acts on the open recipe
+//* what a click does, kept in one object so a section or chip that skips a redraw still acts on the open recipe
 private final class ChipActions {
     var toggle: (String, IngredientCategory) -> Void = { _, _ in }
     var toggleVariant: (String, String, IngredientCategory) -> Void = { _, _, _ in }
+    var addCustomItem: (String, IngredientCategory) -> Bool = { _, _ in false }
+    var toggleKeptItem: (String, IngredientCategory) -> Void = { _, _ in }
+    var removeCustomItem: (String, IngredientCategory) -> Void = { _, _ in }
 }
 
 struct IngredientBentoGrid: View {
@@ -271,6 +274,8 @@ struct IngredientBentoGrid: View {
     var body: some View {
         let suggestedOptions = suggestedOptions
         let _ = (chipActions.toggle, chipActions.toggleVariant) = (onToggle, onToggleVariant)
+        let _ = (chipActions.addCustomItem, chipActions.toggleKeptItem, chipActions.removeCustomItem)
+            = (onAddCustomItem, onToggleKeptItem, onRemoveCustomItem)
 
         EqualSizeBentoLayout(rows: layoutRows, gutter: BentoGridMetrics.gutter) {
             ForEach(layoutCells, id: \.category) { cell in
@@ -299,6 +304,11 @@ struct IngredientBentoGrid: View {
         IngredientCategorySection(
             category: cell.category,
             openVariantMenu: $openVariantMenu,
+            chosen: IngredientCategorySection.Chosen(
+                options: selections.selectedOptions[cell.category, default: []],
+                customItems: selections.customItems(for: cell.category),
+                openMenuOption: openVariantMenu?.category == cell.category ? openVariantMenu?.option : nil
+            ),
             selectionState: { option in
                 selections.selectionState(for: option, in: cell.category)
             },
@@ -319,16 +329,11 @@ struct IngredientBentoGrid: View {
             onToggleVariant: { [chipActions] base, variant in
                 chipActions.toggleVariant(base, variant, cell.category)
             },
-            onAddCustomItem: { text in
-                onAddCustomItem(text, cell.category)
-            },
-            onToggleKeptItem: { item in
-                onToggleKeptItem(item, cell.category)
-            },
-            onRemoveCustomItem: { item in
-                onRemoveCustomItem(item, cell.category)
-            }
+            onAddCustomItem: { [chipActions] in chipActions.addCustomItem($0, cell.category) },
+            onToggleKeptItem: { [chipActions] in chipActions.toggleKeptItem($0, cell.category) },
+            onRemoveCustomItem: { [chipActions] in chipActions.removeCustomItem($0, cell.category) }
         )
+        .equatable()
     }
 }
 

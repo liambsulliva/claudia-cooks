@@ -421,6 +421,6 @@ sources=$(ls Models/*.swift Utilities/RecipeMarkdown*.swift Utilities/MarkdownTo
 swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-upcoming-feature NonisolatedNonsendingByDefault \
     $sources Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeWordDiff.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
-    Views/FrameworkBuildScreenLayout.swift Views/MarkdownRecipePreview.swift \
+    Views/FrameworkBuildScreenLayout.swift Utilities/SwitchPacer.swift Views/MarkdownRecipePreview.swift \
     "$out/main.swift" -o "$out/test"
 "$out/test"

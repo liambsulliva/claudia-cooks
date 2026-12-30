@@ -32,6 +32,8 @@ final class ScriptedModel: RecipeInferenceBackend {
         framework: RecipeFramework, selections: RecipeSelections, onPartialResponse: (@Sendable (GeneratedRecipe) -> Void)?
     ) async throws -> GeneratedRecipe {
         generated += 1
+        for draft in drafts { onPartialResponse?(draft); try await Task.sleep(for: .milliseconds(50)) }
+        if let last = drafts.last { return last }
         var recipe = GeneratedRecipe(title: "Scripted Supper", summary: "A quick dinner.", macros: RecipeMacros(servings: 2, calories: 500, proteinGrams: 30, carbsGrams: 40, fatGrams: 20), ingredients: ["1 lb chicken thighs", "1 cup rice"], steps: ["Simmer the rice for 15 minutes."], tips: [])
         recipe.syncEntriesFromIngredients()
         var partial = recipe; partial.steps = []
@@ -51,6 +53,8 @@ final class ScriptedModel: RecipeInferenceBackend {
         try await Task.sleep(for: .milliseconds(100)); onPartialText?(reply); return reply
     }
     var reply: String?
+    //* the recipe so far, sent one after the other while it writes
+    var drafts: [GeneratedRecipe] = []
     private func hold() async throws { while isHeld { try await Task.sleep(for: .milliseconds(30)) } }
 }
 
@@ -281,6 +285,8 @@ struct Node {
         case "graph-still": await graph(reduce: true)
         case "write": await write()
         case "page": await pageFlows()
+        case "switch": await switching()
+        case "everyday": await everyday()
         case "window", "reduce": await windowFlows()
         default: print("FAIL no such set")
         }

@@ -260,7 +260,7 @@ swiftc -suppress-warnings -swift-version 5 -default-isolation MainActor -enable-
     $sources Utilities/IngredientLineParser.swift Utilities/RecipeFigure.swift Utilities/RecipeWordDiff.swift Utilities/ClickAwayFocus.swift \
     Utilities/AppPalette.swift Utilities/LeafShape.swift Utilities/HeadingFont.swift Utilities/ThemeStore.swift Services/RecipeAnimationsPreferenceStore.swift \
     Services/Inference/RecipeLineFormatParser.swift Services/RecipeMarkdownRenderer.swift \
-    Views/FrameworkBuildScreenLayout.swift Views/MarkdownRecipePreview.swift Views/StackedPaperPreview.swift Views/ServingsPicker.swift \
+    Views/FrameworkBuildScreenLayout.swift Utilities/SwitchPacer.swift Views/MarkdownRecipePreview.swift Views/StackedPaperPreview.swift Views/ServingsPicker.swift \
     Views/MeasurementUnitToggle.swift Views/PromptErrorPageView.swift Views/RecipeOriginalView.swift Views/BlankPageView.swift Views/GhostButtonStyle.swift \
     Views/ClickablePointer.swift Views/SolarIcon.swift Views/PopupMenuButton.swift Views/PopupMenuPlacement.swift \
     Views/RecipeFramework+Style.swift Views/IngredientCategory+Style.swift \

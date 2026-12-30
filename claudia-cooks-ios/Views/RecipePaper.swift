@@ -57,8 +57,8 @@ struct RecipePaper: View {
         } else if viewModel.recipeMarkdown.isEmpty, review == nil {
             BlankPageView(framework: viewModel.framework, style: .full)
         } else {
+            //! the same view shows every recipe, since taking the web view out of the window and back blocks the app
             recipe(reviewing: review)
-                .id(session.activeRecipeID)
         }
     }
 
@@ -73,6 +73,7 @@ struct RecipePaper: View {
         return MarkdownRecipePreview(
             markdown: viewModel.recipeMarkdown,
             framework: viewModel.framework,
+            recipeID: recipeID,
             pendingDiff: review,
             isInteractive: !isWriting && review == nil,
             isReviewEnabled: false,
@@ -83,7 +84,7 @@ struct RecipePaper: View {
             consumeIntro: { viewModel.consumeRecipeIntro() },
             onInspectIngredient: inspector?.inspect,
             onInspectChip: onInspectChip,
-            onPickFramework: isWriting ? nil : { session.changeFramework(to: $0) },
+            onPickFramework: isWriting ? nil : { session.changeFramework(to: $0, for: recipeID) },
             focusedChangeID: review?.changes.first?.id
         )
     }

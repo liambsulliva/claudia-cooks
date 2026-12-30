@@ -9,8 +9,8 @@ import SwiftUI
 extension View {
     //* gives the views inside a ChipInspector, and shows the modal and the started timers over them
     //* timerClearHeight is the room for timers in the top right corner, above the paper
-    func chipModalHost(timerClearHeight: CGFloat) -> some View {
-        modifier(ChipModalHost(timerClearHeight: timerClearHeight))
+    func chipModalHost(timerClearHeight: @autoclosure @escaping () -> CGFloat, recipeID: UUID? = nil) -> some View {
+        modifier(ChipModalHost(timerClearHeight: timerClearHeight, givenRecipeID: recipeID))
     }
 }
 
@@ -21,14 +21,18 @@ extension ChipTimers {
 private struct ChipModalHost: ViewModifier {
     static let space = "chipModalHost"
 
-    let timerClearHeight: CGFloat
+    //* read in here, so a new height redraws only the timers
+    let timerClearHeight: () -> CGFloat
+    let givenRecipeID: UUID?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.ingredientContextRecipeID) private var recipeID
+    @Environment(\.ingredientContextRecipeID) private var openRecipeID
     @State private var inspector = ChipInspector()
     @State private var launch: TimerLaunch?
     //* the tag the modal was opened from, or nil for a chip on the paper
     @State private var opener: CGRect?
+
+    private var recipeID: UUID? { givenRecipeID ?? openRecipeID }
 
     func body(content: Content) -> some View {
         let openKey = inspector.inspected.map { ChipTimers.Key($0, recipeID: recipeID) }
@@ -46,7 +50,7 @@ private struct ChipModalHost: ViewModifier {
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: inspector.inspected != nil)
             .overlay {
-                HangingTimers(openKey: openKey, launch: launch, clearHeight: timerClearHeight) { key, frame in
+                HangingTimers(openKey: openKey, launch: launch, clearHeight: timerClearHeight()) { key, frame in
                     opener = frame
                     inspector.inspect(key.chip)
                 }

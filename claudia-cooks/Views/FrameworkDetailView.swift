@@ -14,8 +14,6 @@ struct FrameworkDetailView: View {
     @State private var didAutoCollapseSidebar = false
     @State private var isProgrammaticallyUpdatingSidebar = false
     @State private var lastSplitWidth: CGFloat?
-    @State private var dockHeight: CGFloat = 108
-    @State private var dockWidth: CGFloat = IngredientTagRows.baseWidth + 20
     @State private var editorSize = CGSize.zero
     @State private var showFrameworkPicker = false
     @State private var diaryExport = DiaryExport()
@@ -23,15 +21,19 @@ struct FrameworkDetailView: View {
     @State private var visibleRecipeIDs: [UUID]?
     @State private var recipeHover = RecipeHover()
     @State private var screenMode: FrameworkDetailScreenMode = .editor
-    @State private var openVariantMenu: (category: IngredientCategory, option: String)?
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var preferredMeasurementSystem: CookingMeasurementSystem?
     @AppStorage(MacroCalculationsPreferenceStore.userDefaultsKey) private var macroCalculationsEnabled = true
     @State private var nutritionFiller: RecipeNutritionFiller?
     @State private var isChoosingFiles = false
+    @State private var parts: EditorParts
     @State private var showsOriginal = false
-    @AppStorage(RecipeGenerationLanguagePreferenceStore.userDefaultsKey)
-    private var languageChoice = RecipeGenerationLanguagePreferenceStore.defaultChoice
+    @State private var openVariantMenu: (category: IngredientCategory, option: String)?
+
+    init(session: RecipeSessionController) {
+        self.session = session
+        _parts = State(initialValue: EditorParts(session: session))
+    }
 
     private var viewModel: RecipeBuilderViewModel {
         session.activeBuilder
@@ -73,7 +75,7 @@ struct FrameworkDetailView: View {
                         .frame(height: 0)
                         .allowsHitTesting(false)
                 }
-                .navigationTitle(isLibraryEmpty ? "" : activeFramework.title)
+                .modifier(EditorWindowTitle(parts: parts, isLibraryEmpty: isLibraryEmpty))
                 .toolbar(removing: .title)
                 .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
                 .toolbar {
@@ -83,8 +85,7 @@ struct FrameworkDetailView: View {
                     }
                     if !isLibraryEmpty {
                         ToolbarItem(placement: .navigation) {
-                            Heading(activeFramework.title, size: 16)
-                                .fixedSize()
+                            EditorTitle(parts: parts)
                                 //* lines up with the heading below it, or stands clear of the sidebar button
                                 .padding(.leading, columnVisibility == .detailOnly ? 10 : 24)
                                 .padding(.trailing, 12)
@@ -124,11 +125,11 @@ struct FrameworkDetailView: View {
         .ingredientModalHost(
             viewModel: viewModel,
             recipes: libraryStore.recipes,
+            recipeID: editingRecipeID,
             onOpenRecipe: selectRecipe,
             onShowInGraph: graphOpener
         )
-        .chipModalHost(timerClearHeight: timerClearHeight)
-        .environment(\.ingredientContextRecipeID, editingRecipeID)
+        .chipModalHost(timerClearHeight: timerClearHeight, recipeID: editingRecipeID)
         .diaryExportHost(diaryExport, tint: activeFramework.accentColor)
         .overlay {
             if showFrameworkPicker {
@@ -166,6 +167,14 @@ struct FrameworkDetailView: View {
             if let files = try? result.get(), !files.isEmpty { importFiles(files) }
         }
         .onChange(of: session.activeRecipeID) { showsOriginal = false }
+        .onChange(of: ObjectIdentifier(session.activeBuilder)) {
+            let before = parts.paper.id
+            parts.show(
+                session.activeRecipeID, session.activeBuilder,
+                isPaced: before != session.activeRecipeID && libraryStore.recipe(for: before) != nil,
+                animation: reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08)
+            )
+        }
         .onChange(of: viewModel.asksForModel, initial: true) { _, asks in
             guard asks else { return }
             viewModel.asksForModel = false
@@ -182,6 +191,8 @@ struct FrameworkDetailView: View {
             session.loadDeferredExternalEdits()
         }
         .task(id: ingredientContextKey) {
+            // reads the recipe and its saved texts, which a recipe only passed by doesn't need
+            guard (try? await Task.sleep(for: .milliseconds(600))) != nil else { return }
             settleIngredientContext()
         }
         .task(id: nutritionKey) {
@@ -189,7 +200,7 @@ struct FrameworkDetailView: View {
         }
         .onChange(of: preferredMeasurementSystem) { _, system in
             if let system {
-                convertShownRecipe(to: system)
+                viewModel.convertShownRecipe(to: system, savingTo: libraryStore)
             }
         }
     }
@@ -216,7 +227,7 @@ struct FrameworkDetailView: View {
     private var timerClearHeight: CGFloat {
         guard screenMode == .editor, !isLibraryEmpty else { return 0 }
         return FrameworkBuildScreenLayout.clearHeightAbovePaper(
-            editorSize: editorSize, dockHeight: dockHeight, sheets: session.paperSheets.count
+            editorSize: editorSize, dockHeight: parts.dockSize.height, sheets: libraryStore.recipes.count
         )
     }
 
@@ -258,14 +269,13 @@ struct FrameworkDetailView: View {
 
     private var editorScreen: some View {
         GeometryReader { editor in
-            let layout = FrameworkBuildScreenLayout(size: editor.size, dockHeight: dockHeight)
+            // the dock's height only counts for the paper, which EditorPanelsLayout places
+            let layout = FrameworkBuildScreenLayout(size: editor.size, dockHeight: 0)
 
-            FrameworkBuilderPanel(
-                framework: activeFramework,
-                viewModel: viewModel,
+            EditorPanel(
+                parts: parts,
                 openVariantMenu: $openVariantMenu,
-                singleColumn: layout.singleColumn,
-                bottomClearance: FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: dockHeight)
+                singleColumn: layout.singleColumn
             )
             .frame(width: layout.builder.width, height: layout.builder.height)
             .position(x: layout.builder.midX, y: layout.builder.midY)
@@ -278,10 +288,10 @@ struct FrameworkDetailView: View {
         //! the extension effect's backdrop layer covers its content, so web views stay outside it
         .overlay {
             GeometryReader { editor in
-                let layout = FrameworkBuildScreenLayout(size: editor.size, dockHeight: dockHeight)
+                let layout = FrameworkBuildScreenLayout(size: editor.size, dockHeight: 0)
 
                 if showsOriginal {
-                    let clearance = FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: dockHeight)
+                    let clearance = FrameworkBuildScreenLayout.builderBottomClearance(dockHeight: parts.dockSize.height)
                     let height = max(layout.builder.height - clearance, 0)
                     RecipeOriginalView(files: originals)
                         .frame(width: max(layout.builder.width - 32, 0), height: height)
@@ -290,20 +300,21 @@ struct FrameworkDetailView: View {
                 }
 
                 EditorPanelsLayout {
-                    previewPanel(
-                        formattingBarLeadingClearance: max(0, (editor.size.width + dockWidth) / 2 + 8 - layout.preview.minX)
+                    EditorPaper(
+                        session: session,
+                        parts: parts,
+                        showsOriginal: $showsOriginal,
+                        dockCenter: editor.size.width / 2 - layout.preview.minX
                     )
 
-                    MiseEnPlaceDock(
-                        framework: activeFramework,
-                        viewModel: viewModel,
-                        isModelInUse: !session.generatingRecipeIDs.isEmpty,
+                    EditorDock(
+                        session: session,
+                        parts: parts,
                         heightLimit: FrameworkBuildScreenLayout.dockHeightLimit(editorHeight: editor.size.height)
                     )
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
-                        dockHeight = size.height
-                        dockWidth = size.width
+                        parts.dockSize = size
                     }
                     .zIndex(2)
                 }
@@ -322,62 +333,13 @@ struct FrameworkDetailView: View {
             },
             onDismiss: { openVariantMenu = nil }
         )
-        .onChange(of: session.activeRecipeID) { _, _ in
-            openVariantMenu = nil
-        }
-        .onChange(of: screenMode) { _, _ in
-            openVariantMenu = nil
-        }
+        .onChange(of: session.activeRecipeID) { closeVariantMenu() }
+        .onChange(of: screenMode) { closeVariantMenu() }
     }
 
-    private func previewPanel(formattingBarLeadingClearance: CGFloat) -> some View {
-        StackedPaperPreview(
-            sheets: session.paperSheets,
-            selectedSheetID: session.activeRecipeID,
-            isGenerating: viewModel.isGenerating,
-            promptError: viewModel.promptError,
-            pendingDiff: viewModel.promptError == nil && session.importFailures.isEmpty ? viewModel.pendingRecipeEdit : nil,
-            onMarkdownChange: { recipeID, markdown in
-                session.updateMarkdown(markdown, for: recipeID)
-            },
-            onAcceptPendingChange: { changeID in
-                viewModel.acceptPendingRecipeEditChange(changeID)
-            },
-            onDenyPendingChange: { changeID in
-                viewModel.denyPendingRecipeEditChange(changeID)
-            },
-            isReviewEnabled: viewModel.canReviewPendingRecipeEdit,
-            recipeEditUndoManager: viewModel.recipeEditUndoManagerForPreview,
-            recipeEditReviewUndoRevision: session.reviewUndoRevision,
-            measurementSystem: shownMeasurementSystem,
-            hasMixedUnits: viewModel.isRecipeInMixedUnits,
-            canSwitchUnits: viewModel.canSwitchRecipeUnits,
-            onSwitchUnits: { system in
-                preferredMeasurementSystem = system
-                convertShownRecipe(to: system)
-            },
-            servings: viewModel.recipeServings,
-            originalServings: viewModel.originalRecipeServings,
-            canScaleServings: viewModel.canScaleRecipeServings,
-            onScaleServings: scaleShownRecipe,
-            isStreamingRecipe: viewModel.isGenerating && viewModel.activeEditPrompt == nil,
-            sceneIntroRevision: viewModel.recipeIntroRevision,
-            onConsumeSceneIntro: {
-                viewModel.consumeRecipeIntro()
-            },
-            formattingBarLeadingClearance: formattingBarLeadingClearance,
-            importedFile: viewModel.recipeImport?.preview,
-            importFailure: session.importFailures.first,
-            onDismissImportFailure: session.dismissImportFailure,
-            translationLanguage: translationLanguage,
-            onTranslate: translateShownRecipe,
-            isShowingOriginal: viewModel.recipeImport == nil && !originals.isEmpty ? showsOriginal : nil,
-            onToggleOriginal: {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { showsOriginal.toggle() }
-            },
-            onPickFramework: session.changeFramework
-        )
-        .background(Color.appBackground)
+    private func closeVariantMenu() {
+        // every chip reads this, and writing nil over nil would redraw them all
+        if openVariantMenu != nil { openVariantMenu = nil }
     }
 
     private var originals: [URL] {
@@ -387,45 +349,6 @@ struct FrameworkDetailView: View {
     private func importFiles(_ files: [URL]) {
         closeFrameworkPicker()
         showEditor { session.importFiles(files) }
-    }
-
-    //* the app's language, while the open recipe is written in another one
-    private var translationLanguage: RecipeGenerationLanguage? {
-        guard viewModel.canTranslateRecipe, let written = viewModel.recipeLanguage, written != languageChoice.language else {
-            return nil
-        }
-        return languageChoice.language
-    }
-
-    private func translateShownRecipe(to language: RecipeGenerationLanguage) {
-        libraryStore.flushPendingMarkdownSave()
-        viewModel.translateRecipe(to: language)
-    }
-
-    //* the units the paper is in, then the stored setting, then the ones the Mac's region uses
-    private var shownMeasurementSystem: CookingMeasurementSystem {
-        viewModel.recipeMeasurementSystem
-            ?? preferredMeasurementSystem
-            ?? (Locale.current.measurementSystem == .us ? .usCustomary : .metric)
-    }
-
-    private func convertShownRecipe(to system: CookingMeasurementSystem) {
-        guard viewModel.canSwitchRecipeUnits else {
-            return
-        }
-
-        // typed text still waiting on its save goes first, so it can't land on top of the converted recipe
-        libraryStore.flushPendingMarkdownSave()
-        viewModel.switchRecipeUnits(to: system)
-    }
-
-    private func scaleShownRecipe(to servings: Int) {
-        guard viewModel.canScaleRecipeServings else {
-            return
-        }
-
-        libraryStore.flushPendingMarkdownSave()
-        viewModel.scaleRecipeServings(to: servings)
     }
 
     private var fileSystemSection: some View {
@@ -479,6 +402,7 @@ struct FrameworkDetailView: View {
             allowsKeyboardNavigation: !showFrameworkPicker && !mlxSetup.showModelSetupSheet && !diaryExport.isOpen,
             reservesCommandDelete: viewModel.hasPendingRecipeEdit,
             recipeHover: recipeHover,
+            pacer: parts.pages.pacer,
             onVisibleRecipesChange: { visibleRecipeIDs = $0 }
         )
     }
@@ -574,6 +498,11 @@ struct FrameworkDetailView: View {
     }
 
     private func showEditor(after change: () -> Void) {
+        // the parts of the editor animate on their own
+        guard screenMode != .editor || isLibraryEmpty else {
+            change()
+            return
+        }
         withAnimation(reduceMotion ? nil : .spring(duration: 0.24, bounce: 0.08)) {
             change()
             if screenMode != .editor {

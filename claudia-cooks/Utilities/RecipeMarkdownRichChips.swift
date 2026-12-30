@@ -7,7 +7,11 @@ import Foundation
 
 //* wraps the times, temperatures and amounts in a recipe's rendered paragraphs and lists in styled spans
 enum RecipeMarkdownRichChips {
-    static func annotate(_ html: String) -> String {
+    static func annotate(_ html: String) -> String { annotate(html, until: .infinity)! }
+
+    //* gives nil once the time is up, with the chips found so far remembered for the next try
+    static func annotate(_ html: String, until deadline: CFAbsoluteTime) -> String? {
+        foundNew = false
         let source = Array(html.utf8)
         var output: [UInt8] = []
         output.reserveCapacity(source.count + source.count / 4)
@@ -43,6 +47,10 @@ enum RecipeMarkdownRichChips {
         }
 
         while cursor < source.count {
+            if foundNew {
+                foundNew = false
+                if CFAbsoluteTimeGetCurrent() > deadline { return nil }
+            }
             guard source[cursor] == UInt8(ascii: "<"), let markup = markup(in: source, at: cursor) else {
                 cursor += 1
                 continue
@@ -82,7 +90,27 @@ enum RecipeMarkdownRichChips {
         matches(in: text, scale: { RecipeMarkdownChipRules.scale(in: page ?? text) }).map { ($0.kind.rawValue, $0.range.location, $0.range.location + $0.range.length) }
     }
 
+    //* the scale is kept for a text whose chips depend on it
+    private static var known: [String: (chips: [(kind: Kind, range: NSRange)], scale: String??)] = [:]
+    private static var foundNew = false
+
     private static func matches(in text: String, scale: () -> String?) -> [(kind: Kind, range: NSRange)] {
+        if let known = known[text] {
+            guard let used = known.scale, used != scale() else { return known.chips }
+        }
+        var used: String??
+        let chips = findMatches(in: text) {
+            let scale = scale()
+            used = .some(scale)
+            return scale
+        }
+        if known.count >= 4000 { known = [:] }
+        known[text] = (chips, used)
+        foundNew = true
+        return chips
+    }
+
+    private static func findMatches(in text: String, scale: () -> String?) -> [(kind: Kind, range: NSRange)] {
         guard let pattern else { return [] }
         let source = text as NSString
         var found: [(kind: Kind, range: NSRange)] = []
