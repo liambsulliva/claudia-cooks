@@ -442,11 +442,13 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
                 if let lastPartialInstant, now - lastPartialInstant < .milliseconds(120) { continue }
                 let isFirst = lastPartialInstant == nil
                 let isShown = await MainActor.run { [response] in
-                    guard !isFirst || isWorthShowing(response) else { return false }
-                    onPartialText(response)
-                    return true
+                    StreamPace.measure {
+                        guard !isFirst || isWorthShowing(response) else { return false }
+                        onPartialText(response)
+                        return true
+                    }
                 }
-                if isShown { lastPartialInstant = now }
+                if isShown { lastPartialInstant = .now }
             }
         }
         //! a cancelled stream ends without throwing, so its text may be cut short

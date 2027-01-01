@@ -309,11 +309,9 @@ struct MarkdownRecipePreview: View {
                 )
             }
         } else {
-            bodyHTML = RecipeMarkdownDocument.bodyHTML(
-                markdown: markdown,
-                framework: framework,
-                scene: scene
-            )
+            bodyHTML = StreamPace.measure {
+                RecipeMarkdownDocument.bodyHTML(markdown: markdown, framework: framework, scene: scene)
+            }
             drawChart = drawsChart(in: bodyHTML)
             fullHTML = {
                 RecipeMarkdownDocument.html(

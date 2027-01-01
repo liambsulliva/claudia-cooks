@@ -1722,7 +1722,9 @@ final class RecipeBuilderViewModel {
         // a long page on a slow phone updates less often, up to a limit so one slow update doesn't hold the text back
         defer {
             let finished = ContinuousClock.now
-            streamRenderInterval = min(max(.milliseconds(40), (finished - now) * 6), .milliseconds(300))
+            // the page's own time is from the update before, since it is drawn after this returns
+            let spent = finished - now + StreamPace.takeSpent()
+            streamRenderInterval = min(max(.milliseconds(40), spent * 6), .milliseconds(300))
             lastStreamRenderInstant = finished
         }
 
