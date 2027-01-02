@@ -95,9 +95,12 @@ final class RecipeSessionController {
 
     //* what to send again if the app is closed now, where imports are left out since the library keeps those
     var unfinishedPrompts: [UnfinishedPrompt] {
-        libraryStore.recipes.compactMap { recipe in
-            guard let builder = builders[recipe.id], builder.isGenerating else { return nil }
-            return builder.unfinishedPrompt(for: recipe.id, page: libraryStore.recipeMarkdown(for: recipe))
+        libraryStore.recipes.flatMap { recipe -> [UnfinishedPrompt] in
+            guard let builder = builders[recipe.id] else { return [] }
+            let running = builder.isGenerating
+                ? builder.unfinishedPrompt(for: recipe.id, page: libraryStore.recipeMarkdown(for: recipe))
+                : nil
+            return [running, builder.givenBackEdits(for: recipe.id)].compactMap { $0 }
         }
     }
 

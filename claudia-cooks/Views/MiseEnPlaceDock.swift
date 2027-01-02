@@ -237,8 +237,8 @@ struct MiseEnPlaceDock: View {
                 return
             }
             viewModel.promptError = nil
-            if new.value.count > RecipeSelections.maxEditPromptLength {
-                viewModel.editPromptDraft = String(new.value.prefix(RecipeSelections.maxEditPromptLength))
+            if new.value.count > viewModel.editPromptDraftLimit {
+                viewModel.editPromptDraft = String(new.value.prefix(viewModel.editPromptDraftLimit))
             }
         }
     }

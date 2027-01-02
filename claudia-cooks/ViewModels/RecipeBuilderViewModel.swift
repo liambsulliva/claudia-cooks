@@ -84,7 +84,15 @@ final class RecipeBuilderViewModel {
             if promptDraft != oldValue, holdsDraft { onDraftChanged?(acceptedSelections) }
         }
     }
-    var editPromptDraft = ""
+    var editPromptDraft = "" {
+        didSet {
+            guard Self.isBlank(editPromptDraft) else { return }
+            holdsGivenBackEdits = false
+            editPromptDraftLimit = RecipeSelections.maxEditPromptLength
+        }
+    }
+    //* true until edits given back after a crash are sent or cleared, since nothing else keeps them
+    private var holdsGivenBackEdits = false
     //* higher while the draft holds edits that were given back, which can be longer together than one edit may be
     private(set) var editPromptDraftLimit = RecipeSelections.maxEditPromptLength
     private(set) var editQueue = RecipeEditPromptQueue()
@@ -596,9 +604,16 @@ final class RecipeBuilderViewModel {
         return UnfinishedPrompt(recipeID: recipeID, kind: kind, text: activeEditPrompt ?? "", queuedEdits: editQueue.items.map(\.text), page: page)
     }
 
+    func givenBackEdits(for recipeID: UUID) -> UnfinishedPrompt? {
+        guard holdsGivenBackEdits else { return nil }
+        return UnfinishedPrompt(recipeID: recipeID, kind: .draft, text: editPromptDraft, queuedEdits: [], page: nil)
+    }
+
     func resume(_ prompt: UnfinishedPrompt) {
-        guard !isGenerating, recipeImport == nil else { return }
+        guard prompt.kind == .draft || (!isGenerating && recipeImport == nil) else { return }
         switch prompt.kind {
+        case .draft:
+            return returnToDraft(prompt)
         case .write:
             submitRecipePrompt(selections.customPrompt)
         case .edit:
@@ -612,8 +627,15 @@ final class RecipeBuilderViewModel {
 
     //* keeps the edits of a prompt that isn't sent again, while a new recipe's prompt is already in its own draft
     func returnToDraft(_ prompt: UnfinishedPrompt) {
-        let edits = (prompt.kind == .edit ? [prompt.text] : []) + prompt.queuedEdits
-        editPromptDraft = (edits + [editPromptDraft]).filter { !Self.isBlank($0) }.joined(separator: "\n")
+        let edits = ([.edit, .draft].contains(prompt.kind) ? [prompt.text] : []) + prompt.queuedEdits
+        guard !edits.allSatisfy(Self.isBlank) else { return }
+        putInEditDraft(edits + [editPromptDraft])
+        holdsGivenBackEdits = true
+    }
+
+    //* one edit to a line, with room in the field for all of them
+    private func putInEditDraft(_ edits: [String]) {
+        editPromptDraft = edits.filter { !Self.isBlank($0) }.joined(separator: "\n")
         editPromptDraftLimit = max(RecipeSelections.maxEditPromptLength, editPromptDraft.count)
     }
 
@@ -624,8 +646,7 @@ final class RecipeBuilderViewModel {
         let count = edits.count
         while let edit = edits.first, submitRecipeEditPrompt(edit) { edits.removeFirst() }
         guard edits.count < count else { return }
-        editPromptDraft = edits.joined(separator: "\n")
-        editPromptDraftLimit = max(RecipeSelections.maxEditPromptLength, editPromptDraft.count)
+        putInEditDraft(edits)
     }
 
     func removeQueuedEditPrompt(_ id: UUID) {
@@ -634,12 +655,13 @@ final class RecipeBuilderViewModel {
 
     //* pulls a queued prompt into the draft, and a draft with text takes that prompt's place
     func editQueuedEditPrompt(_ id: UUID) {
-        let typed = String(editPromptDraft.prefix(RecipeSelections.maxEditPromptLength))
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard acceptsEditPrompt(typed), let text = editQueue.take(id, replacingWith: typed) else {
+        let typed = editPromptDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        // several edits don't fit in one place of the line, so they stay in the draft
+        let isLong = typed.count > RecipeSelections.maxEditPromptLength
+        guard acceptsEditPrompt(typed), let text = editQueue.take(id, replacingWith: isLong ? "" : typed) else {
             return
         }
-        editPromptDraft = text
+        putInEditDraft(isLong ? [text, typed] : [text])
     }
 
     func acceptPendingRecipeEditChange(_ changeID: UUID) {
@@ -836,9 +858,7 @@ final class RecipeBuilderViewModel {
     }
 
     private func returnEditPromptToDraft(_ prompt: String) {
-        let typed = editPromptDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        let draft = typed.isEmpty ? prompt : prompt + "\n" + typed
-        editPromptDraft = String(draft.prefix(RecipeSelections.maxEditPromptLength))
+        putInEditDraft([prompt, editPromptDraft.trimmingCharacters(in: .whitespacesAndNewlines)])
     }
 
     private func showNoChangesNotice() {

@@ -9,6 +9,8 @@ import Foundation
 nonisolated struct UnfinishedPrompt: Codable, Equatable, Sendable {
     enum Kind: String, Codable, Sendable {
         case write, edit, translate
+        //* edits that were given back, which wait in their field and are never sent on their own
+        case draft
     }
 
     let recipeID: UUID

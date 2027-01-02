@@ -493,15 +493,34 @@ func keepsPromptsOfEveryWindow() async {
 
     // it crashes on screen, so only the new prompt is sent, and the edits wait in their fields
     let crashed = relaunch(kitchen)
-    UnfinishedPrompts(fileURL: file).follow(crashed.session)
+    let crashedPrompts = UnfinishedPrompts(fileURL: file)
+    crashedPrompts.follow(crashed.session)
     precondition(crashed.session.generatingRecipeIDs == [d])
     precondition(crashed.session.builder(for: b)?.editPromptDraft == "window one\nthen this")
     precondition(crashed.session.builder(for: c)?.editPromptDraft == "window two")
 
-    // a third crash gives the new prompt back too, and leaves nothing to send
-    let last = relaunch(kitchen)
-    UnfinishedPrompts(fileURL: file).follow(last.session)
-    precondition(last.session.generatingRecipeIDs.isEmpty && last.session.builder(for: d)?.promptDraft == "chicken dinner" && !stored())
+    // a third crash gives the new prompt back too, and the edits still wait as the user left them
+    crashed.session.builder(for: c)!.editPromptDraft = "window two, shorter"
+    await settle()
+    let last = relaunch(kitchen), lastPrompts = UnfinishedPrompts(fileURL: file)
+    lastPrompts.follow(last.session)
+    precondition(last.session.generatingRecipeIDs.isEmpty && last.session.builder(for: d)?.promptDraft == "chicken dinner")
+    precondition(last.session.builder(for: b)?.editPromptDraft == "window one\nthen this")
+    precondition(last.session.builder(for: c)?.editPromptDraft == "window two, shorter")
+    // closing the app there doesn't send them either
+    lastPrompts.appDidLeave()
+    let quiet = relaunch(kitchen), quietPrompts = UnfinishedPrompts(fileURL: file)
+    quietPrompts.follow(quiet.session)
+    precondition(quiet.session.generatingRecipeIDs.isEmpty && quiet.session.builder(for: c)?.editPromptDraft == "window two, shorter")
+    // one is sent and the other cleared, so nothing is left to keep once the sent one is done
+    quiet.session.open(b)
+    quiet.session.activeBuilder.submitEditPromptDraft()
+    quiet.session.builder(for: c)!.editPromptDraft = ""
+    await until("the sent edit starts") { quiet.service.edits.count == 1 }
+    await settle()
+    precondition(quiet.session.unfinishedPrompts.map(\.kind) == [.edit] && stored())
+    quiet.service.edits[0].finish.resume(returning: "Pasta")
+    await until("the file goes with the last edit") { !stored() }
 
     // the first launch goes on: a closed window's prompt finishes, and the other window's stays on disk until it does too
     weak var closed = second
