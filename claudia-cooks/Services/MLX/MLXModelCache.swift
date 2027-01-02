@@ -78,8 +78,11 @@ actor MLXModelCache {
     }
 
     private func load(_ modelName: String, from modelDirectory: URL) async throws -> ModelContainer {
+        let unloadsBefore = unloadCount
         //! stop TurboFieldfare right before loading MLX so both never coexist in 8 GB RAM
         await TurboFieldfareServerController.shared.stop()
+        //! TurboFieldfare can start again during the stop, when its unload finds no load to wait for
+        guard unloadCount == unloadsBefore else { throw CancellationError() }
         if loadedModelName == modelName, let loadedContainer {
             return loadedContainer
         }
@@ -96,7 +99,6 @@ actor MLXModelCache {
         defer {
             if loadingModel?.task == task { loadingModel = nil }
         }
-        let unloadsBefore = unloadCount
         let container = try await task.value
         //! a model that was let go while it loaded would share the memory with the next one
         guard unloadCount == unloadsBefore else { throw CancellationError() }

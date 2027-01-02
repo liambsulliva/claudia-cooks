@@ -102,15 +102,29 @@ actor TurboFieldfareServerController {
     static let shared = TurboFieldfareServerController()
     private(set) var isLoaded = false, wasInterrupted = false
     private var isWriting = false
+    //* holds a stop and the next start alike, like a session that is still leaving memory on the phone
+    private var leaving: Gate?
+    private var goesOnLast = Caller.none
+    private(set) var waitingStops = 0
+    enum Caller { case none, stop, start }
+    func leave(through gate: Gate?, last: Caller) { leaving = gate; goesOnLast = last; waitingStops = 0 }
+    private func waitToLeave(_ caller: Caller) async {
+        guard let leaving else { return }
+        if caller == .stop { waitingStops += 1 }
+        while await !leaving.isOpen { try? await Task.sleep(for: .milliseconds(5)) }
+        if caller == goesOnLast { try? await Task.sleep(for: .milliseconds(100)) }
+    }
     func ensureRunning() async {
         if isLoaded { return }
+        await waitToLeave(.start)
         await MLXModelCache.shared.unload()
         isLoaded = true
         await Kitchen.shared.look(isGemmaLoaded: true)
     }
-    func stop() {
+    func stop() async {
         if isWriting { wasInterrupted = true }
         isLoaded = false
+        await waitToLeave(.stop)
     }
     func write(until gate: Gate) async {
         await ensureRunning()
@@ -188,6 +202,26 @@ await gemma.ensureRunning()
 await until("the download ends") { !downloads.isDownloading }
 await wait(50)
 check("Gemma waits for a load it replaces, which keeps nothing", await !kitchen.sawBoth)
+
+// Gemma is asked for again while the custom model still waits for it to leave, and either can go on first
+for last in [TurboFieldfareServerController.Caller.stop, .start] {
+    await startAgain()
+    let gate = Gate()
+    await gemma.leave(through: gate, last: last)
+    settings.downloadModel(named: "a/b")
+    await until("the load waits for Gemma") { await gemma.waitingStops == 1 }
+    let again = Task { await gemma.ensureRunning() }
+    await wait(50)
+    await gate.open()
+    await again.value
+    await until("the download ends") { !downloads.isDownloading }
+    await wait(50)
+    let order = last == .stop ? "Gemma goes on first" : "the custom model goes on first"
+    check("one model is loaded when \(order)", await !kitchen.sawBoth)
+    let isMLXGone = await !kitchen.isMLXLoaded, isGemmaLoaded = await gemma.isLoaded
+    check("Gemma is the one that stays when \(order)", isMLXGone && isGemmaLoaded)
+    await gemma.leave(through: nil, last: .none)
+}
 
 // a request for Gemma that was stopped leaves the load alone
 await startAgain()
