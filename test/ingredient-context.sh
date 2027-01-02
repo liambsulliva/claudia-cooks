@@ -17,6 +17,7 @@ final class StubModel {
     var open: [Int: CheckedContinuation<String, Error>] = [:]
     var cancelled: [Int] = []
     var drains = 0
+    var isOnBattery = false
 
     var backend: IngredientContextBackend {
         IngredientContextBackend(
@@ -30,7 +31,8 @@ final class StubModel {
                     Task { @MainActor in self.cancelled.append(index) }
                 }
             },
-            didDrain: { self.drains += 1 }
+            didDrain: { self.drains += 1 },
+            holdsBackground: { self.isOnBattery }
         )
     }
     // the ingredient is the prompt's last line, or the one before a swap line
@@ -318,6 +320,31 @@ precondition(clickModel.asked == ["garlic cloves"])
 clickModel.finish(0, "Garlic flavours the glaze.")
 try? await Task.sleep(for: .milliseconds(160))
 precondition(clickModel.calls.count == 1, "non-prioritised ingredients still wait for the grace window after the modal text finishes")
+
+// on battery only what someone asks for is written, and the rest starts on a charger
+let batteryModel = StubModel()
+batteryModel.isOnBattery = true
+let batteryStore = makeStore(batteryModel, root.appendingPathComponent("battery"))
+batteryStore.recipeDidSettle(first)
+batteryStore.enqueue(IdleModelWork(id: "later", isBackground: true, run: { write in _ = try await write(IdleModelRequest(systemPrompt: "", userPrompt: "Ingredient: later", maxCompletionTokens: 8, temperature: 0)) { _ in } }))
+await settle()
+precondition(batteryModel.calls.isEmpty, "background writing started on battery")
+batteryStore.prioritise("garlic", in: bowl)
+await until("an opened ingredient is written on battery") { batteryModel.calls.count == 1 }
+precondition(batteryModel.asked == ["garlic cloves"])
+batteryModel.finish(0, "Garlic flavours the glaze.")
+await settle()
+precondition(batteryModel.calls.count == 1 && batteryModel.drains == 1, "the rest was written on battery")
+batteryStore.enqueue(IdleModelWork(id: "now", run: { write in _ = try await write(IdleModelRequest(systemPrompt: "", userPrompt: "Ingredient: now", maxCompletionTokens: 8, temperature: 0)) { _ in } }))
+await until("asked for work is written on battery") { batteryModel.calls.count == 2 }
+precondition(batteryModel.asked.last == "now")
+batteryModel.finish(1, "done")
+await settle()
+precondition(batteryModel.calls.count == 2)
+batteryModel.isOnBattery = false
+batteryStore.powerDidChange()
+await until("the charger starts the rest") { batteryModel.calls.count == 3 }
+precondition(batteryModel.asked.last == "boneless chicken thighs", batteryModel.asked.last!)
 
 let written = (try? FileManager.default.subpathsOfDirectory(atPath: root.path)) ?? []
 precondition(written.allSatisfy { !$0.hasSuffix(".md") }, "the texts never go into a markdown file")

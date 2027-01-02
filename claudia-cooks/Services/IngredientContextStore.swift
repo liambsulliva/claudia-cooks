@@ -15,6 +15,8 @@ struct IngredientContextBackend {
     var write: Write
     //* called when the queue runs empty after some writing
     var didDrain: () -> Void = {}
+    //* true while only the work someone is waiting for may run
+    var holdsBackground: () -> Bool = { false }
 }
 
 //* other background writing that shares the queue, runs ahead of the recipe texts and is stopped the same way
@@ -220,11 +222,21 @@ final class IngredientContextStore {
         }
     }
 
+    //* starts the writing that waited for a charger
+    func powerDidChange() {
+        pump()
+    }
+
     private var nextWork: IdleModelWork? {
-        works.first { !$0.isBackground } ?? (nextJob == nil ? works.first : nil)
+        works.first { !$0.isBackground } ?? (nextJob == nil && !backend.holdsBackground() ? works.first : nil)
     }
 
     private var nextJob: Job? {
+        if backend.holdsBackground() {
+            return order.lazy.compactMap { recipeID in
+                self.entries[recipeID]?.pending.lazy.map { Job(recipeID: recipeID, key: $0) }.first(where: self.prioritisedJobs.contains)
+            }.first
+        }
         for recipeID in order {
             if let key = entries[recipeID]?.pending.first {
                 return Job(recipeID: recipeID, key: key)
@@ -275,7 +287,7 @@ final class IngredientContextStore {
         guard runTask == nil, userWorkCount == 0 else {
             return
         }
-        guard nextJob != nil || !works.isEmpty else {
+        guard nextJob != nil || nextWork != nil else {
             if hasWrittenSinceDrain {
                 hasWrittenSinceDrain = false
                 backend.didDrain()

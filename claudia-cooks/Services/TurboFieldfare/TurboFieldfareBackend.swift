@@ -85,7 +85,11 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     private let logger = Logger(subsystem: "com.liambsullivan.claudia-cooks", category: "TurboFieldfareBackend")
     private var continuationState: ContinuationState?
     private var lastPromptExceededBudget = false
-    private var warmedPrefixKey: PrefixCacheKey?
+    //* the prompt the server's cache starts with
+    private var warmedPrompt: WarmPrompt?
+    private var warmedPrefixKey: PrefixCacheKey? {
+        if case .recipe(let key) = warmedPrompt { key } else { nil }
+    }
     private var prewarmTask: Task<Void, Never>?
     //* what the warm-up in flight has sent, nil while it still waits to start
     private var promptBeingRead: WarmPrompt?
@@ -102,6 +106,14 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     private var recipeReadyToEdit: (recipe: GeneratedRecipe, key: PrefixCacheKey)?
     private var prewarmGeneration = 0
     private var activeIdleWrites = 0
+    //* true while the prompt field is being typed in
+    var isPromptActive = false
+    #if os(iOS)
+    //* whether prompts are read before anyone taps the prompt field
+    static var readsUnasked: () -> Bool = { false }
+    #else
+    static var readsUnasked: () -> Bool = { !PowerSource.isOnBattery }
+    #endif
     private var lastPrewarmedFramework: RecipeFramework?
     private var lastPrewarmedSelections: RecipeSelections?
 
@@ -130,7 +142,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
     func engineDidUnload() {
         cancelPendingPrewarm()
-        warmedPrefixKey = nil
+        warmedPrompt = nil
         owesWarmUp = true
     }
 
@@ -190,7 +202,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     func fastReadingDidChange() {
         cancelPendingPrewarm()
         continuationState = nil
-        warmedPrefixKey = nil
+        warmedPrompt = nil
         restoreWarmPrefix()
     }
 
@@ -234,15 +246,27 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     //* reads everything an edit of this recipe sends ahead of the typed request
     private func prewarmEditPrompt(for recipe: GeneratedRecipe, writtenFrom key: PrefixCacheKey) {
         recipeReadyToEdit = (recipe, key)
+        guard continuationState?.recipeHash != Self.recipeHash(for: recipe) else { return }
         let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: "")
         let messages = Self.freshEditMessages(for: recipe, language: language, request: "")
-        warmUp(.edit(messages), messages: messages, after: .milliseconds(250))
+        let prompt = WarmPrompt.edit(messages)
+        guard warmedPrompt?.covers(prompt) != true, promptBeingRead?.covers(prompt) != true else { return }
+        warmUp(prompt, messages: messages, after: .milliseconds(250))
+    }
+
+    func prewarmEditPrompt(for recipe: GeneratedRecipe, framework: RecipeFramework, selections: RecipeSelections) {
+        guard TurboFieldfareModelStore.isHardwareSupported, TurboFieldfareModelStore.isInstalled() else { return }
+        prewarmEditPrompt(for: recipe, writtenFrom: prefixKey(framework: framework, selections: selections))
     }
 
     private func warmUp(_ prompt: WarmPrompt, messages: [ChatMessage], after debounceDelay: Duration) {
         #if os(iOS)
         guard EnginePause.shared.allowsWarmUps else { return cancelPendingPrewarm() }
         #endif
+        guard isPromptActive || Self.readsUnasked() else {
+            if !sharesStartBeingRead(prompt) { cancelPendingPrewarm() }
+            return
+        }
         let earlierRead = sharesStartBeingRead(prompt) ? readingTask : nil
         if earlierRead == nil {
             cancelPendingPrewarm()
@@ -284,7 +308,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 self.promptBeingRead = prompt
                 self.readingTask = self.prewarmTask
                 //! the server drops its cached prefix when a request is cancelled
-                self.warmedPrefixKey = nil
+                self.warmedPrompt = nil
                 _ = try await self.streamChatCompletion(
                     connection: connection,
                     messages: messages,
@@ -296,7 +320,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                       await !InferenceActivityTracker.shared.isBusy else {
                     return
                 }
-                if case .recipe(let key) = prompt { self.warmedPrefixKey = key }
+                self.warmedPrompt = prompt
                 await self.serverController.markHealthy()
             } catch {
                 // warmup is best-effort and never blocks user actions
@@ -344,7 +368,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         ]
 
         //! the server drops its cached prefix when a request is cancelled
-        warmedPrefixKey = nil
+        warmedPrompt = nil
         var pace = StreamPace(wait: .milliseconds(40))
         let completion = try await streamChatCompletion(
             connection: connection,
@@ -364,7 +388,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
         }
 
         await serverController.markHealthy()
-        warmedPrefixKey = key
+        warmedPrompt = .recipe(key)
         lastPromptExceededBudget = completion.metrics.promptTokens > Self.maxPromptTokenBudget
         logMetrics(completion.metrics, phase: "generate")
 
@@ -404,6 +428,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
     ) async throws -> RecipeEditPatchResult {
         let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
         try await finishWarmUp(reading: .edit(Self.freshEditMessages(for: recipe, language: language, request: "")))
+        warmedPrompt = nil
 
         await InferenceActivityTracker.shared.begin()
         defer {
@@ -557,7 +582,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         //! the server keeps one cached prefix and this prompt takes it, so the next edit starts from a fresh prompt
         continuationState = nil
-        warmedPrefixKey = nil
+        warmedPrompt = nil
 
         let connection = try await serverController.ensureRunning()
 
@@ -614,7 +639,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
             temperature: 0.1
         )
         continuationState = nil
-        warmedPrefixKey = nil
+        warmedPrompt = nil
         let trimmed = completion.content.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? "- No stable preferences inferred yet." : trimmed
     }

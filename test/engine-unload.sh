@@ -68,7 +68,7 @@ SWIFT
     echo 'import Foundation'
     awk '/^actor InferenceActivityTracker/,/^}/' claudia-cooks/Services/Inference/RecipeInferenceBackend.swift
     echo 'enum Unload {'
-    awk '/private static func freeMemory/,/^    }/' claudia-cooks-ios/Engine/EnginePause.swift | sed 's/private static/static/'
+    awk '/private static func (freeMemory|hasIdleModel)/,/^    }/' claudia-cooks-ios/Engine/EnginePause.swift | sed 's/private static/static/'
     echo '}'
 } > "$out/app.swift"
 # the session above takes no settings
@@ -87,6 +87,7 @@ nonisolated enum TurboFieldfareModelStore {
 }
 actor MLXModelCache {
     static let shared = MLXModelCache()
+    let isLoaded = false
     func unload() {}
 }
 final class EngineLog {
@@ -111,6 +112,13 @@ func until(_ what: String, _ condition: () async -> Bool) async {
 
 let engine = TurboFieldfareServerController.shared
 let backend = TurboFieldfareBackend.shared
+func asksForTime(_ expected: Bool, _ what: String) async {
+    let isAsking = await Unload.hasIdleModel()
+    precondition(isAsking == expected, what)
+}
+
+// leaving the app only asks for background time when there is a model it can let go of
+await asksForTime(false, "no model is loaded")
 
 // a cancelled warm-up is still held at the gate, and a second request waits behind it
 // top level variables last to the end, so they are cleared by hand to let a session leave memory
@@ -164,7 +172,12 @@ let calledOff = Task { await Unload.freeMemoryWhenIdle() }
 try await Task.sleep(for: .milliseconds(200))
 calledOff.cancel()
 await calledOff.value
+await asksForTime(false, "a held recipe keeps the model anyway")
 await InferenceActivityTracker.shared.end()
+await asksForTime(true, "an idle model can go")
+backend.isReadingAhead = true
+await asksForTime(false, "a held prompt keeps the model anyway")
+backend.isReadingAhead = false
 let isKept = await engine.isLoaded
 precondition(isKept && backend.unloads == 1, "an unload that was called off still ran")
 let isDropped = await engine.stopIfIdle()

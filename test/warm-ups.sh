@@ -134,6 +134,8 @@ func select(_ foods: [String]) -> RecipeSelections {
     return selections
 }
 
+// on its charger, whatever the Mac running this test is on
+TurboFieldfareBackend.readsUnasked = { true }
 let controller = TurboFieldfareServerController()
 let backend = TurboFieldfareBackend(serverController: controller)
 let chicken = select(["Chicken"]), beef = select(["Beef"])
@@ -233,6 +235,50 @@ await until("the second braise was read") { FakeServer.requests.count == phoneSt
 _ = try await backend.generateRecipe(framework: .braises, selections: select(["Pork"]), onPartialResponse: nil)
 precondition(FakeServer.requests[phoneStart...].prefix(3).allSatisfy { $0.isFinished && !$0.isStopped }, "a phone dropped a prompt it had read")
 precondition(!FakeServer.requests[phoneStart + 2].isWarmUp, "the recipe didn't follow the prompt being read")
+
+// on battery nothing is read until someone taps the prompt field
+backend.cancelPendingPrewarm()
+backend.invalidateContinuation()
+TurboFieldfareBackend.readsUnasked = { false }
+FakeServer.warmUpDelay = 0.1
+var sent = FakeServer.requests.count
+func expect(_ more: Int, _ what: String) async {
+    await until(what) { FakeServer.requests.count >= sent + more }
+    try? await Task.sleep(for: .milliseconds(800))
+    precondition(FakeServer.requests.count == sent + more, "\(what): \(FakeServer.requests.count - sent) requests")
+    sent += more
+}
+backend.prewarmGenerationPrefix(for: .bowls, selections: chicken)
+await expect(0, "a page that was only opened is not read")
+backend.isPromptActive = true
+backend.prewarmGenerationPrefix(for: .bowls, selections: chicken)
+await expect(1, "tapping the field reads the prompt")
+backend.isPromptActive = false
+let quiet = try await backend.generateRecipe(framework: .bowls, selections: chicken, onPartialResponse: nil)
+await expect(1, "nothing is read after the recipe")
+backend.restoreWarmPrefix()
+await expect(0, "nothing goes back after background writing")
+
+// the edit prompt is read on the first tap, and not again until the recipe changes
+backend.isPromptActive = true
+backend.prewarmEditPrompt(for: quiet, framework: .bowls, selections: chicken)
+await expect(1, "tapping the field reads the edit prompt")
+precondition(FakeServer.requests.last!.text.hasSuffix("Edit request: "))
+backend.prewarmEditPrompt(for: quiet, framework: .bowls, selections: chicken)
+await expect(0, "a second tap reads nothing")
+let changed = try await backend.editRecipe(quiet, framework: .bowls, editPrompt: "make it spicy")
+precondition(FakeServer.requests.last!.text.hasSuffix("make it spicy"))
+await expect(1, "the edit is sent")
+backend.prewarmEditPrompt(for: changed.recipe, framework: .bowls, selections: chicken)
+await expect(0, "the next edit goes on from the last one")
+var saved = quiet
+saved.title = "Saved Bowl"
+saved.steps = ["Roast the squash until it is soft.", "Stir in the barley and serve it warm."]
+saved.ingredientEntries = [GeneratedIngredient.fromIngredientLine("2 cups barley"), .fromIngredientLine("1 squash")]
+saved.syncIngredientsFromEntries()
+backend.prewarmEditPrompt(for: saved, framework: .bowls, selections: chicken)
+await expect(1, "another recipe's edit prompt is read")
+precondition(FakeServer.requests.last!.text.contains("T: Saved Bowl"))
 
 backend.cancelPendingPrewarm()
 await controller.stop()

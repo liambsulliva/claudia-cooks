@@ -76,6 +76,12 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
     var lastAvailability: Bool? = true
     var prewarmCalls: [(RecipeFramework, RecipeSelections?)] = []
     var editRequests: [EditRequest] = []
+    var isPromptActive = false
+    var editPrewarms: [String] = []
+
+    func prewarmEditIfNeeded(of recipe: GeneratedRecipe, framework: RecipeFramework, selections: RecipeSelections) {
+        editPrewarms.append(recipe.title)
+    }
 
     static func summarizePreferenceCache(_ text: String) async throws -> String {
         text
@@ -264,6 +270,16 @@ precondition(service.prewarmCalls.last?.1?.selectedItems(for: .protein).contains
 viewModel.submitRecipePrompt("start")
 await until("initial recipe generated") { !viewModel.isGenerating && viewModel.currentRecipe?.title == "Chicken Bowl" }
 
+// tapping the field reads the open recipe's edit prompt, and a changed ingredient reads the next recipe's again
+let recipePrewarms = service.prewarmCalls.count
+viewModel.promptFieldDidChange(isActive: true)
+precondition(service.isPromptActive && service.editPrewarms == ["Chicken Bowl"] && service.prewarmCalls.count == recipePrewarms)
+viewModel.toggle("Tofu", in: .protein)
+precondition(service.editPrewarms.count == 1 && service.prewarmCalls.count == recipePrewarms + 1)
+viewModel.toggle("Tofu", in: .protein)
+viewModel.promptFieldDidChange(isActive: false)
+precondition(!service.isPromptActive && service.editPrewarms.count == 2)
+
 // streaming edit shows progressive diff while locked for review, and stopping restores clean state
 precondition(viewModel.submitRecipeEditPrompt("make it spicy"))
 await until("first edit started") { service.editRequests.count == 1 }
@@ -313,6 +329,7 @@ precondition(viewModel.canReviewPendingRecipeEdit)
 edit3.finish.resume(throwing: CancellationError())
 
 // writeIdleText cancels and clears any in-flight prewarm, and cancelled generations cannot commit warmedPrefixKey
+TurboFieldfareBackend.readsUnasked = { true }
 let backend = TurboFieldfareBackend(serverController: TurboFieldfareServerController())
 backend.prewarmGenerationPrefix(for: .bowls, selections: selections)
 precondition(backend.hasPendingPrewarm)

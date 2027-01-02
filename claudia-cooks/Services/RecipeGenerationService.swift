@@ -120,6 +120,19 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
         turbo.prewarmGenerationPrefix(for: framework, selections: selections)
     }
 
+    var isPromptActive: Bool {
+        get { turbo.isPromptActive }
+        set { turbo.isPromptActive = newValue }
+    }
+
+    func prewarmEditIfNeeded(of recipe: GeneratedRecipe, framework: RecipeFramework, selections: RecipeSelections) {
+        guard activeBackendKind == .turboFieldfare else {
+            return
+        }
+
+        turbo.prewarmEditPrompt(for: recipe, framework: framework, selections: selections)
+    }
+
     @discardableResult
     func refreshAvailability() async -> MLXAvailability {
         let status = await activeBackend.availability()
@@ -241,7 +254,9 @@ final class RecipeGenerationService: RecipeStreamingEditProviding, RecipeIngredi
     }
 
     static func summarizePreferenceCache(_ cacheText: String) async throws -> String {
-        try await ModelTurnQueue.shared.run {
+        // on battery the notes wait for a charger, until they get so long that they would crowd the model's context
+        guard !PowerSource.isOnBattery || cacheText.count > 2 * RecipePreferenceCache.maxRawCharacterCount else { throw CancellationError() }
+        return try await ModelTurnQueue.shared.run {
             if TurboFieldfareModelStore.isTurboFieldfareModel(MLXClient().activeModel) {
                 return try await TurboFieldfareBackend.shared.summarizePreferenceCache(cacheText)
             }

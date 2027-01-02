@@ -30,7 +30,8 @@ extension IngredientContextBackend {
             },
             didDrain: {
                 RecipeGenerationService.backgroundWritingDidDrain()
-            }
+            },
+            holdsBackground: { PowerSource.isOnBattery }
         )
     }
 }

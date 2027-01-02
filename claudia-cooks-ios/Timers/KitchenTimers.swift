@@ -36,8 +36,10 @@ struct KitchenTimer: Identifiable, Codable, Equatable {
         }
     }
 
-    var isRunning: Bool {
-        if case .running = phase { true } else { false }
+    var isRunning: Bool { end != nil }
+
+    var end: Date? {
+        if case .running(let end) = phase { end } else { nil }
     }
 
     var chip: InspectedChip {
