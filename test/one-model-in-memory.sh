@@ -16,7 +16,15 @@ sed '/^import HuggingFace/d;/^import MLX/d' Services/MLX/MLXModelCache.swift > "
 cat > "$out/main.swift" <<'SWIFT'
 import Foundation
 
-nonisolated final class ModelContainer: Sendable {}
+nonisolated enum ToolCallFormat { case json, llama3 }
+nonisolated struct ModelConfiguration { var toolCallFormat: ToolCallFormat? = .llama3 }
+nonisolated final class ModelContainer: Sendable {
+    var configuration: ModelConfiguration { get async { ModelConfiguration() } }
+}
+nonisolated enum Memory {
+    nonisolated(unsafe) static var cacheLimit = Int.max, clears = 0
+    static func clearCache() { clears += 1 }
+}
 nonisolated struct TransformersTokenizerLoader {}
 nonisolated struct MLXConfiguration: Sendable {
     static let shared = MLXConfiguration()
@@ -62,11 +70,13 @@ actor Kitchen {
     private(set) var isInstalled = false
     //* true once both models were in memory at the same moment, however short
     private(set) var sawBoth = false
+    //* true once a custom model was loaded while another one was still there
+    private(set) var sawTwo = false
     private var isLoadingMLX = false
     var isMLXLoaded: Bool { mlx != nil }
     func downloadBegan() { downloads += 1 }
     func downloadEnded() { isInstalled = true }
-    func loadBegan() { loads += 1; isLoadingMLX = true }
+    func loadBegan() { if mlx != nil { sawTwo = true }; loads += 1; isLoadingMLX = true }
     func loadEnded(_ container: ModelContainer) { isLoadingMLX = false; mlx = container }
     func look(isGemmaLoaded: Bool) { if isGemmaLoaded, mlx != nil || isLoadingMLX { sawBoth = true } }
     func startAgain() { isInstalled = false; sawBoth = false }
@@ -234,6 +244,15 @@ await stopped.value
 await until("the download ends") { !downloads.isDownloading }
 await wait(50)
 check("a stopped request for Gemma leaves the other model loaded", await kitchen.isMLXLoaded)
+
+// one custom model takes the place of another
+let clears = Memory.clears
+settings.selectModel(named: "c/d")
+_ = try await MLXModelCache.shared.container(modelName: "c/d", configuration: .shared)
+check("a custom model goes before another one loads", await !kitchen.sawTwo)
+check("MLX gives back what it frees", Memory.cacheLimit < 1 << 30 && Memory.clears > clears)
+let edits = await MLXModelCache.shared.toolCallFormat
+check("an edit can still read the model's tool calls", edits == .llama3)
 
 // another model is picked while Gemma writes
 await startAgain()

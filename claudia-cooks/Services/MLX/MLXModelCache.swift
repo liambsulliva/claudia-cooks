@@ -5,6 +5,7 @@
 
 import Foundation
 import HuggingFace
+import MLX
 import MLXLLM
 import MLXLMCommon
 
@@ -15,6 +16,8 @@ actor MLXModelCache {
     private var loadedContainer: ModelContainer?
     private var loadingModel: (name: String, task: Task<ModelContainer, Error>)?
     private var unloadCount = 0
+    //* how the loaded model writes tool calls, which plain text turns off and an edit turns back on
+    private(set) var toolCallFormat: ToolCallFormat?
 
     private var hub: HubClient {
         guard !TurboFieldfareModelStore.allowsCellularDownloads else { return .default }
@@ -36,6 +39,7 @@ actor MLXModelCache {
             _ = await loadingModel.task.result
             await Task.yield()
         }
+        Memory.clearCache()
     }
 
     func container(
@@ -89,6 +93,13 @@ actor MLXModelCache {
             return loadedContainer
         }
 
+        //! another custom model goes first, so the two never share 8 GB RAM
+        loadedModelName = nil
+        loadedContainer = nil
+        //! MLX keeps every buffer it frees unless it has a limit, which grew to 5 GB over a few recipes
+        Memory.cacheLimit = 32 << 20
+        Memory.clearCache()
+
         //! a retry after a stop joins the load still running, so two copies never share 8 GB RAM
         let running = loadingModel.flatMap { $0.name == modelName ? $0.task : nil }
         let task = running ?? Task {
@@ -102,11 +113,13 @@ actor MLXModelCache {
             if loadingModel?.task == task { loadingModel = nil }
         }
         let container = try await task.value
+        let format = await container.configuration.toolCallFormat
         //! a model that was let go while it loaded would share the memory with the next one
         guard unloadCount == unloadsBefore else { throw CancellationError() }
 
         loadedModelName = modelName
         loadedContainer = container
+        toolCallFormat = format
         return container
     }
 
@@ -136,6 +149,7 @@ actor MLXModelCache {
         if loadedModelName == modelName {
             loadedModelName = nil
             loadedContainer = nil
+            Memory.clearCache()
         }
 
         let removalURL = cacheDirectoryToRemove(containing: modelDirectory)

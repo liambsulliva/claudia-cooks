@@ -295,6 +295,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
     ) async throws -> RecipeEditPatchResult {
         let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
         let shownRecipe = sanitizePromptText(RecipeEditReply.labelled(recipe))
+        let toolCallFormat = await modelCache.toolCallFormat
+        await container.update { $0.configuration.toolCallFormat = toolCallFormat }
         let session = ChatSession(
             container,
             instructions: recipeEditSystemPrompt(language: language),
@@ -439,6 +441,8 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         isWorthShowing: @MainActor @Sendable (String) -> Bool,
         onPartialText: (@MainActor @Sendable (String) -> Void)?
     ) async throws -> String? {
+        //! with Llama's format MLX holds back text that starts with a brace, and drops it when the last brace is missing
+        await container.update { $0.configuration.toolCallFormat = .json }
         let session = ChatSession(
             container,
             instructions: instructions,
