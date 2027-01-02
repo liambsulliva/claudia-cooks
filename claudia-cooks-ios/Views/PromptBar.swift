@@ -122,22 +122,26 @@ struct PromptBar: View {
         let isStill = reduceMotion
 
         return VStack(alignment: .leading, spacing: 6) {
-            if !ingredients.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                if !ingredients.isEmpty {
+                    HStack(alignment: .top, spacing: 4) {
+                        tags(ingredients)
+                        if showsReset { resetButton }
+                    }
+                    .transition(.offset(y: 6).combined(with: .opacity))
+                }
                 HStack(alignment: .top, spacing: 4) {
-                    tags(ingredients)
-                    if showsReset { resetButton }
+                    if let progress = viewModel.recipeImport {
+                        importTag(progress).transition(Self.swapIn)
+                    } else {
+                        field.transition(Self.swapIn)
+                    }
+                    if ingredients.isEmpty, showsReset { resetButton }
                 }
-                .transition(.offset(y: 6).combined(with: .opacity))
+                if viewModel.changesUnderReview > 1 { changeRow.transition(Self.swapIn) }
             }
-            HStack(alignment: .top, spacing: 4) {
-                if let progress = viewModel.recipeImport {
-                    importTag(progress).transition(Self.swapIn)
-                } else {
-                    field.transition(Self.swapIn)
-                }
-                if ingredients.isEmpty, showsReset { resetButton }
-            }
-            if viewModel.changesUnderReview > 1 { changeRow.transition(Self.swapIn) }
+            // text that comes in while the dock still grows stays above the buttons
+            .clipShape(Rectangle().inset(by: -6))
             controls
                 // a button that fades out while the keyboard closes moves along with its row
                 .geometryGroup()
