@@ -564,6 +564,8 @@ enum RecipeMarkdownDocument {
     #if os(iOS)
     private static let focusStylesheet = """
         .diff-action { display: none; }
+        [data-change-id] { padding-right: 0; }
+        .diff-list > li:is([data-diff="added"], [data-diff="removed"]) { padding-right: 6px; }
         /* a finger needs more room than the icon takes */
         .ingredient-bullet-icon {
             box-sizing: content-box;
