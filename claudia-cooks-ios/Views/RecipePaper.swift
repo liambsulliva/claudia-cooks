@@ -67,7 +67,7 @@ struct RecipePaper: View {
             // scrolls like a recipe, so a drag down closes the keyboard
             ScrollView {
                 BlankPageView(framework: viewModel.framework, style: .full)
-                    .containerRelativeFrame([.horizontal, .vertical])
+                    .containerRelativeFrame(.vertical)
                     .onTapGesture(perform: closeKeyboard)
             }
             .scrollDismissesKeyboard(.interactively)
