@@ -13,7 +13,9 @@ enum AppScreen: Hashable {
 }
 
 struct RootView: View {
-    //* lives as long as the window, so a recipe goes on writing while others are opened
+    //! one for every window, since iOS can bring back a second one from an older build
+    private static var sharedSession: RecipeSessionController?
+    //* lives as long as the app, so a recipe goes on writing while others are opened
     @State private var session: RecipeSessionController
     @State private var path: [AppScreen] = []
     @State private var hasSheet = false
@@ -25,7 +27,8 @@ struct RootView: View {
     private let coordinator = ModelInstallCoordinator.shared
 
     init(libraryStore: RecipeLibraryStore) {
-        let session = RecipeSessionController(libraryStore: libraryStore, fileReader: RecipeFileReader())
+        let session = Self.sharedSession ?? RecipeSessionController(libraryStore: libraryStore, fileReader: RecipeFileReader())
+        Self.sharedSession = session
         _session = State(initialValue: session)
     }
 
