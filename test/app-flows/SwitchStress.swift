@@ -194,7 +194,9 @@ extension Flows {
         for step in 0..<10 {
             let id = ids[(step * 5 + 2) % ids.count], mark = "typed-\(step)-mark"
             session.open(id); await wait(500)
-            guard let web = frontPage() else { lost.append(mark); continue }
+            // without a screen the page can take longer than that
+            for _ in 0..<400 where await shownTitle() != store.recipe(for: id)?.title { await wait(5) }
+            guard let web = frontPage() else { lost.append("\(mark) had no page"); continue }
             web.evaluateJavaScript("""
                 (() => { const p = [...document.querySelectorAll('li')].find(e => e.isContentEditable); const r = document.createRange(); r.selectNodeContents(p); r.collapse(false);
                   document.body.focus(); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return document.execCommand('insertText', false, ' \(mark)'); })()

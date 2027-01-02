@@ -29,6 +29,7 @@ final class SwitchPacer: NSObject {
         } else {
             parts.append((name, work))
         }
+        watchForSleep()
         guard link == nil else { return }
         #if os(iOS)
         link = CADisplayLink(target: self, selector: #selector(tick))
@@ -36,7 +37,6 @@ final class SwitchPacer: NSObject {
         link = NSScreen.main?.displayLink(target: self, selector: #selector(tick))
         #endif
         link?.add(to: .main, forMode: .common)
-        watchForSleep()
     }
 
     //* leaves the coming frame to the recipe that is being opened, whichever parts are in line
@@ -70,17 +70,20 @@ final class SwitchPacer: NSObject {
         parts.removeFirst().work()
     }
 
-    //* a display that is off doesn't tick, and the parts in line still have to be done
-    private func watchForSleep() {
+    //* a display that is off doesn't tick, and the parts in line still have to be done, at the same pace once it's known to be off
+    private func watchForSleep(after delay: TimeInterval = 0.25) {
         guard !isWatching else { return }
         isWatching = true
         let seen = ticks
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
+            let isStill = ticks == seen
+            //! a part can ask for another turn from inside the tick, which must not start a slow watch of its own
+            if isStill { tick() }
             isWatching = false
-            guard !parts.isEmpty else { return }
-            if ticks == seen { tick() }
-            watchForSleep()
+            // one more turn after the last part ends the link, since one from a screen that is gone would stay and never tick
+            guard !parts.isEmpty || link != nil else { return }
+            watchForSleep(after: isStill ? Self.frame : 0.25)
         }
     }
 }
