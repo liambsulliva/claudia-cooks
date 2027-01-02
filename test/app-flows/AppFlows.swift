@@ -21,6 +21,8 @@ final class ScriptedModel: RecipeInferenceBackend {
     var edited: [String] = []
     var changes: [RecipeEditToolCall] = []
     let backendKind = ModelBackendKind.turboFieldfare
+    var isPromptActive = false
+    func prewarmEditPrompt(for recipe: GeneratedRecipe, framework: RecipeFramework, selections: RecipeSelections) {}
     func prewarmGenerationPrefix(for framework: RecipeFramework) {}
     func prewarmGenerationPrefix(for framework: RecipeFramework, selections: RecipeSelections) {}
     func restoreWarmPrefix() {}

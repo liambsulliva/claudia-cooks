@@ -32,9 +32,9 @@ precondition(starts == 1 && stops == 1 && ends == 0, "the edit went on in the ba
 await wait(400)
 precondition(starts == 1, "the edit started again in the background")
 pause.isClosed = false
-await wait(300)
+for _ in 0..<400 where starts == 1 { await wait(5) }
 pause.isClosed = true
-await wait(150)
+for _ in 0..<400 where stops == 1 { await wait(5) }
 pause.isClosed = false
 let text = try await interrupted.value
 precondition(text == "edit" && starts == 3 && stops == 2 && ends == 1, "\(starts) starts, \(stops) stops, \(ends) ends")
