@@ -48,6 +48,7 @@ struct BlankPageView: View {
                             .frame(maxWidth: 220)
                     }
                 }
+                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .padding(32)
 
             case .thumbnail:

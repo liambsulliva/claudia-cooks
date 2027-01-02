@@ -64,11 +64,21 @@ struct RecipePaper: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .clipped()
         } else if viewModel.recipeMarkdown.isEmpty, review == nil {
-            BlankPageView(framework: viewModel.framework, style: .full)
+            // scrolls like a recipe, so a drag down closes the keyboard
+            ScrollView {
+                BlankPageView(framework: viewModel.framework, style: .full)
+                    .containerRelativeFrame([.horizontal, .vertical])
+                    .onTapGesture(perform: closeKeyboard)
+            }
+            .scrollDismissesKeyboard(.interactively)
         } else {
             //! the same view shows every recipe, since taking the web view out of the window and back blocks the app
             recipe(reviewing: review)
         }
+    }
+
+    private func closeKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private func recipe(reviewing review: RecipeEditPendingDiff?) -> MarkdownRecipePreview {
