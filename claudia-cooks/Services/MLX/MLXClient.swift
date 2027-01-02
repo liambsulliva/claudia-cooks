@@ -275,7 +275,24 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
             modelName: modelName,
             configuration: configuration
         )
+        #if os(iOS)
+        //! nothing of an edit shows before it is done, so one the phone stopped is written again from its start
+        while true {
+            if let patch = try await MLXPause.shared.whileOpen({
+                try await writeEdit(of: recipe, framework: framework, editPrompt: editPrompt, container: container)
+            }) { return patch }
+        }
+        #else
+        return try await writeEdit(of: recipe, framework: framework, editPrompt: editPrompt, container: container)
+        #endif
+    }
 
+    private func writeEdit(
+        of recipe: GeneratedRecipe,
+        framework: RecipeFramework,
+        editPrompt: String,
+        container: ModelContainer
+    ) async throws -> RecipeEditPatchResult {
         let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
         let shownRecipe = sanitizePromptText(RecipeEditReply.labelled(recipe))
         let session = ChatSession(

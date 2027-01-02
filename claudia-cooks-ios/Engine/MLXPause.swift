@@ -21,4 +21,19 @@ nonisolated final class MLXPause: Sendable {
             try await Task.sleep(for: .milliseconds(200))
         }
     }
+
+    //* nil when the app left the screen before the work was done
+    //! MLX says nothing while it writes a tool call, so the pause is watched from beside the work
+    func whileOpen<Value: Sendable>(_ work: @escaping @MainActor @Sendable () async throws -> Value) async throws -> Value? {
+        try await waitUntilOpen()
+        return try await withThrowingTaskGroup(of: Value?.self) { group in
+            group.addTask { try await work() }
+            group.addTask {
+                while !self.isClosed { try await Task.sleep(for: .milliseconds(50)) }
+                return nil
+            }
+            defer { group.cancelAll() }
+            return try await group.next() ?? nil
+        }
+    }
 }
