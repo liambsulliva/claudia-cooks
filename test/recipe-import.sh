@@ -240,6 +240,57 @@ func stopsAndFails() async {
     precondition(kitchen.service.writings.count == 4, "a file that is too long never reaches the model")
 }
 
+// a model that is let go ends its work with a CancellationError that nobody asked for
+func saysWhenTheModelWasLetGo() async {
+    let kitchen = Kitchen()
+    defer { kitchen.close() }
+    let pasta = kitchen.addPasta()
+    let writings = { kitchen.service.writings }
+    kitchen.session.importFiles([kitchen.file("Stew.pdf")])
+    await until("the model starts") { writings().count == 1 }
+    writings()[0].finish.resume(throwing: CancellationError())
+    await until("an import whose model was let go ends") { kitchen.session.generatingRecipeIDs.isEmpty }
+    precondition(kitchen.session.importFailures.map(\.error) == [.modelStopped] && kitchen.session.importFailures[0].fileName == "Stew.pdf")
+    precondition(kitchen.session.activeRecipeID == pasta && kitchen.store.recipes.count == 2 && kitchen.copies.isEmpty)
+    kitchen.session.dismissImportFailure()
+
+    // the same while the gaps of a whole copy are filled
+    kitchen.session.importFiles([kitchen.file("Stew.pdf")])
+    await until("the model starts again") { writings().count == 2 }
+    writings()[1].finish.resume(returning: reply(missing: "salt has no amount"))
+    await until("the gaps are filled") { writings().count == 3 }
+    writings()[2].finish.resume(throwing: CancellationError())
+    await until("the second import ends") { kitchen.session.importFailures.map(\.error) == [.modelStopped] }
+    kitchen.session.dismissImportFailure()
+
+    // stopping an import says nothing
+    kitchen.session.importFiles([kitchen.file("Stew.pdf")])
+    await until("the third import starts") { writings().count == 4 }
+    kitchen.builder.stopGeneration()
+    writings()[3].finish.resume(throwing: CancellationError())
+    await settle()
+    precondition(kitchen.session.importFailures.isEmpty && kitchen.session.activeRecipeID == pasta)
+
+    // neither does deleting its page
+    kitchen.session.importFiles([kitchen.file("Stew.pdf")])
+    await until("the fourth import starts") { writings().count == 5 }
+    kitchen.session.delete(kitchen.open)
+    writings()[4].finish.resume(throwing: CancellationError())
+    await settle()
+    precondition(kitchen.session.importFailures.isEmpty && kitchen.session.generatingRecipeIDs.isEmpty && kitchen.store.recipes.count == 2)
+
+    // an import goes on behind another recipe
+    kitchen.session.importFiles([kitchen.file("Stew.pdf")])
+    let id = kitchen.session.activeRecipeID
+    await until("the fifth import starts") { writings().count == 6 }
+    kitchen.session.open(pasta)
+    await settle()
+    precondition(kitchen.session.importFailures.isEmpty && kitchen.session.generatingRecipeIDs == [id])
+    writings()[5].finish.resume(returning: reply())
+    await until("it ends there") { kitchen.store.recipe(for: id)?.title == "Lemon Chicken Stew" }
+    precondition(kitchen.session.importFailures.isEmpty && kitchen.session.activeRecipeID == pasta)
+}
+
 func triesAgain() async {
     let kitchen = Kitchen()
     defer { kitchen.close() }
@@ -463,6 +514,7 @@ await triesAgain()
 await titlesMatch()
 await importsBesideAnOpenRecipe()
 await stopsAndFails()
+await saysWhenTheModelWasLetGo()
 await keepsItsReview()
 await joinsPhotoPages()
 await takesItsOwnFiles()

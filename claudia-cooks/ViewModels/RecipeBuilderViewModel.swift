@@ -1478,7 +1478,8 @@ final class RecipeBuilderViewModel {
             guard requestID == generationRequestID else { return }
             finishImport(result)
         } catch {
-            guard requestID == generationRequestID, !(error is CancellationError) else { return }
+            //! a model that is let go cancels its work on its own, while a stop by the user cancels this task
+            guard requestID == generationRequestID, !Task.isCancelled else { return }
             endImport(with: error as? RecipeImportError ?? .modelStopped)
         }
     }
