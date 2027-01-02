@@ -480,15 +480,17 @@ final class RecipeLibraryStore {
     }
 
     //* takes in text another app saved, so the next write keeps it
-    private func adoptExternalBody(at index: Int) {
+    @discardableResult
+    private func adoptExternalBody(at index: Int) -> Bool {
         guard let externalBody = externalBody(of: recipes[index]) else {
-            return
+            return false
         }
 
         let recipeID = recipes[index].id
         recipes[index] = recipe(recipes[index], adoptingExternalBody: externalBody)
         markdownCache[recipeID] = externalBody
         externalEditRevisions[recipeID, default: 0] += 1
+        return true
     }
 
     func updateSelections(_ selections: RecipeSelections, for recipeID: UUID) {
@@ -655,11 +657,17 @@ final class RecipeLibraryStore {
     }
 
     func updateReview(_ review: RecipeEditPendingDiff?, for recipeID: UUID) {
-        guard let index = position(of: recipeID), recipes[index].review != review else {
+        guard let recipe = recipe(for: recipeID), recipe.review != review else {
             return
         }
         flushPendingMarkdownSave()
-        recipes[index].review = review
+        //! the save above can add a recipe, which moves the others
+        guard let index = position(of: recipeID) else {
+            return
+        }
+        // the changes were made to the text before another app changed it
+        let isOutdated = adoptExternalBody(at: index)
+        recipes[index].review = isOutdated ? nil : review
         saveDetails(at: index)
     }
 
