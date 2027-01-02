@@ -227,6 +227,16 @@ final class RecipeGenerationService {
     ) async throws -> RecipeEditPatchResult { throw CancellationError() }
 }
 
+//! stands in for the one in AppKit, which never ends a window fade when the job has no screen
+final class NSAnimationContext {
+    var duration: TimeInterval = 0
+    static func runAnimationGroup(_ changes: (NSAnimationContext) -> Void, completionHandler: (() -> Void)? = nil) {
+        let context = NSAnimationContext()
+        changes(context)
+        DispatchQueue.main.asyncAfter(deadline: .now() + context.duration) { completionHandler?() }
+    }
+}
+
 var writtenPrompts: [String] = []
 let folder = URL(fileURLWithPath: CommandLine.arguments[1])
 
