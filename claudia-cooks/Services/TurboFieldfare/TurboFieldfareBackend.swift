@@ -345,8 +345,7 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
 
         //! the server drops its cached prefix when a request is cancelled
         warmedPrefixKey = nil
-        var didEmitFirstPartial = false
-        var lastParseInstant: ContinuousClock.Instant?
+        var pace = StreamPace(wait: .milliseconds(40))
         let completion = try await streamChatCompletion(
             connection: connection,
             messages: requestMessages,
@@ -357,17 +356,9 @@ final class TurboFieldfareBackend: RecipeInferenceBackend {
                 return
             }
 
-            let now = ContinuousClock.now
-            if didEmitFirstPartial,
-               let lastParseInstant,
-               now - lastParseInstant < .milliseconds(40) {
-                return
-            }
-
-            if var partial = RecipeResponseParser.recipe(from: accumulated, isComplete: false) {
+            pace.read {
+                guard var partial = RecipeResponseParser.recipe(from: accumulated, isComplete: false) else { return }
                 partial.write(in: language)
-                didEmitFirstPartial = true
-                lastParseInstant = now
                 onPartialResponse(partial)
             }
         }
