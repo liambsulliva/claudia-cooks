@@ -54,10 +54,14 @@ struct PadView: View {
         }
         .background(Color.appBackground.ignoresSafeArea())
         .sheet(isPresented: $isStarting, onDismiss: { hasSheet = false }) {
-            NewRecipeView(session: session) { isStarting = false }
-                .environment(\.closesSheet, true)
-                .sheetColors()
-                .presentationSizing(.page)
+            NewRecipeView(session: session) {
+                isStarting = false
+                // a list that lies over the page closes, so the new recipe shows
+                withAnimation(reduceMotion ? nil : .default) { showsRecipes = nil }
+            }
+            .environment(\.closesSheet, true)
+            .sheetColors()
+            .presentationSizing(.page)
         }
         .settingsSheet(path: $settings, session: session) { hasSheet = false }
         .onChange(of: isStarting || settings != nil) { _, opens in if opens { hasSheet = true } }

@@ -44,6 +44,8 @@ private struct ScrollingBand: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // rows that scroll up stop below the clock
+            .mask { Rectangle().ignoresSafeArea(edges: [.horizontal, .bottom]) }
             .onScrollGeometryChange(for: CGFloat.self) { -$0.contentOffset.y } action: { top = $1 }
             .background(alignment: .top) {
                 Color.appBand
