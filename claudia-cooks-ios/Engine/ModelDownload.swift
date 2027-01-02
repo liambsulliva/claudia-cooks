@@ -158,6 +158,11 @@ extension MLXSetupViewModel {
     var showsDownloadPage: Bool { showModelSetupSheet || ModelDownload.shared.holdsRecipes }
 }
 
+extension FormatStyle where Self == FloatingPointFormatStyle<Double>.Percent {
+    //* rounds down, so 100% means that all of it is here
+    static var downloaded: Self { .percent.precision(.fractionLength(0)).rounded(rule: .down) }
+}
+
 extension BinaryInteger {
     var gigabytes: String { String(format: "%.1f", Double(self) / 1_000_000_000) }
 }

@@ -36,7 +36,7 @@ struct Larder: View {
         .onDisappear(perform: water.stopMotion)
         .accessibilityElement()
         .accessibilityLabel("Download")
-        .accessibilityValue(Text(fraction, format: .percent.precision(.fractionLength(0))))
+        .accessibilityValue(Text(fraction, format: .downloaded))
     }
 }
 

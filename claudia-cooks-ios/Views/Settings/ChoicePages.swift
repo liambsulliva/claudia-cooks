@@ -51,11 +51,11 @@ struct ThemePage: View {
 struct UnitsPage: View {
     @AppStorage(CookingMeasurementPreferenceStore.userDefaultsKey)
     private var units: CookingMeasurementSystem?
-    @Environment(\.horizontalSizeClass) private var widthClass
 
     var body: some View {
         Page(title: "Measurement units", back: "Settings") {
-            Text(widthClass == .regular
+            // the size class is the sheet's own here
+            Text(UIDevice.current.userInterfaceIdiom == .pad
                  ? "Choose the units for new recipes and for the recipe open in the editor."
                  : "Choose units for new recipes here or change them on a saved recipe.")
                 .font(.subheadline)

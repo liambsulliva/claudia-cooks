@@ -70,6 +70,10 @@ await settle()
 TurboFieldfareModelStore.finish = true
 await settle(100)
 precondition(completed == 1 && !downloads.isDownloading && downloads.downloadProgress == nil)
+
+// 100% means that all of it is here
+precondition(MLXModelDownloadProgress(status: "", fraction: 0.997).percentComplete == 99)
+precondition(MLXModelDownloadProgress(status: "", fraction: 1).percentComplete == 100)
 print("a paused model download resumes, finishes once and shows no stale state")
 exit(0)
 SWIFT

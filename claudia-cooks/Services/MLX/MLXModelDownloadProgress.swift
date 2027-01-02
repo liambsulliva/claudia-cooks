@@ -42,7 +42,7 @@ struct MLXModelDownloadProgress: Sendable, Equatable {
             return nil
         }
 
-        return min(100, max(0, Int((fraction * 100).rounded())))
+        return min(100, max(0, Int(fraction * 100)))
     }
 
     var detailLine: String {

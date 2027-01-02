@@ -83,7 +83,7 @@ final class BackgroundDownload {
     }
 
     private func subtitle(_ fraction: Double) -> String {
-        guard let total = coordinator.activeBytes else { return fraction.formatted(.percent.precision(.fractionLength(0))) }
+        guard let total = coordinator.activeBytes else { return fraction.formatted(.downloaded) }
         return "\(Int(Double(total) * fraction).gigabytes) of \(total.gigabytes) GB"
     }
 }

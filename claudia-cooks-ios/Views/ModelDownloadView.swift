@@ -124,7 +124,7 @@ struct ModelDownloadView: View {
                 Text("\((Double(total) * share / 1_000_000_000).formatted(.number.precision(.fractionLength(1)))) of \(total.gigabytes) GB")
             }
             if !textSize.isAccessibilitySize { Spacer() }
-            Text(share, format: .percent.precision(.fractionLength(0)))
+            Text(share, format: .downloaded)
         }
         .font(.body.weight(.semibold).monospacedDigit())
         .padding(.bottom, 14)
@@ -182,7 +182,7 @@ extension ModelDownload.Obstacle {
     func message(device: String) -> String {
         switch self {
         case .unsupported:
-            TurboFieldfareError.unsupportedHardware.localizedDescription
+            device == "iPad" ? "Gemma 4 26B needs an iPad with an A17 Pro or M1 chip or newer." : TurboFieldfareError.unsupportedHardware.localizedDescription
         case .room(let free, let missing):
             "This \(device) has \(free.gigabytes) GB free, so free up \(missing.gigabytes) GB under Settings, General, \(device) Storage."
         case .cellular:
@@ -223,7 +223,7 @@ struct DownloadBar: View {
                     .font(.subheadline.weight(.semibold))
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(download.fraction, format: .percent.precision(.fractionLength(0)))
+                Text(download.fraction, format: .downloaded)
                     .font(.system(.body, design: .rounded).weight(.semibold).monospacedDigit())
                     .padding(.trailing, 12)
             }
