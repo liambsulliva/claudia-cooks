@@ -25,6 +25,9 @@ struct MiseEnPlaceDock: View {
     @State private var isModelMenuOpen = false
     @FocusState private var isPromptFocused: Bool
 
+    //* words that take the place of others fade in alone, since two texts over each other can't be read
+    private static let swapIn = AnyTransition.asymmetric(insertion: .opacity, removal: .identity)
+
     var body: some View {
         let shouldReduceMotion = reduceMotion
         let dockShape = UnevenRoundedRectangle.leaf(8, 24)
@@ -58,6 +61,7 @@ struct MiseEnPlaceDock: View {
             HStack(alignment: .top, spacing: 6) {
                 if let progress = viewModel.recipeImport {
                     importTag(progress)
+                        .transition(Self.swapIn)
                 } else {
                     TextField(
                         promptPlaceholder,
@@ -79,6 +83,7 @@ struct MiseEnPlaceDock: View {
                             submitPrompt()
                             return .handled
                         }
+                        .transition(Self.swapIn)
                 }
 
                 if ingredients.isEmpty, showsResetSelections {
@@ -101,7 +106,7 @@ struct MiseEnPlaceDock: View {
                     tint: framework.accentColor,
                     edge: .top
                 ) {
-                    Text(models.selectedItem?.displayName ?? models.selectedModelName)
+                    Text(MLXModelCatalog.option(for: models.selectedModelName).displayName)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .font(.callout.weight(.medium))

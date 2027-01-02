@@ -122,14 +122,16 @@ struct PromptBar: View {
             }
             HStack(alignment: .top, spacing: 4) {
                 if let progress = viewModel.recipeImport {
-                    importTag(progress)
+                    importTag(progress).transition(Self.swapIn)
                 } else {
-                    field
+                    field.transition(Self.swapIn)
                 }
                 if ingredients.isEmpty, showsReset { resetButton }
             }
-            if viewModel.changesUnderReview > 1 { changeRow }
+            if viewModel.changesUnderReview > 1 { changeRow.transition(Self.swapIn) }
             controls
+                // a button that fades out while the keyboard closes moves along with its row
+                .geometryGroup()
         }
         .padding(6)
         .background { Self.shape.fill(Color.appDock).onTapGesture { isFocused = true } }
@@ -157,6 +159,8 @@ struct PromptBar: View {
             CubicKeyframe(2, duration: 0.07)
             CubicKeyframe(0, duration: 0.06)
         }
+        // text that comes in while the dock slides moves along with it
+        .geometryGroup()
     }
 
     //* two rows at most, and one while typing, which leaves more of the paper above the keyboard
@@ -332,7 +336,7 @@ struct PromptBar: View {
             }
         } label: {
             HStack(spacing: 5) {
-                Text(models.selectedItem?.option.shortName ?? models.selectedModelName)
+                Text(MLXModelCatalog.option(for: models.selectedModelName).shortName)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -349,7 +353,7 @@ struct PromptBar: View {
         .disabled(isLocked)
         .dimmed(isLocked)
         .accessibilityLabel("Model")
-        .accessibilityValue(models.selectedItem?.displayName ?? models.selectedModelName)
+        .accessibilityValue(MLXModelCatalog.option(for: models.selectedModelName).displayName)
     }
 
     private enum PrimaryAction { case send, stop, acceptAll }
@@ -391,6 +395,7 @@ struct PromptBar: View {
             .buttonStyle(.press)
             .disabled(!viewModel.canReviewPendingRecipeEdit)
             .keyboardShortcut(.return, modifiers: .command)
+            .transition(Self.swapIn)
         }
     }
 
