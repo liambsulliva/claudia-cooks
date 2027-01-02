@@ -277,7 +277,7 @@ private struct ChipTimerSection: View {
     var body: some View {
         let countdown = timers.countdown(for: key, duration: duration.low)
 
-        TimelineView(.periodic(from: .now, by: 0.25)) { timeline in
+        TimelineView(SecondTicks(end: countdown.end)) { timeline in
             // the timeline's first date can be older than a countdown that just started
             let now = max(timeline.date, .now)
 

@@ -96,10 +96,19 @@ struct PromptBar: View {
         .onReceive(NotificationCenter.default.publisher(for: .activeModelSelectionDidChange)) { notification in
             if let name = notification.object as? String { models.selectedModelName = name }
         }
+        .onChange(of: Focus(recipe: ObjectIdentifier(viewModel), isFocused: isFocused)) { _, new in
+            viewModel.promptFieldDidChange(isActive: new.isFocused)
+        }
+        .onDisappear { viewModel.promptFieldDidChange(isActive: false) }
         .onChange(of: Rejection(recipe: ObjectIdentifier(viewModel), tag: viewModel.rejectedTag)) { old, new in
             // opening another recipe is no rejection
             if old.recipe == new.recipe { rejectionCount += 1 }
         }
+    }
+
+    private struct Focus: Equatable {
+        let recipe: ObjectIdentifier
+        let isFocused: Bool
     }
 
     private struct Rejection: Equatable {

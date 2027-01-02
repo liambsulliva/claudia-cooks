@@ -93,7 +93,7 @@ private struct TimerPanel: View {
         let isRunning = timer?.isRunning == true
 
         // one timeline for every state, so the buttons stay in place while a timer starts, pauses and ends
-        TimelineView(.periodic(from: .now, by: isRunning ? 0.25 : 60)) { timeline in
+        TimelineView(SecondTicks(end: timer?.end)) { timeline in
             controls(left: timer?.remaining(at: max(timeline.date, .now)) ?? chosen ?? duration)
         }
         .motion(value: isRunning)

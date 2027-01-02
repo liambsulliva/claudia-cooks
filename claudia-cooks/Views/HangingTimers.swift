@@ -165,7 +165,7 @@ private struct HangingTimerTag: View {
         let isFinished = countdown.state == .finished
         let words = key.language.chipWords
 
-        return TimelineView(.periodic(from: .now, by: countdown.isRunning ? 0.25 : 60)) { timeline in
+        return TimelineView(SecondTicks(end: countdown.end)) { timeline in
             let remaining = countdown.remaining(at: max(timeline.date, .now))
 
             Button(action: onOpen) {

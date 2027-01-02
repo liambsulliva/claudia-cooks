@@ -17,11 +17,17 @@ struct ClaudiasCookingApp: App {
                 .environment(libraryStore)
                 .environment(ingredientCatalog)
                 .task { await FirstUse.prepare(for: libraryStore) }
+                .onReceive(NotificationCenter.default.publisher(for: PowerSource.didChange)) { _ in
+                    guard !PowerSource.isOnBattery else { return }
+                    IngredientContextStore.shared.powerDidChange()
+                    Task { await libraryStore.summarizePreferences() }
+                }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     libraryStore.flushPendingMarkdownSave()
                 }
                 .onAppear {
                     ClickAwayFocus.install()
+                    PowerSource.startWatching()
                     _ = TypedIngredientFactsStore.shared
                     // the Dock can keep a blank icon that macOS saved from an older build
                     NSApp.applicationIconImage = Bundle.main.url(forResource: "AppIcon", withExtension: "icns")

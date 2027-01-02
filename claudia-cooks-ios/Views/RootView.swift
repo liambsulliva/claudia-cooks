@@ -32,9 +32,9 @@ struct RootView: View {
         _session = State(initialValue: session)
     }
 
-    //* the phone would lock before a recipe or a download is done, and both stop when it does
+    //* the phone would lock before a recipe or a download is done, and both stop when it does. A recipe that waits for a hot phone to cool can wait with the screen off
     private var staysAwake: Bool {
-        !session.generatingRecipeIDs.isEmpty || coordinator.isDownloading
+        (!session.generatingRecipeIDs.isEmpty && !EnginePause.shared.isCoolingDown) || coordinator.isDownloading
     }
 
     var body: some View {
@@ -56,7 +56,14 @@ struct RootView: View {
                 guard (try? await Task.sleep(for: .seconds(1))) != nil, await TouchWatch.quietMoment() else { return }
                 recipePages.fill(for: session.activeBuilder.framework)
             }
-            .onAppear { KitchenTimers.shared.appDidOpen() }
+            .onAppear {
+                PowerSource.startWatching()
+                KitchenTimers.shared.appDidOpen()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: PowerSource.didChange)) { _ in
+                guard !PowerSource.isOnBattery, scenePhase == .active else { return }
+                Task { await libraryStore.summarizePreferences() }
+            }
             .onChange(of: libraryStore.recipes) { previous, _ in
                 session.libraryDidChange(from: previous)
             }

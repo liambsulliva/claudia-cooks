@@ -403,6 +403,11 @@ final class RecipeLibraryStore {
         }
     }
 
+    //* turns the notes on past edits into preferences, if they were left for a charger
+    func summarizePreferences() async {
+        await preferenceCache.summarizeIfNeeded()
+    }
+
     //* saves a page that only gained nutrition, which leaves the date of the recipe's last change alone
     func addNutrition(page: String, for recipeID: UUID) -> Bool {
         flushPendingMarkdownSave()

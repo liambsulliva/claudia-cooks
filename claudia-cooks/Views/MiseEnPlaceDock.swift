@@ -228,6 +228,8 @@ struct MiseEnPlaceDock: View {
                 rejectionCount += 1
             }
         }
+        .onChange(of: current(isPromptFocused)) { _, new in viewModel.promptFieldDidChange(isActive: new.value) }
+        .onDisappear { viewModel.promptFieldDidChange(isActive: false) }
         .onChange(of: current(viewModel.promptDraft)) { old, new in
             guard old.builder == new.builder else {
                 return

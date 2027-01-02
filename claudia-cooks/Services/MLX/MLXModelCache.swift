@@ -23,6 +23,8 @@ actor MLXModelCache {
         return HubClient(session: URLSession(configuration: session))
     }
 
+    var isLoaded: Bool { loadedContainer != nil || loadingModel != nil }
+
     //* returns once the memory is free, since the caller loads another model next
     func unload() async {
         // a caller that was stopped loads nothing, so this model can stay

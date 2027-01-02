@@ -47,6 +47,8 @@ final class EnginePause {
         observe(UIApplication.willEnterForegroundNotification) { pause in
             pause.isInBackground = false
             pause.unloadTask?.cancel()
+            pause.memoryTask?.cancel()
+            pause.endBackgroundTask()
             pause.update()
             TurboFieldfareBackend.shared.resumeWarmUps()
         }
@@ -66,6 +68,11 @@ final class EnginePause {
             MainActor.assumeIsolated { self?.endBackgroundTask() }
         }
         unloadTask = Task { [weak self] in
+            //! a recipe or a prompt held at the GPU gate can't end before the app is back, so waiting for it only uses the battery
+            guard await Self.hasIdleModel() else {
+                if !Task.isCancelled { self?.endBackgroundTask() }
+                return
+            }
             try? await Task.sleep(for: .seconds(Self.secondsKeptInBackground))
             guard !Task.isCancelled else { return }
             let isFreed = await Self.freeMemoryIfIdle()
@@ -73,6 +80,12 @@ final class EnginePause {
             self?.endBackgroundTask()
             if !isFreed { await Self.freeMemoryWhenIdle() }
         }
+    }
+
+    private static func hasIdleModel() async -> Bool {
+        guard !TurboFieldfareBackend.shared.isReadingAhead, await !InferenceActivityTracker.shared.isBusy else { return false }
+        if await TurboFieldfareServerController.shared.isLoaded { return true }
+        return await MLXModelCache.shared.isLoaded
     }
 
     private func endBackgroundTask() {

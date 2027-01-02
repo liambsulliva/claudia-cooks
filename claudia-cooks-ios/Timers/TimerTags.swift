@@ -98,7 +98,7 @@ private struct TimerTag: View {
         let words = timer.language.chipWords
         let isFinished = timer.phase == .finished
 
-        TimelineView(.periodic(from: .now, by: timer.isRunning ? 0.25 : 60)) { timeline in
+        TimelineView(SecondTicks(end: timer.end)) { timeline in
             let left = timer.remaining(at: max(timeline.date, .now))
 
             HStack(spacing: 0) {

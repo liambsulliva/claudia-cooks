@@ -18,7 +18,10 @@ protocol RecipeStreamingEditProviding: AnyObject {
 
 @MainActor
 protocol RecipeIngredientPrewarmProviding: AnyObject {
+    //* true while the prompt field is being typed in, which is when a prompt is read on battery
+    var isPromptActive: Bool { get set }
     func prewarmIfNeeded(for framework: RecipeFramework, selections: RecipeSelections)
+    func prewarmEditIfNeeded(of recipe: GeneratedRecipe, framework: RecipeFramework, selections: RecipeSelections)
 }
 
 //* keeps the answer for the last input, for work a view asks for on every redraw
@@ -351,12 +354,22 @@ final class RecipeBuilderViewModel {
         text.allSatisfy(\.isWhitespace)
     }
 
+    //* the model reads what it can of the next prompt once its field is tapped
+    func promptFieldDidChange(isActive: Bool) {
+        (generationService as? any RecipeIngredientPrewarmProviding)?.isPromptActive = isActive
+        if isActive { prewarmSelectionsIfNeeded() }
+    }
+
     private func prewarmSelectionsIfNeeded(for targetFramework: RecipeFramework? = nil) {
         guard isOpen, mlxSetup.modelAvailability == nil, !isBusy else {
             return
         }
         let resolvedFramework = targetFramework ?? framework
         if let prewarmService = generationService as? any RecipeIngredientPrewarmProviding {
+            if prewarmService.isPromptActive, acceptsEditPrompts, let currentRecipe {
+                let recipe = pendingRecipeEdit?.proposedRecipe ?? currentRecipe
+                return prewarmService.prewarmEditIfNeeded(of: recipe, framework: resolvedFramework, selections: selections)
+            }
             var upcoming = selections
             upcoming.customPrompt = promptDraft
             prewarmService.prewarmIfNeeded(for: resolvedFramework, selections: upcoming)

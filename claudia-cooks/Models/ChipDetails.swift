@@ -759,8 +759,10 @@ struct ChipCountdown: Equatable {
         }
     }
 
-    var isRunning: Bool {
-        if case .running = state { true } else { false }
+    var isRunning: Bool { end != nil }
+
+    var end: Date? {
+        if case .running(let end) = state { end } else { nil }
     }
 
     mutating func start(at now: Date) {
