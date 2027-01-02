@@ -101,10 +101,13 @@ final class MLXModelSettingsViewModel {
         installCoordinator.clearError()
 
         Task {
-            if TurboFieldfareModelStore.isTurboFieldfareModel(normalized) {
-                await MLXModelCache.shared.unload()
-            } else {
-                await TurboFieldfareServerController.shared.stop()
+            //! a recipe being written keeps its model, and another one can be picked before it is done
+            try? await ModelTurnQueue.shared.run {
+                if TurboFieldfareModelStore.isTurboFieldfareModel(mlx.activeModel) {
+                    await MLXModelCache.shared.unload()
+                } else {
+                    await TurboFieldfareServerController.shared.stop()
+                }
             }
         }
 

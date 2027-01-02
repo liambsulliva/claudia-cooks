@@ -30,11 +30,15 @@ nonisolated enum ProbeContainer: Sendable {
 actor ProbeModelCache {
     static let shared = ProbeModelCache()
 
-    func container(
-        modelName: String, configuration: MLXConfiguration, progressHandler: (@Sendable (MLXModelDownloadProgress) -> Void)?
-    ) async throws -> ProbeContainer {
+    func container(modelName: String, configuration: MLXConfiguration) async throws -> ProbeContainer {
         if let server = Probe.server { return .server(server) }
-        return .mlx(try await MLXModelCache.shared.container(modelName: modelName, configuration: configuration, progressHandler: progressHandler))
+        return .mlx(try await MLXModelCache.shared.container(modelName: modelName, configuration: configuration))
+    }
+
+    func download(
+        modelName: String, configuration: MLXConfiguration, progressHandler: (@Sendable (MLXModelDownloadProgress) -> Void)?
+    ) async throws {
+        try await MLXModelCache.shared.download(modelName: modelName, configuration: configuration, progressHandler: progressHandler)
     }
 
     func isModelDownloaded(modelName: String, configuration: MLXConfiguration) async -> Bool {

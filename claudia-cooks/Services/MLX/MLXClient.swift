@@ -41,11 +41,21 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         _ modelName: String,
         progressHandler: (@Sendable (MLXModelDownloadProgress) -> Void)? = nil
     ) async throws {
-        _ = try await modelCache.container(
+        try await modelCache.download(
             modelName: modelName,
             configuration: configuration,
             progressHandler: progressHandler
         )
+        progressHandler?(.loading)
+    }
+
+    func loadModel(_ modelName: String) async throws {
+        await InferenceActivityTracker.shared.begin()
+        defer {
+            Task { await InferenceActivityTracker.shared.end() }
+        }
+
+        _ = try await modelCache.container(modelName: modelName, configuration: configuration)
     }
 
     func isModelDownloaded(_ modelName: String) async -> Bool {
@@ -93,8 +103,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
         let includeMacros = MacroCalculationsPreferenceStore.isEnabled
         let container = try await modelCache.container(
             modelName: modelName,
-            configuration: configuration,
-            progressHandler: nil
+            configuration: configuration
         )
 
         var recipe = GeneratedRecipe(
@@ -264,8 +273,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
 
         let container = try await modelCache.container(
             modelName: modelName,
-            configuration: configuration,
-            progressHandler: nil
+            configuration: configuration
         )
 
         let language = RecipeGenerationLanguagePreferenceStore.language(forEditing: recipe, request: editPrompt)
@@ -345,8 +353,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
 
         let container = try await modelCache.container(
             modelName: modelName,
-            configuration: configuration,
-            progressHandler: nil
+            configuration: configuration
         )
 
         return try await streamChatResponse(
@@ -365,8 +372,7 @@ struct MLXClient: RecipeInferenceBackend, Sendable {
 
         let container = try await modelCache.container(
             modelName: modelName,
-            configuration: configuration,
-            progressHandler: nil
+            configuration: configuration
         )
 
         let response = try await streamChatResponse(

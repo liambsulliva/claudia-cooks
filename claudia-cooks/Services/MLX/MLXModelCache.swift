@@ -14,6 +14,7 @@ actor MLXModelCache {
     private var loadedModelName: String?
     private var loadedContainer: ModelContainer?
     private var loadingModel: (name: String, task: Task<ModelContainer, Error>)?
+    private var unloadCount = 0
 
     private var hub: HubClient {
         guard !TurboFieldfareModelStore.allowsCellularDownloads else { return .default }
@@ -22,35 +23,51 @@ actor MLXModelCache {
         return HubClient(session: URLSession(configuration: session))
     }
 
-    func unload() {
+    //* returns once the memory is free, since the caller loads another model next
+    func unload() async {
+        // a caller that was stopped loads nothing, so this model can stay
+        guard !Task.isCancelled else { return }
+        unloadCount += 1
         loadedModelName = nil
         loadedContainer = nil
+        while let loadingModel {
+            _ = await loadingModel.task.result
+            await Task.yield()
+        }
     }
 
     func container(
         modelName: String,
-        configuration: MLXConfiguration,
-        progressHandler: (@Sendable (MLXModelDownloadProgress) -> Void)?
+        configuration: MLXConfiguration
     ) async throws -> ModelContainer {
         if loadedModelName == modelName, let loadedContainer {
             return loadedContainer
         }
 
-        //! stop TurboFieldfare before loading MLX so both never coexist in 8 GB RAM
-        await TurboFieldfareServerController.shared.stop()
-
         // a file missing from an unfinished download makes the load fail, and the hub then fills it in
-        if progressHandler == nil,
-           let modelDirectory = try? await localModelDirectory(modelName: modelName, configuration: configuration),
-           let container = try? await load(modelName, from: modelDirectory) {
-            return container
+        if let modelDirectory = try? await localModelDirectory(modelName: modelName, configuration: configuration) {
+            do {
+                return try await load(modelName, from: modelDirectory)
+            } catch let error as CancellationError {
+                throw error
+            } catch {}
         }
         try Task.checkCancellation()
 
+        return try await load(modelName, from: download(modelName: modelName, configuration: configuration))
+    }
+
+    //* only gets the files, so the model in use goes on writing
+    @discardableResult
+    func download(
+        modelName: String,
+        configuration: MLXConfiguration,
+        progressHandler: (@Sendable (MLXModelDownloadProgress) -> Void)? = nil
+    ) async throws -> URL {
         progressHandler?(.starting)
 
         let repoID = try configuration.repoID(for: modelName)
-        let modelDirectory = try await hub.downloadSnapshot(
+        return try await hub.downloadSnapshot(
             of: repoID,
             revision: "main",
             matching: configuration.downloadPatterns,
@@ -58,20 +75,18 @@ actor MLXModelCache {
                 progressHandler?(.downloading(progress))
             }
         )
-        progressHandler?(.loading)
-        return try await load(modelName, from: modelDirectory)
     }
 
     private func load(_ modelName: String, from modelDirectory: URL) async throws -> ModelContainer {
-        //! a retry after a stop joins the load still running, so two copies never share 8 GB RAM
-        if let loadingModel, loadingModel.name == modelName {
-            return try await loadingModel.task.value
-        }
+        //! stop TurboFieldfare right before loading MLX so both never coexist in 8 GB RAM
+        await TurboFieldfareServerController.shared.stop()
         if loadedModelName == modelName, let loadedContainer {
             return loadedContainer
         }
 
-        let task = Task {
+        //! a retry after a stop joins the load still running, so two copies never share 8 GB RAM
+        let running = loadingModel.flatMap { $0.name == modelName ? $0.task : nil }
+        let task = running ?? Task {
             try await LLMModelFactory.shared.loadContainer(
                 from: modelDirectory,
                 using: TransformersTokenizerLoader()
@@ -81,7 +96,10 @@ actor MLXModelCache {
         defer {
             if loadingModel?.task == task { loadingModel = nil }
         }
+        let unloadsBefore = unloadCount
         let container = try await task.value
+        //! a model that was let go while it loaded would share the memory with the next one
+        guard unloadCount == unloadsBefore else { throw CancellationError() }
 
         loadedModelName = modelName
         loadedContainer = container

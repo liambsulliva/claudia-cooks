@@ -35,8 +35,9 @@ actor TurboFieldfareServerController {
         let task = Task.detached(priority: .userInitiated) {
             //! two models at once would go over the app's memory limit
             await leaving?.value
-            try Task.checkCancellation()
             await MLXModelCache.shared.unload()
+            // the model can be switched while the other one unloads
+            try Task.checkCancellation()
             return try await ServerModelSession.load(
                 modelDirectory: TurboFieldfareModelStore.modelDirectoryURL,
                 maxContext: TurboFieldfareModelStore.recommendedMaxContext,

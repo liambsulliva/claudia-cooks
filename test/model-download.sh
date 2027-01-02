@@ -10,6 +10,12 @@ enum MLXModelPreferenceStore { static var preferredModelName: String? }
 
 final class MLXClient {
     func downloadModel(_ name: String, progressHandler: (@Sendable (MLXModelDownloadProgress) -> Void)?) async throws {}
+    func loadModel(_ name: String) async throws {}
+}
+
+final class ModelTurnQueue {
+    static let shared = ModelTurnQueue()
+    func run(_ work: () async throws -> Void) async throws { try await work() }
 }
 
 // takes a moment to let go of the model folder after it is cancelled, like the real one

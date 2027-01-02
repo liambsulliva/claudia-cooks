@@ -155,6 +155,7 @@ if Probe.server == nil {
     MLXModelPreferenceStore.preferredModelName = modelName
     let start = Date()
     try await client.downloadModel(modelName)
+    try await client.loadModel(modelName)
     print("loaded in \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
 }
 

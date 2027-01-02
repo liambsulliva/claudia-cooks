@@ -58,6 +58,8 @@ final class ModelInstallCoordinator {
                     try await TurboFieldfareModelStore.installModel(progressHandler: report)
                 } else {
                     try await MLXClient().downloadModel(modelName, progressHandler: report)
+                    //! loading it stops Gemma, so a recipe being written is finished first
+                    try await ModelTurnQueue.shared.run { try await MLXClient().loadModel(modelName) }
                 }
 
                 guard let self, self.downloadID == id, !Task.isCancelled else {
